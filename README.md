@@ -23,6 +23,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build.ps1
 .\tools\build.ps1 -Project qt -QtPrefix 'D:/Qt/6.11.1/msvc2022_64'
 ```
 
+`-Project` 可接收多个逗号分隔的 key：`algorithms`、`solid`、`engineering`、`security`、`tasks`、`concurrency`、`networking`、`modern`、`io`、`gtest`、`qt`。默认跳过需要额外环境的 GTest 和 Qt；构建摘要及每个项目状态写入 `.build/verification-report.json`。VS 多配置生成器会把程序放在各自构建目录下的 `Release/` 或 `Debug/` 子目录。
+
+Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 Windows。跨平台边界和首次迁移的路径设置见[配置与迁移说明](docs/新电脑配置与迁移说明.md)。
+
 默认构建不等于所有练习已完成：I/O 题目大多只有题目说明；GoogleTest 初始没有实际用例；线程和网络还需手动运行；可选 Qt/TLS/Fuzzer 需要相应工具链。
 
 ## 内容索引
@@ -48,4 +52,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build.ps1
 | 维护规则 | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | 新电脑环境 | [配置与迁移说明](docs/新电脑配置与迁移说明.md) |
 
-根目录没有单一 CMakeLists；每个练习是独立项目。选项目子目录打开 CMakeLists，或使用统一 PowerShell 脚本。构建通过只是运行/测试路径的验证，不代表未实现的练习已完成。
+## 建议学习顺序
+
+1. 先读基础笔记和[必备知识点清单](C++必备知识点与掌握清单.md)，选一个现代 C++ 特性练习熟悉工程结构。
+2. 完成[数据结构与算法](C++数据结构与算法练习/README.md)，再用 [GoogleTest 练习](GTest学习与练习/README.md)学习测试方法。
+3. 继续做[文件 I/O](C++文件IO分级练习/README.md)、[并发](C++线程进程练习demo/README.md)和[网络](cpp-networking-practice/README.md)，理解错误、边界和资源管理。
+4. 最后用[SOLID](C++面向对象设计与SOLID练习/README.md)、[工程化](C++工程化与依赖管理练习/README.md)、[安全](C++安全与健壮性练习/README.md)和[任务管理器综合项目](C++任务管理器综合项目/README.md)整合能力；需要 GUI 时再进入 Qt 路线。
+
+根目录没有单一 CMakeLists；每个练习是独立项目。选项目子目录打开 CMakeLists，或使用统一 PowerShell 脚本。脚本通过只读/临时测试验证已注册的自动化检查；网络交互、Qt GUI 和尚未实现的题目仍要按各自 README 手工完成。构建通过不代表练习已掌握。
