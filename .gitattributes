@@ -1,0 +1,19 @@
+* text=auto
+*.md text eol=lf
+*.cpp text eol=lf
+*.hpp text eol=lf
+*.h text eol=lf
+*.cmake text eol=lf
+CMakeLists.txt text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.ps1 text eol=crlf
+*.sln text eol=crlf
+*.vcxproj text eol=crlf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.docx binary
+*.xmind binary
+# Fixtures contain deliberate CRLF/LF, truncated and binary byte sequences.
+C++文件IO分级练习/data/** -text

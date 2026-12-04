@@ -1,0 +1,340 @@
+{
+  "description": "测试素材的字节级清单；程序实现和测试代码由学习者编写。",
+  "expected": {
+    "lines_utf8": {
+      "lines": 5,
+      "empty_lines": 1,
+      "final_newline": false
+    },
+    "numbers": {
+      "count": 5,
+      "sum": 40,
+      "min": -3,
+      "max": 25
+    },
+    "numbers_invalid_tolerant": {
+      "valid_count": 3,
+      "sum": 60,
+      "invalid_count": 1
+    },
+    "fixed_records": {
+      "file_bytes": 60,
+      "record_bytes": 16,
+      "count": 3,
+      "offsets": [
+        12,
+        28,
+        44
+      ],
+      "balance_to_change": {
+        "offset": 32,
+        "bytes": 8,
+        "new_value": 3000
+      }
+    },
+    "portable_records": {
+      "file_bytes": 69,
+      "records": [
+        [
+          10,
+          1000,
+          "Ada"
+        ],
+        [
+          20,
+          2500,
+          "张三"
+        ],
+        [
+          30,
+          -500,
+          "李四"
+        ]
+      ]
+    },
+    "csv": {
+      "logical_records_including_header": 6,
+      "columns": 3,
+      "rows": [
+        [
+          "id",
+          "name",
+          "note"
+        ],
+        [
+          "1",
+          "Alice",
+          "plain"
+        ],
+        [
+          "2",
+          "张三",
+          "含逗号,需要引号"
+        ],
+        [
+          "3",
+          "Bob \"B\"",
+          "引号示例"
+        ],
+        [
+          "4",
+          "Line Break",
+          "第一行\r\n第二行"
+        ],
+        [
+          "5",
+          "",
+          ""
+        ]
+      ]
+    },
+    "tree": {
+      "regular_files": 6,
+      "txt_case_insensitive": 3,
+      "logical_bytes": 45
+    },
+    "sort": {
+      "count": 20000,
+      "sum": -517885,
+      "min": -9998,
+      "max": 9998,
+      "sorted_lf_decimal_sha256": "71ac9186ffa037829522a0e36a78ee2bea3d739eb3006b396392d7b3e1cbd502"
+    },
+    "sync_plan": {
+      "new": [
+        "new.txt"
+      ],
+      "update": [
+        "same_size.txt",
+        "update.txt"
+      ],
+      "skip": [
+        "same.txt"
+      ],
+      "preserve_target_extra": [
+        "extra.txt"
+      ]
+    }
+  },
+  "corrupt_reasons": {
+    "bad_magic.bin": "魔数错误",
+    "unknown_version.bin": "不支持的版本",
+    "bad_flags.bin": "标志位不为 0",
+    "truncated_header.bin": "文件头截断",
+    "truncated_payload.bin": "姓名内容截断",
+    "huge_count.bin": "记录数量超限",
+    "huge_name.bin": "姓名字节数超限且内容缺失",
+    "invalid_utf8.bin": "姓名不是合法 UTF-8",
+    "trailing_garbage.bin": "包含多余尾部字节"
+  },
+  "files": {
+    "binary/bytes_all.bin": {
+      "bytes": 4096,
+      "sha256": "c8f5d0341d54d951a71b136e6e2afcb14d11ed8489a7ae126a8fee0df6ecf193"
+    },
+    "binary/copy_source.bin": {
+      "bytes": 1048576,
+      "sha256": "fbbab289f7f94b25736c58be46a994c441fd02552cc6022352e3d86d2fab7c83"
+    },
+    "binary/fixed_records_v1.bin": {
+      "bytes": 60,
+      "sha256": "14c6ced32775709a94da8f505ba92ec66e24165ba1d772ad97e5a57eaebb5128"
+    },
+    "binary/portable_records_v1.bin": {
+      "bytes": 69,
+      "sha256": "4bb42ede57669310eef38fa74f437daf5b59b58b67e3d7c5a088eda449148288"
+    },
+    "config/app.cfg": {
+      "bytes": 133,
+      "sha256": "285a272b8ad6d85c33b6cf8008dc1e643d456939afd6f84559dd823d8f6fe0a4"
+    },
+    "config/bad_values.cfg": {
+      "bytes": 61,
+      "sha256": "dfea3b01fc92c50ab91102370b72bd1199242e070bfda4cb17537a8bd452e23d"
+    },
+    "config/duplicates.cfg": {
+      "bytes": 72,
+      "sha256": "2e64e187985fb760620051a6dc31796c4335ba037e03ebf94e7b190bd418b0d4"
+    },
+    "corrupt/bad_flags.bin": {
+      "bytes": 69,
+      "sha256": "49165856d37938322bddd240be2e483e44f64fb9ed938ba40766cddbe8f1240e"
+    },
+    "corrupt/bad_magic.bin": {
+      "bytes": 69,
+      "sha256": "bec23a97cfaabc21f603a0b8d93b2037b8abfac0dd27534bc0a0b36fa45d9bc4"
+    },
+    "corrupt/huge_count.bin": {
+      "bytes": 12,
+      "sha256": "5f0b9c3d388e77bcfed591e1cf3503d0ee4e9be36562e61f492422430641d143"
+    },
+    "corrupt/huge_name.bin": {
+      "bytes": 26,
+      "sha256": "879289eaf6fe0a4edbdaafecef9fe78b9410fd0fd75035c3527de8105382f0db"
+    },
+    "corrupt/invalid_utf8.bin": {
+      "bytes": 27,
+      "sha256": "83f313ff5e4d0ba35ad55c43caf1edf6310129432822986e6841fd20945d2906"
+    },
+    "corrupt/trailing_garbage.bin": {
+      "bytes": 73,
+      "sha256": "f3c832d0623a856f8634d7775cd6f21e7ef4c3f48df6cce7ef0645199ba76f13"
+    },
+    "corrupt/truncated_header.bin": {
+      "bytes": 7,
+      "sha256": "677a53f0abe187b0c8e18a0a42302aa2d2651295984f43e26e5f82cd674d28de"
+    },
+    "corrupt/truncated_payload.bin": {
+      "bytes": 67,
+      "sha256": "14ede3d6c655338442ddfb2143fae74f9cb1f68056739839bbaebfd823b660ed"
+    },
+    "corrupt/unknown_version.bin": {
+      "bytes": 69,
+      "sha256": "9193555f334a4b89afd1e8d2534ddb5d4c459afbece484fe7f443aec0c5bb1fe"
+    },
+    "csv/invalid/after_closing_quote.csv": {
+      "bytes": 22,
+      "sha256": "7d906619584dc3e02eea3259468671753c6a3cee160b6e1b363019887c22ff07"
+    },
+    "csv/invalid/quote_in_plain.csv": {
+      "bytes": 16,
+      "sha256": "e7d2fd058510b6fa80b768d7a8574839546c4df9613637c4f72bfa2c6350019b"
+    },
+    "csv/invalid/unclosed_quote.csv": {
+      "bytes": 16,
+      "sha256": "1fb79acdb407d66cbdde0641bcae5d9cd9782564000d190ccef86396b974097a"
+    },
+    "csv/valid.csv": {
+      "bytes": 142,
+      "sha256": "cd9d187197e608244a8988f71ed4ae7041508f68fa85a317e87a193cf4af9fac"
+    },
+    "encoding/bom_crlf.txt": {
+      "bytes": 40,
+      "sha256": "012c919f22e6d50af8a7ff0c5bb7b75445af1b71752afb31a53ebf22eee184d8"
+    },
+    "encoding/cr.txt": {
+      "bytes": 34,
+      "sha256": "5cc8705a646940f43d24b2fd393ec0933f4ea76d9fca9da5cda71a0b452e89a5"
+    },
+    "encoding/crlf.txt": {
+      "bytes": 37,
+      "sha256": "6fbe33329a134c0701e43fbab313c6bb5a7a525b2837145033dcbb21b5d7f4e4"
+    },
+    "encoding/invalid_utf8.bin": {
+      "bytes": 6,
+      "sha256": "b14cf674ae82ea2bb306d16621bf9591cb10d8a4ea488e4a6d7cdab9475d3185"
+    },
+    "encoding/lf.txt": {
+      "bytes": 34,
+      "sha256": "c68752ff2f98daf4ba88c6c548a407db644fbd039c8f5c823e882251a1ac1886"
+    },
+    "encoding/middle_feff.txt": {
+      "bytes": 26,
+      "sha256": "889bd669241628e400700d01cda029c667a530e18460c89d3b143811b888a3bc"
+    },
+    "encoding/mixed.txt": {
+      "bytes": 35,
+      "sha256": "6fc1dd4e9595e193c3e861ee0837c6405a7ed1982de14fb8d0a0cea61387cd71"
+    },
+    "encoding/no_final_newline.txt": {
+      "bytes": 20,
+      "sha256": "ebf2d2d3b034853c183c5820f24df083cd02c77ca9e7b2de9e390a1bcaf06008"
+    },
+    "sort/numbers_20000.txt": {
+      "bytes": 107789,
+      "sha256": "6e6003eb1459d74dcaeba70cffa26328a3236f3af937ca188e8de80d98d181d1"
+    },
+    "sync_seed/source/new.txt": {
+      "bytes": 13,
+      "sha256": "093dd27a1f8700ab256f383582e2b687a23701b823e899b0d675c5dcc744abdf"
+    },
+    "sync_seed/source/same.txt": {
+      "bytes": 10,
+      "sha256": "1cd263f1102656dd6b6cf1d626d1a96f9eba0406af3cb2a52560d473d4801052"
+    },
+    "sync_seed/source/same_size.txt": {
+      "bytes": 4,
+      "sha256": "4a8d8134f29b0b7b60c126f5532bc9f5d9bb73037373cf6fb872d81f1dcefdfd"
+    },
+    "sync_seed/source/update.txt": {
+      "bytes": 12,
+      "sha256": "564d53a4fcee4b89c3d82a941d592f5ea1f411f280437f9dab9133a04d8bfaa3"
+    },
+    "sync_seed/target/extra.txt": {
+      "bytes": 8,
+      "sha256": "2b8425c4d20e743705f4787b4dda39344b4242bc8636228a00b7d65378aa7694"
+    },
+    "sync_seed/target/same.txt": {
+      "bytes": 10,
+      "sha256": "1cd263f1102656dd6b6cf1d626d1a96f9eba0406af3cb2a52560d473d4801052"
+    },
+    "sync_seed/target/same_size.txt": {
+      "bytes": 4,
+      "sha256": "63c1dd951ffedf6f7fd968ad4efa39b8ed584f162f46e715114ee184f8de9201"
+    },
+    "sync_seed/target/update.txt": {
+      "bytes": 4,
+      "sha256": "01d09d19c2139a46aebfb577780d123d7396e97201bc7ead210a2ebff8239dee"
+    },
+    "text/empty.txt": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "text/lines_utf8.txt": {
+      "bytes": 77,
+      "sha256": "0974652a4a7dbbc00e5cc43ada984f718535a5215871df1aecfbcd2538ce051c"
+    },
+    "text/numbers.txt": {
+      "bytes": 12,
+      "sha256": "e3a92d12b1573de02ff1353fd0891befa7ee1bb62b7a982ee966696a511b8450"
+    },
+    "text/numbers_invalid.txt": {
+      "bytes": 13,
+      "sha256": "92ef74dcd06047a70a9563b7ddedaca069cc273ce44f98d8d442241994ed6f93"
+    },
+    "text/only_newline.txt": {
+      "bytes": 1,
+      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    "text/overflow_tokens.txt": {
+      "bytes": 52,
+      "sha256": "5cad417d3c8417f1f1ee046f4072a06a8cbd6bca60a0b33794b0cc28403dfc41"
+    },
+    "text/students.txt": {
+      "bytes": 59,
+      "sha256": "10f6441e0a2b423c36d536a4763ab27807b39f09466013eeed88c9ccaed5bd9f"
+    },
+    "text/whitespace_only.txt": {
+      "bytes": 5,
+      "sha256": "87f12583b36b89e7537482c97c900f66240921609463ba9753e235758248c7b9"
+    },
+    "tree/nested/data.bin": {
+      "bytes": 3,
+      "sha256": "26a66b061e8f48f39927c312f25293959729eee95978e2892d49d3512a5cc092"
+    },
+    "tree/nested/info.md": {
+      "bytes": 7,
+      "sha256": "90d29c3eb0247a1c3acaf3244429678ba778decbdaf6887f926f32ec5c0e2538"
+    },
+    "tree/nested/UPPER.TXT": {
+      "bytes": 10,
+      "sha256": "a6657f91652abf6d193fc9944c3e999d9aebfe5b33ebf3f733be673576f7af03"
+    },
+    "tree/no_extension": {
+      "bytes": 6,
+      "sha256": "dacf36547c7774a0a170806363b5d412991fbc0d6260b2c00b1d3a80a816c23f"
+    },
+    "tree/readme.txt": {
+      "bytes": 6,
+      "sha256": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03"
+    },
+    "tree/中文 空格/报告.txt": {
+      "bytes": 13,
+      "sha256": "aa3f1df335fb17fec2b4826f9f64d026c79112968833b82ed8f5d3826d3f5f5a"
+    },
+    "格式说明.md": {
+      "bytes": 5739,
+      "sha256": "738171cee1da85d4ce48b3ccb904b95b10b7eef6e18fde459e5b07920ec145c0"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+// 17.07 filesystem
+// 本文件只演示当前特性；自己的答案写在同目录 exercise.hpp。
+#include "../../common/lab.hpp"
+#include <filesystem>
+
+#include "exercise.hpp"
+#include "check.hpp"
+
+namespace reference17 {
+std::string path_parts() {
+    const std::filesystem::path path = std::filesystem::path("notes") / "file.txt";
+    return path.filename().string() + ":" + path.extension().string();
+}
+}
+
+int main(int argc, char** argv) {
+    return lab::run(argc, argv, "17.07", "filesystem", "提取 file.txt:.txt（无需创建或删除文件）",
+        [] { lesson_check::run(reference17::path_parts); },
+        [] { lesson_check::run(practice17::path_parts); });
+}

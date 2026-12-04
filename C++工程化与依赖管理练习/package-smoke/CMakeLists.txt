@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+project(PracticeCoreConsumer LANGUAGES CXX)
+find_package(PracticeCore 1 CONFIG REQUIRED)
+add_executable(installed_consumer main.cpp)
+target_link_libraries(installed_consumer PRIVATE practice::core)

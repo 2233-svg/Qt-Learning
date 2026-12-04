@@ -1,0 +1,7 @@
+#pragma once
+
+// 工程自动生成的 UTF-8 路径配置；不包含任何练习实现。
+// C++17 下可通过 std::filesystem::u8path 转换为系统路径。
+// Windows 不要把 UTF-8 窄字符串直接当作 ANSI 路径传给旧式接口。
+#define IO_PRACTICE_DATA_DIR_UTF8 u8R"IOPATH(@IO_DATA_DIR@)IOPATH"
+#define IO_PRACTICE_OUTPUT_DIR_UTF8 u8R"IOPATH(@IO_OUTPUT_DIR@)IOPATH"

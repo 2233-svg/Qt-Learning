@@ -1,0 +1,10 @@
+name: Windows C++ verification
+on: [push, pull_request]
+jobs:
+  verify-core:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test bundled projects
+        shell: powershell
+        run: ./tools/build.ps1 -SkipCpp23

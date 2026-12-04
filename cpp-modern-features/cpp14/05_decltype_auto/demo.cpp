@@ -1,0 +1,26 @@
+// 14.05 decltype(auto)
+// 本文件只演示当前特性；自己的答案写在同目录 exercise.hpp。
+#include "../../common/lab.hpp"
+#include <type_traits>
+
+#include "exercise.hpp"
+#include "check.hpp"
+
+namespace reference14 {
+decltype(auto) access(int& value) { return (value); }
+int preserve_reference() {
+    int value = 10;
+    auto copy = access(value);
+    decltype(auto) ref = access(value);
+    static_assert(std::is_same<decltype(ref), int&>::value, "保留引用");
+    ref = 20;
+    lab::equal(copy, 10, "auto 副本不应变化");
+    return value;
+}
+}
+
+int main(int argc, char** argv) {
+    return lab::run(argc, argv, "14.05", "decltype(auto)", "引用修改原值为 20，auto 副本仍为 10",
+        [] { lesson_check::run(reference14::preserve_reference); },
+        [] { lesson_check::run(practice14::preserve_reference); });
+}

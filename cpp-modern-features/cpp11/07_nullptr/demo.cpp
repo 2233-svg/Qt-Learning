@@ -1,0 +1,19 @@
+// 11.07 nullptr
+// 本文件只演示当前特性；自己的答案写在同目录 exercise.hpp。
+#include "../../common/lab.hpp"
+#include <string>
+
+#include "exercise.hpp"
+#include "check.hpp"
+
+namespace reference11 {
+std::string select(int) { return "integer"; }
+std::string select(const char*) { return "pointer"; }
+std::string nullptr_overload() { return select(nullptr); }
+}
+
+int main(int argc, char** argv) {
+    return lab::run(argc, argv, "11.07", "nullptr", "指针重载返回 pointer",
+        [] { lesson_check::run(reference11::nullptr_overload); },
+        [] { lesson_check::run(practice11::nullptr_overload); });
+}
