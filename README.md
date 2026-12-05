@@ -4,6 +4,20 @@
 
 **新电脑先读[配置与迁移说明](docs/新电脑配置与迁移说明.md)**，逐项了解环境依赖、需要改的路径、可选依赖和未实现的练习。
 
+## 从零实战：Qt Learning Studio
+
+从 [第 0 课](QtLearningStudio/docs/00-从零开始.md) 开始，使用 **Qt 6 Widgets / C++17** 搭建一款常见大模型客户端风格的学习工作台：左侧导航、中间对话与输入区、右侧课程资料浏览器。后续逐步增加会话管理、文件处理、异步网络与流式响应、SQLite、线程与进程、测试、安全和部署。
+
+- [项目说明与构建方法](QtLearningStudio/README.md)
+- [全课程路线与内容覆盖清单](QtLearningStudio/docs/学习路线与覆盖清单.md)
+- [CMake 工程入口](QtLearningStudio/CMakeLists.txt) · [程序入口](QtLearningStudio/src/main.cpp) · [窗口实现](QtLearningStudio/src/mainwindow.cpp)
+
+当前提供的是**第 0 课离线原型**：布局、消息发送/清空、课程文件树、文件名过滤和系统默认程序打开资料。工作台不复制或写入课程源文件；双击时由系统打开原件。尚未接入真实大模型，也尚未完成路线中的进阶功能。
+
+覆盖清单把本仓库的全部学习模块对应到后续功能与练习，包括基础笔记、C++11–23、算法、24 道文件 I/O 题、并发、网络、SOLID、任务管理器、GoogleTest、安全、工程化以及 Qt Widgets/Quick。图片、PDF、DOCX、XMind、源码和测试素材可从资料树访问；不同 C++ 标准或平台专属练习继续按独立工程构建和验收。
+
+在 Qt Creator 打开 `QtLearningStudio/CMakeLists.txt`，选择 ABI 匹配的 Desktop Kit，运行后选择本仓库根目录作为课程资料目录。该项目独立构建，未加入下面的统一 `tools/build.ps1`。Windows + Qt 6.11.1 MinGW / GCC 13.1 已完成构建、命令行版本检查和无界面启动检查；交互与部署验证范围见[验证记录](docs/验证记录.md)。
+
 ## 获取与快速验证
 
 ```powershell
@@ -48,11 +62,14 @@ Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 W
 | 安全与健壮性 | [C++安全与健壮性练习](C++安全与健壮性练习/README.md) |
 | 完整 CLI 项目 | [C++任务管理器综合项目](C++任务管理器综合项目/README.md) |
 | Qt6 | [Qt-C++从入门到精通](Qt-C++从入门到精通/README.md) |
+| 从零搭建大模型式 Qt 学习工作台 | [Qt Learning Studio](QtLearningStudio/README.md) · [第 0 课](QtLearningStudio/docs/00-从零开始.md) |
 | 验证边界 | [验证记录](docs/验证记录.md) |
 | 维护规则 | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | 新电脑环境 | [配置与迁移说明](docs/新电脑配置与迁移说明.md) |
 
 ## 建议学习顺序
+
+希望围绕一个界面项目学习时，先读 [Qt Learning Studio 路线](QtLearningStudio/docs/学习路线与覆盖清单.md)，从第 0 课开始，并按阶段回到对应练习。希望先系统补 C++ 基础时，可沿下面的顺序推进。
 
 1. 先读基础笔记和[必备知识点清单](C++必备知识点与掌握清单.md)，选一个现代 C++ 特性练习熟悉工程结构。
 2. 完成[数据结构与算法](C++数据结构与算法练习/README.md)，再用 [GoogleTest 练习](GTest学习与练习/README.md)学习测试方法。
