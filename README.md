@@ -66,6 +66,7 @@ Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 W
 | 安全与健壮性 | [10-C++安全与健壮性练习](10-C++安全与健壮性练习/README.md) |
 | 完整 CLI 项目 | [11-C++任务管理器综合项目](11-C++任务管理器综合项目/README.md) |
 | Qt6 | [12-Qt-C++从入门到精通](12-Qt-C++从入门到精通/README.md) |
+| Qt/C++ 前沿综合练手项目 | [项目总览](14-qt-frontier-projects/README.md) · [全量知识覆盖矩阵](14-qt-frontier-projects/coverage-matrix.md) |
 | 从零搭建大模型式 Qt 学习工作台 | [Qt Learning Studio](13-QtLearningStudio/README.md) · [00 课程地图](13-QtLearningStudio/docs/00-课程地图与覆盖清单.md) · [01 环境与空窗口](13-QtLearningStudio/docs/01-环境与空窗口.md) |
 | 验证边界 | [验证记录](docs/验证记录.md) |
 | 维护规则 | [CONTRIBUTING.md](CONTRIBUTING.md) |
@@ -81,5 +82,6 @@ Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 W
 4. 依次做 `05-` 文件 I/O、`06-` 并发与进程、`07-` 网络。
 5. 再进入 `08-` SOLID、`09-` 工程化、`10-` 安全和 `11-` 任务管理器综合项目。
 6. 完成 `12-` Qt Widgets/Quick 路线，最后用 `13-` Qt Learning Studio 汇总这些能力。
+7. 再做 14-qt-frontier-projects：Edge Observatory → Local Knowledge Vault → Agent Workbench，按项目 README 完成分阶段验收。
 
 根目录没有单一 CMakeLists；每个练习是独立项目。选项目子目录打开 CMakeLists，或使用统一 PowerShell 脚本。脚本通过只读/临时测试验证已注册的自动化检查；网络交互、Qt GUI 和尚未实现的题目仍要按各自 README 手工完成。构建通过不代表练习已掌握。

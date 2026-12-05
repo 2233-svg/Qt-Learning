@@ -1,0 +1,7 @@
+build/
+.build/
+*.db
+*.db-shm
+*.db-wal
+context_bundle.md
+audit.jsonl
