@@ -1,13 +1,13 @@
 [
-  {"key":"algorithms", "path":"C++数据结构与算法练习", "tests":true},
-  {"key":"solid", "path":"C++面向对象设计与SOLID练习", "tests":true},
-  {"key":"engineering", "path":"C++工程化与依赖管理练习", "tests":true},
-  {"key":"security", "path":"C++安全与健壮性练习", "tests":true},
-  {"key":"tasks", "path":"C++任务管理器综合项目", "tests":true},
-  {"key":"concurrency", "path":"C++线程进程练习demo", "tests":true},
-  {"key":"networking", "path":"cpp-networking-practice", "tests":false},
-  {"key":"modern", "path":"cpp-modern-features", "tests":true},
-  {"key":"io", "path":"C++文件IO分级练习", "tests":false},
-  {"key":"gtest", "path":"GTest学习与练习", "tests":true, "optional":"gtest"},
-  {"key":"qt", "path":"Qt-C++从入门到精通", "tests":false, "optional":"qt"}
+  {"key":"algorithms", "path":"03-C++数据结构与算法练习", "tests":true},
+  {"key":"solid", "path":"08-C++面向对象设计与SOLID练习", "tests":true},
+  {"key":"engineering", "path":"09-C++工程化与依赖管理练习", "tests":true},
+  {"key":"security", "path":"10-C++安全与健壮性练习", "tests":true},
+  {"key":"tasks", "path":"11-C++任务管理器综合项目", "tests":true},
+  {"key":"concurrency", "path":"06-C++线程进程练习demo", "tests":true},
+  {"key":"networking", "path":"07-cpp-networking-practice", "tests":false},
+  {"key":"modern", "path":"02-cpp-modern-features", "tests":true},
+  {"key":"io", "path":"05-C++文件IO分级练习", "tests":false},
+  {"key":"gtest", "path":"04-GTest学习与练习", "tests":true, "optional":"gtest"},
+  {"key":"qt", "path":"12-Qt-C++从入门到精通", "tests":false, "optional":"qt"}
 ]

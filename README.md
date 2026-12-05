@@ -6,17 +6,17 @@
 
 ## 从零实战：Qt Learning Studio
 
-按文件名前的序号学习：先看 [00 课程地图](QtLearningStudio/docs/00-课程地图与覆盖清单.md)，再从 [01 环境与空窗口](QtLearningStudio/docs/01-环境与空窗口.md) 开始。课程用 **Qt 6 Widgets / C++17** 搭建大模型客户端风格的工作台，之后依次增加布局、信号槽、Model/View、会话、文件 I/O、现代 C++、网络、并发、SQLite、测试、安全和部署。
+按文件名前的序号学习：先看 [00 课程地图](13-QtLearningStudio/docs/00-课程地图与覆盖清单.md)，再从 [01 环境与空窗口](13-QtLearningStudio/docs/01-环境与空窗口.md) 开始。课程用 **Qt 6 Widgets / C++17** 搭建大模型客户端风格的工作台，之后依次增加布局、信号槽、Model/View、会话、文件 I/O、现代 C++、网络、并发、SQLite、测试、安全和部署。
 
-- [项目说明与构建方法](QtLearningStudio/README.md)
-- [00 课程地图与内容覆盖清单](QtLearningStudio/docs/00-课程地图与覆盖清单.md)
-- [CMake 工程入口](QtLearningStudio/CMakeLists.txt) · [程序入口](QtLearningStudio/src/main.cpp) · [窗口实现](QtLearningStudio/src/mainwindow.cpp)
+- [项目说明与构建方法](13-QtLearningStudio/README.md)
+- [00 课程地图与内容覆盖清单](13-QtLearningStudio/docs/00-课程地图与覆盖清单.md)
+- [CMake 工程入口](13-QtLearningStudio/CMakeLists.txt) · [程序入口](13-QtLearningStudio/src/main.cpp) · [窗口实现](13-QtLearningStudio/src/mainwindow.cpp)
 
 当前代码从**第 01 课起步**：离线界面原型包含消息发送/清空、课程文件树、文件名过滤和系统默认程序打开资料。工作台不复制或写入课程源文件；双击时由系统打开原件。尚未接入真实大模型，也尚未完成后续章节功能。
 
 覆盖清单把本仓库的全部学习模块对应到后续功能与练习，包括基础笔记、C++11–23、算法、24 道文件 I/O 题、并发、网络、SOLID、任务管理器、GoogleTest、安全、工程化以及 Qt Widgets/Quick。图片、PDF、DOCX、XMind、源码和测试素材可从资料树访问；不同 C++ 标准或平台专属练习继续按独立工程构建和验收。
 
-在 Qt Creator 打开 `QtLearningStudio/CMakeLists.txt`，选择 ABI 匹配的 Desktop Kit，运行后选择本仓库根目录作为课程资料目录。该项目独立构建，未加入下面的统一 `tools/build.ps1`。Windows + Qt 6.11.1 MinGW / GCC 13.1 已完成构建、命令行版本检查和无界面启动检查；交互与部署验证范围见[验证记录](docs/验证记录.md)。
+在 Qt Creator 打开 `13-QtLearningStudio/CMakeLists.txt`，选择 ABI 匹配的 Desktop Kit，运行后选择本仓库根目录作为课程资料目录。该项目独立构建，未加入下面的统一 `tools/build.ps1`。Windows + Qt 6.11.1 MinGW / GCC 13.1 已完成构建、命令行版本检查和无界面启动检查；交互与部署验证范围见[验证记录](docs/验证记录.md)。
 
 ## 获取与快速验证
 
@@ -26,7 +26,7 @@ cd Qt-Learning
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build.ps1
 ```
 
-需要安装 Visual Studio C++ 工作负载、Windows SDK 和 CMake。脚本从自身位置定位源码，在 `.build/<项目>/<配置>` 重建；不依赖旧电脑路径。ExecutionPolicy Bypass 只用于此 PowerShell 进程，不修改机器策略。如组织策略不允许脚本，可逐项目运行 CMake 命令。
+需要安装 Visual Studio C++ 工作负载、Windows SDK 和 CMake。脚本从自身位置定位源码，在 `.build/numbered/<项目>/<配置>` 全新构建；不依赖旧电脑路径，也避免复用目录改名前的旧 CMake 缓存。ExecutionPolicy Bypass 只用于此 PowerShell 进程，不修改机器策略。如组织策略不允许脚本，可逐项目运行 CMake 命令。
 
 ```powershell
 # 指定几个项目，或切 Debug
@@ -47,33 +47,34 @@ Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 W
 
 | 内容 | 入口 |
 |---|---|
-| 基础笔记、图片与 PDF | [c++笔记全部 基础](c++笔记全部%20基础/) |
+| 基础笔记、图片与 PDF | [01-c++笔记全部 基础](01-c++笔记全部%20基础/) |
 | 必备知识体系 | [C++必备知识点与掌握清单](C++必备知识点与掌握清单.md) |
 | 工具与软件使用 | [C++学习工具与软件使用指南](C++学习工具与软件使用指南.md) |
 | 缺口盘点与路线 | [学习内容缺口与建议路线](学习内容缺口与建议路线.md) |
-| 现代 C++11–23 | [cpp-modern-features](cpp-modern-features/README.md) |
-| 数据结构与算法 | [C++数据结构与算法练习](C++数据结构与算法练习/README.md) |
-| 文件 I/O | [C++文件IO分级练习](C++文件IO分级练习/README.md) |
-| 并发与进程 | [C++线程进程练习demo](C++线程进程练习demo/README.md) |
-| 网络 | [cpp-networking-practice](cpp-networking-practice/README.md) |
-| GoogleTest | [GTest学习与练习](GTest学习与练习/README.md) |
-| SOLID 与对象设计 | [C++面向对象设计与SOLID练习](C++面向对象设计与SOLID练习/README.md) |
-| CMake/依赖/性能 | [C++工程化与依赖管理练习](C++工程化与依赖管理练习/README.md) |
-| 安全与健壮性 | [C++安全与健壮性练习](C++安全与健壮性练习/README.md) |
-| 完整 CLI 项目 | [C++任务管理器综合项目](C++任务管理器综合项目/README.md) |
-| Qt6 | [Qt-C++从入门到精通](Qt-C++从入门到精通/README.md) |
-| 从零搭建大模型式 Qt 学习工作台 | [Qt Learning Studio](QtLearningStudio/README.md) · [00 课程地图](QtLearningStudio/docs/00-课程地图与覆盖清单.md) · [01 环境与空窗口](QtLearningStudio/docs/01-环境与空窗口.md) |
+| 现代 C++11–23 | [02-cpp-modern-features](02-cpp-modern-features/README.md) |
+| 数据结构与算法 | [03-C++数据结构与算法练习](03-C++数据结构与算法练习/README.md) |
+| 文件 I/O | [05-C++文件IO分级练习](05-C++文件IO分级练习/README.md) |
+| 并发与进程 | [06-C++线程进程练习demo](06-C++线程进程练习demo/README.md) |
+| 网络 | [07-cpp-networking-practice](07-cpp-networking-practice/README.md) |
+| GoogleTest | [04-GTest学习与练习](04-GTest学习与练习/README.md) |
+| SOLID 与对象设计 | [08-C++面向对象设计与SOLID练习](08-C++面向对象设计与SOLID练习/README.md) |
+| CMake/依赖/性能 | [09-C++工程化与依赖管理练习](09-C++工程化与依赖管理练习/README.md) |
+| 安全与健壮性 | [10-C++安全与健壮性练习](10-C++安全与健壮性练习/README.md) |
+| 完整 CLI 项目 | [11-C++任务管理器综合项目](11-C++任务管理器综合项目/README.md) |
+| Qt6 | [12-Qt-C++从入门到精通](12-Qt-C++从入门到精通/README.md) |
+| 从零搭建大模型式 Qt 学习工作台 | [Qt Learning Studio](13-QtLearningStudio/README.md) · [00 课程地图](13-QtLearningStudio/docs/00-课程地图与覆盖清单.md) · [01 环境与空窗口](13-QtLearningStudio/docs/01-环境与空窗口.md) |
 | 验证边界 | [验证记录](docs/验证记录.md) |
 | 维护规则 | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | 新电脑环境 | [配置与迁移说明](docs/新电脑配置与迁移说明.md) |
 
 ## 建议学习顺序
 
-希望围绕一个界面项目学习时，先读 [00 课程地图](QtLearningStudio/docs/00-课程地图与覆盖清单.md)，再按 `01`–`16` 的文件名顺序逐课推进，并回到对应练习。希望先系统补 C++ 基础时，可沿下面的顺序推进。
+希望围绕一个界面项目学习时，先读 [00 课程地图](13-QtLearningStudio/docs/00-课程地图与覆盖清单.md)，再按 `01`–`16` 的文件名顺序逐课推进，并回到对应练习。希望先系统补 C++ 基础时，可沿下面的顺序推进。
 
-1. 先读基础笔记和[必备知识点清单](C++必备知识点与掌握清单.md)，选一个现代 C++ 特性练习熟悉工程结构。
-2. 完成[数据结构与算法](C++数据结构与算法练习/README.md)，再用 [GoogleTest 练习](GTest学习与练习/README.md)学习测试方法。
-3. 继续做[文件 I/O](C++文件IO分级练习/README.md)、[并发](C++线程进程练习demo/README.md)和[网络](cpp-networking-practice/README.md)，理解错误、边界和资源管理。
-4. 最后用[SOLID](C++面向对象设计与SOLID练习/README.md)、[工程化](C++工程化与依赖管理练习/README.md)、[安全](C++安全与健壮性练习/README.md)和[任务管理器综合项目](C++任务管理器综合项目/README.md)整合能力；需要 GUI 时再进入 Qt 路线。
+1. 从 `01-` 基础笔记开始，接着学习 `02-` 现代 C++。
+2. 按 `03-` 算法与 `04-` GoogleTest 建立数据结构和测试基础。
+3. 依次做 `05-` 文件 I/O、`06-` 并发与进程、`07-` 网络。
+4. 再进入 `08-` SOLID、`09-` 工程化、`10-` 安全和 `11-` 任务管理器综合项目。
+5. 最后完成 `12-` Qt Widgets/Quick 路线，再用 `13-` Qt Learning Studio 汇总这些能力。
 
 根目录没有单一 CMakeLists；每个练习是独立项目。选项目子目录打开 CMakeLists，或使用统一 PowerShell 脚本。脚本通过只读/临时测试验证已注册的自动化检查；网络交互、Qt GUI 和尚未实现的题目仍要按各自 README 手工完成。构建通过不代表练习已掌握。

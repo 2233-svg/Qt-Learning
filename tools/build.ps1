@@ -44,7 +44,7 @@ if ($env:OS -eq 'Windows_NT' -and -not $Generator) {
 $results = @()
 $failed = $false
 foreach ($p in $selected) {
-    $build = Join-Path $repoRoot ".build/$($p.key)/$Configuration"
+    $build = Join-Path $repoRoot ".build/numbered/$($p.key)/$Configuration"
     $cmakeArgs = @('-S', (Join-Path $repoRoot $p.path), '-B', $build)
     if ($Generator -notlike 'Visual Studio*' -and $Generator -ne 'Xcode') { $cmakeArgs += "-DCMAKE_BUILD_TYPE=$Configuration" }
     if ($Generator) { $cmakeArgs += @('-G', $Generator) }
