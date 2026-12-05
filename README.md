@@ -39,7 +39,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build.ps1
 .\tools\build.ps1 -Project qt -QtPrefix 'D:/Qt/6.11.1/msvc2022_64'
 ```
 
-`-Project` 可接收多个逗号分隔的 key：`algorithms`、`solid`、`engineering`、`security`、`tasks`、`concurrency`、`networking`、`modern`、`io`、`gtest`、`qt`。默认跳过需要额外环境的 GTest 和 Qt；构建摘要及每个项目状态写入 `.build/verification-report.json`。VS 多配置生成器会把程序放在各自构建目录下的 `Release/` 或 `Debug/` 子目录。
+`-Project` 可接收多个逗号分隔的 key：`basics`、`algorithms`、`solid`、`engineering`、`security`、`tasks`、`concurrency`、`networking`、`modern`、`io`、`gtest`、`qt`。默认跳过需要额外环境的 GTest 和 Qt；构建摘要及每个项目状态写入 `.build/verification-report.json`。VS 多配置生成器会把程序放在各自构建目录下的 `Release/` 或 `Debug/` 子目录。
 
 Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 Windows。跨平台边界和首次迁移的路径设置见[配置与迁移说明](docs/新电脑配置与迁移说明.md)。
 
@@ -49,7 +49,9 @@ Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 W
 
 | 内容 | 入口 |
 |---|---|
+| Git 从入门到进阶实战 | [00-Git使用Demo](<00-Git使用Demo/README.md>) · [练习路线](<00-Git使用Demo/docs/进阶练习路线.md>) |
 | 基础笔记、图片与 PDF | [01-c++笔记全部 基础](01-c++笔记全部%20基础/) |
+| 基础笔记可运行 Demo 与覆盖/勘误 | [15 节 C++ 基础 Demo](01-c++笔记全部%20基础/demos/README.md) · [覆盖矩阵与查缺补漏](01-c++笔记全部%20基础/demos/覆盖矩阵与查缺补漏.md) |
 | 必备知识体系 | [C++必备知识点与掌握清单](C++必备知识点与掌握清单.md) |
 | 工具与软件使用 | [C++学习工具与软件使用指南](C++学习工具与软件使用指南.md) |
 | 缺口盘点与路线 | [学习内容缺口与建议路线](学习内容缺口与建议路线.md) |
@@ -71,12 +73,13 @@ Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 W
 
 ## 建议学习顺序
 
-希望围绕一个界面项目学习时，先读 [00 课程地图](13-QtLearningStudio/docs/00-课程地图与覆盖清单.md)，再按 `01`–`16` 的文件名顺序逐课推进，并回到对应练习。希望先系统补 C++ 基础时，可沿下面的顺序推进。
+希望围绕一个界面项目学习时，先读 [00 课程地图](13-QtLearningStudio/docs/00-课程地图与覆盖清单.md)，再按 `01`–`16` 的文件名顺序逐课推进，并回到对应练习。希望先系统补 C++ 基础时，先用 `00` 学 Git 保存和恢复进度，再读 `01` 原始笔记并运行逐课 Demo。
 
-1. 从 `01-` 基础笔记开始，接着学习 `02-` 现代 C++。
-2. 按 `03-` 算法与 `04-` GoogleTest 建立数据结构和测试基础。
-3. 依次做 `05-` 文件 I/O、`06-` 并发与进程、`07-` 网络。
-4. 再进入 `08-` SOLID、`09-` 工程化、`10-` 安全和 `11-` 任务管理器综合项目。
-5. 最后完成 `12-` Qt Widgets/Quick 路线，再用 `13-` Qt Learning Studio 汇总这些能力。
+1. `00-` Git 使用 Demo：在隔离沙盒练状态、提交、分支、合并冲突、恢复和协作。
+2. `01-` 基础笔记和 [15 节逐课 Demo](01-c++笔记全部%20基础/demos/README.md)，按[覆盖矩阵](01-c++笔记全部%20基础/demos/覆盖矩阵与查缺补漏.md)回查。
+3. `02-` 现代 C++，然后用 `03-` 算法与 `04-` GoogleTest 建立数据结构和测试基础。
+4. 依次做 `05-` 文件 I/O、`06-` 并发与进程、`07-` 网络。
+5. 再进入 `08-` SOLID、`09-` 工程化、`10-` 安全和 `11-` 任务管理器综合项目。
+6. 完成 `12-` Qt Widgets/Quick 路线，最后用 `13-` Qt Learning Studio 汇总这些能力。
 
 根目录没有单一 CMakeLists；每个练习是独立项目。选项目子目录打开 CMakeLists，或使用统一 PowerShell 脚本。脚本通过只读/临时测试验证已注册的自动化检查；网络交互、Qt GUI 和尚未实现的题目仍要按各自 README 手工完成。构建通过不代表练习已掌握。

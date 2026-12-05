@@ -169,6 +169,8 @@ MSVC AddressSanitizer 需安装器提供的组件。ThreadSanitizer 主要用于
 
 | 练习 | 推荐工具组合 | 第一次操作 |
 |---|---|---|
+| `00-Git使用Demo` | Git for Windows + PowerShell | 从仓库根目录执行启动脚本；它在 `.build/git-learning/` 创建独立仓库和本地 remote，先跟练 00–06 |
+| `01-c++笔记全部 基础/demos` | Visual Studio + CMake + CTest | `.	oolsuild.ps1 -Project basics`，再运行 `cpp_notes_demo day01` 或 `all` |
 | `02-cpp-modern-features` | Visual Studio + CMake + CTest | 用 `build_windows.ps1` 或 README 指定目标构建单题 |
 | `03-C++数据结构与算法练习` | Visual Studio + CTest；进阶加 GoogleTest | `dsa_practice.exe list`，再运行 `all` |
 | `04-GTest学习与练习` | Visual Studio + GoogleTest + 测试资源管理器 | 首次配置允许 CMake 下载依赖，写完用例后刷新测试发现 |

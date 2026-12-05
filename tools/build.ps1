@@ -44,7 +44,20 @@ if ($env:OS -eq 'Windows_NT' -and -not $Generator) {
 $results = @()
 $failed = $false
 foreach ($p in $selected) {
-    $build = Join-Path $repoRoot ".build/numbered/$($p.key)/$Configuration"
+    $buildBase = Join-Path $repoRoot ".build/numbered/$($p.key)"
+    $build = Join-Path $buildBase $Configuration
+    $cacheFile = Join-Path $build 'CMakeCache.txt'
+    if ($Generator -and (Test-Path -LiteralPath $cacheFile)) {
+        $cacheGeneratorLine = Select-String -LiteralPath $cacheFile -Pattern '^CMAKE_GENERATOR:INTERNAL=(.*)$' | Select-Object -First 1
+        if ($cacheGeneratorLine) {
+            $cacheGenerator = $cacheGeneratorLine.Matches[0].Groups[1].Value
+            if ($cacheGenerator -ne $Generator) {
+                $generatorSuffix = $Generator -replace '[^A-Za-z0-9._-]+', '-'
+                $build = Join-Path $buildBase "$Configuration-$generatorSuffix"
+                Write-Host "Existing cache uses '$cacheGenerator'; using a fresh build directory for '$Generator'."
+            }
+        }
+    }
     $cmakeArgs = @('-S', (Join-Path $repoRoot $p.path), '-B', $build)
     if ($Generator -notlike 'Visual Studio*' -and $Generator -ne 'Xcode') { $cmakeArgs += "-DCMAKE_BUILD_TYPE=$Configuration" }
     if ($Generator) { $cmakeArgs += @('-G', $Generator) }
