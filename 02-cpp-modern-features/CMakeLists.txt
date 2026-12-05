@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(cpp_modern_practice LANGUAGES CXX)
+include("${CMAKE_CURRENT_LIST_DIR}/../common/Utf8.cmake")
 include(CTest)
 find_package(Threads REQUIRED)
 set(CMAKE_CXX_EXTENSIONS OFF)

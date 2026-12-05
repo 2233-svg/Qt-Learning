@@ -17,6 +17,8 @@
 #include <unistd.h>
 #endif
 
+#include "../../common/console_utf8.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -30,7 +32,11 @@ using socket_len_t = int;
 inline constexpr socket_t invalid_socket = INVALID_SOCKET;
 class Runtime {
 public:
-    Runtime() { WSADATA data{}; ok_ = WSAStartup(MAKEWORD(2, 2), &data) == 0; }
+    Runtime() {
+        console_utf8::configure();
+        WSADATA data{};
+        ok_ = WSAStartup(MAKEWORD(2, 2), &data) == 0;
+    }
     ~Runtime() { if (ok_) WSACleanup(); }
     bool ok() const { return ok_; }
 private:
@@ -42,7 +48,11 @@ inline int last_error() { return WSAGetLastError(); }
 using socket_t = int;
 using socket_len_t = socklen_t;
 inline constexpr socket_t invalid_socket = -1;
-class Runtime { public: bool ok() const { return true; } };
+class Runtime {
+public:
+    Runtime() { console_utf8::configure(); }
+    bool ok() const { return true; }
+};
 inline void close_socket(socket_t s) { if (s != invalid_socket) ::close(s); }
 inline int last_error() { return errno; }
 #endif

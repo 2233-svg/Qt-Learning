@@ -34,6 +34,12 @@
 
 适用：所有 CMake 项目、GTest、线程进程和网络练习。Qt 项目也可以用 Qt Creator 管理套件，减少 Qt 与编译器 ABI 配错的问题。
 
+### Windows 控制台中文输出
+
+C++ 源文件和窄字符串统一按 UTF-8 编译，Windows 控制台输入、输出代码页也需要设为 UTF-8。仓库中的控制台示例通过 `common/console_utf8.hpp` 在启动时设置；新建的命令行 target 请沿用这个初始化，并在 CMake 中包含 `common/Utf8.cmake`。Qt Widgets/QML 的界面文本由 Qt 字符串处理，不需要改系统控制台代码页。
+
+如果运行旧构建或自己的程序仍看到乱码，先在同一个终端运行 `chcp 65001`，重新构建，再启动 exe。设置代码页只影响当前控制台会话；窄字符串、源码文件和编译器执行字符集也必须保持 UTF-8，单独设置其中一项不能修复整条输出链路。
+
 ## 2. CMake 和 CTest：构建与测试入口
 
 你目录中的项目均可从各自项目根目录运行。PowerShell 示例：
@@ -45,6 +51,8 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 `-S .` 指当前源码目录，`-B build` 把生成文件放入 build；`--config Release` 对 Visual Studio 这类多配置生成器选择 Release；CTest 负责发现并运行项目注册的测试。配置只需在改 CMake 设置或清理缓存后重新做，日常改代码通常只需 build + test。
+
+仓库的 C++ 源文件和窄字符串统一使用 UTF-8。Windows 控制台程序通过 `common/console_utf8.hpp` 在启动时把控制台输入/输出代码页设为 UTF-8，项目 CMake 通过 `common/Utf8.cmake` 设置编译器源字符集和执行字符集。新加命令行程序时也要初始化控制台；否则 Windows 默认代码页 936 会把 UTF-8 字节显示成乱码。运行手工旧构建时，可先在终端执行 `chcp 65001`，随后重新构建并启动。
 
 工程化项目提供 CMake Presets：
 

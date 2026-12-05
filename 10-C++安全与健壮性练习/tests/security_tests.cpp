@@ -1,8 +1,10 @@
 #include "frame.hpp"
+#include "../../common/console_utf8.hpp"
 #include <iostream>
 #include <stdexcept>
 void check(bool ok){if(!ok)throw std::runtime_error("security test failed");}
 int main(){
+    console_utf8::configure();
     const auto frame=security::encode("hello");auto text=security::decode(frame.data(),frame.size());check(text&&*text=="hello");
     check(!security::decode(nullptr,0));check(!security::decode(frame.data(),3));
     auto trailing=frame;trailing.push_back(0);check(!security::decode(trailing.data(),trailing.size()));

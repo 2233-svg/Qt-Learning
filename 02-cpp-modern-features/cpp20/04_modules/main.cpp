@@ -2,6 +2,7 @@ import practice.math;
 #include "../../common/lab.hpp"
 
 int main() {
+    console_utf8::configure();
     try {
         lab::equal(add(3,4), 7, "20.04: add(3,4) 应为 7");
         lab::equal(add(-2,2), 0, "20.04: add(-2,2) 应为 0");

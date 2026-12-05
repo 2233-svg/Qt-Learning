@@ -1,4 +1,5 @@
 #include "demos.hpp"
+#include "../../common/console_utf8.hpp"
 
 #include <iostream>
 #include <string_view>
@@ -29,6 +30,7 @@ void run_all(std::ostream& out) {
 }
 
 int main(int argc, char** argv) {
+    console_utf8::configure();
     std::size_t count = 0;
     const auto* demos = dsa::entries(count);
     if (argc < 2 || std::string_view(argv[1]) == "list") {

@@ -1,4 +1,4 @@
-# 按题目目录生成 VS2022/v143 工程；每个项目只编译一道题。
+﻿# 按题目目录生成 VS2022/v143 工程；每个项目只编译一道题。
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $vsPath = Join-Path $root 'vs'

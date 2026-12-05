@@ -1,4 +1,4 @@
-param([ValidateSet('Debug','Release')][string]$Configuration = 'Release', [switch]$InitialState, [switch]$DirectSolution)
+﻿param([ValidateSet('Debug','Release')][string]$Configuration = 'Release', [switch]$InitialState, [switch]$DirectSolution)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $buildPath = Join-Path $root 'build-practice'

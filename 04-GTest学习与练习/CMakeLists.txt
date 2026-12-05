@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(GTestLearningDemos LANGUAGES CXX)
+include("${CMAKE_CURRENT_LIST_DIR}/../common/Utf8.cmake")
 
 # 统一使用 C++17。Visual Studio 会根据这个设置选择相应的编译标准。
 set(CMAKE_CXX_STANDARD 17)
@@ -24,6 +25,7 @@ enable_testing()
 
 # 所有练习放在一个可执行文件中，每个测试源文件聚焦一个主题。
 add_executable(gtest_learning_demos
+    ../common/console_utf8.cpp
     tests/test_assertions.cpp
     tests/test_fixture.cpp
     tests/test_parameterized.cpp

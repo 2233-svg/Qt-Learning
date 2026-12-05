@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(CppFileIOPractice LANGUAGES CXX)
+include("${CMAKE_CURRENT_LIST_DIR}/../common/Utf8.cmake")
 
 # 本项目无需 GoogleTest，也无需从网络下载任何库。
 # 所有目标使用 C++17，可通过 Visual Studio 的“打开文件夹”直接配置。
@@ -23,7 +24,7 @@ add_custom_target(practice_ready ALL
 )
 
 function(add_io_exercise target source stage)
-    add_executable(${target} EXCLUDE_FROM_ALL ${source})
+    add_executable(${target} EXCLUDE_FROM_ALL ${source} ../common/console_utf8.cpp)
     target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_link_libraries(${target} PRIVATE Threads::Threads)
     if(MSVC)

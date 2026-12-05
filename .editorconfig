@@ -1,0 +1,31 @@
+root = true
+
+[*.ps1]
+charset = utf-8-bom
+end_of_line = crlf
+insert_final_newline = true
+
+[*.{cpp,c,h,hpp,cmake,md,json,yml,yaml,qml,ixx,editorconfig,gitattributes,gitignore}]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+
+[.clang-tidy]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+
+[CMakeLists.txt]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+
+[*.{sln,vcxproj}]
+charset = utf-8
+end_of_line = crlf
+insert_final_newline = true
+
+[05-C++文件IO分级练习/data/**]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset

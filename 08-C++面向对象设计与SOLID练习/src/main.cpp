@@ -1,3 +1,4 @@
+#include "../../common/console_utf8.hpp"
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -48,4 +49,4 @@ void run_tests(){
     bool invalid=false;try{(void)service.checkout({"",0});}catch(const std::invalid_argument&){invalid=true;}require(invalid,"invalid order must be rejected");
 }
 }
-int main(){try{run_tests();std::cout<<"SOLID 演示通过：策略、依赖注入、接口隔离、工厂、失败路径。\n";return 0;}catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){console_utf8::configure();try{run_tests();std::cout<<"SOLID 演示通过：策略、依赖注入、接口隔离、工厂、失败路径。\n";return 0;}catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}}

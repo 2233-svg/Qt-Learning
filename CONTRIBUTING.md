@@ -6,5 +6,6 @@
 - 测试素材如依赖字节原样，需在 `.gitattributes` 对其关闭换行转换，并验证 Git clone 后字节摘要一致。
 - 不提交机器绝对路径、IDE 私人设置、CMakeCache、第三方 DLL、任务数据库、证书/密钥或带敏感数据的抓包。
 - 新依赖须固定版本，标明联网步骤和许可证；不需要第三方库的核心流程应尽量保持离线可构建。
+- C++ 源码和窄字符串使用 UTF-8；Windows 控制台 target 包含 `common/Utf8.cmake`，并在入口或共享运行时中调用 `common/console_utf8.hpp` 初始化控制台代码页。
 - 变更后先运行相关子项目 CTest，再运行 `tools/build.ps1`；可选依赖的未验证情况要写入验证记录。
 - Markdown 链接使用仓库相对路径，不依赖本机绝对路径；代码由 CMake target 传播 include/link 设置。

@@ -20,6 +20,8 @@
 
 ## 获取与快速验证
 
+仓库文本文件和 C++ 窄字符串按 UTF-8 编码；Windows 命令行示例会在启动时将控制台输入和输出代码页设为 UTF-8。新增控制台 target 请复用 `common/Utf8.cmake` 与 `common/console_utf8.hpp`。旧二进制或未采用初始化的新程序，可在运行前执行 `chcp 65001`。
+
 ```powershell
 git clone --branch codex/portable-learning-2026-12-04 https://github.com/2233-svg/Qt-Learning.git
 cd Qt-Learning

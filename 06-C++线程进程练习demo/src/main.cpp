@@ -1,4 +1,5 @@
 #include "demos.hpp"
+#include "../../common/console_utf8.hpp"
 
 #include <iostream>
 #include <string>
@@ -23,6 +24,7 @@ void print_help() {
 }
 
 int main(int argc, char** argv) {
+    console_utf8::configure();
     if (argc == 2 && std::string(argv[1]) == "--child") return run_child_demo();
     if (argc < 2 || std::string(argv[1]) == "help") { print_help(); return 0; }
     const std::string command = argv[1];

@@ -1,4 +1,5 @@
 #pragma once
+#include "../../common/console_utf8.hpp"
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -36,6 +37,7 @@ template<class A, class B> void equal(const A& actual, const B& expected, const 
 template<class Demo, class Exercise>
 int run(int argc, char** argv, const char* id, const char* title,
         const char* goal, Demo demo, Exercise exercise) {
+    console_utf8::configure();
     const std::string action = argc > 1 ? argv[1] : "--demo";
     if (argc == 2 && action == "--help") {
         std::cout << id << ' ' << title << "\n直接运行：演示\n--exercise：检查自己的实现\n";

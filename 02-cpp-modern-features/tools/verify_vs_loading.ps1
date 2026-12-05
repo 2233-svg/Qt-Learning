@@ -1,4 +1,4 @@
-# Run with Windows PowerShell 5.1 (the VS automation interop targets .NET Framework).
+﻿# Run with Windows PowerShell 5.1 (the VS automation interop targets .NET Framework).
 param([ValidateSet('17.0','18.0')][string]$Version = '17.0')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent

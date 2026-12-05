@@ -1,3 +1,4 @@
+#include "../../common/console_utf8.hpp"
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <iostream>
@@ -5,6 +6,7 @@
 #include <string>
 
 int main(int argc,char**argv){
+    console_utf8::configure();
     if(argc!=3){std::cerr<<"用法: verified_tls_client <hostname> <port>\n";return 2;}
     const std::string host=argv[1],port=argv[2];
     using Ctx=std::unique_ptr<SSL_CTX,decltype(&SSL_CTX_free)>;using Ssl=std::unique_ptr<SSL,decltype(&SSL_free)>;

@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(PracticeCoreConsumer LANGUAGES CXX)
+include("${CMAKE_CURRENT_LIST_DIR}/../../common/Utf8.cmake")
 find_package(PracticeCore 1 CONFIG REQUIRED)
 add_executable(installed_consumer main.cpp)
+target_sources(installed_consumer PRIVATE ../../common/console_utf8.cpp)
 target_link_libraries(installed_consumer PRIVATE practice::core)
