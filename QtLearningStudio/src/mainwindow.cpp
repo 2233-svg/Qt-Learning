@@ -116,7 +116,7 @@ void MainWindow::buildInterface()
     splitter->setSizes({220, 820, 360});
     setCentralWidget(splitter);
 
-    statusBar()->showMessage(tr("第 0 阶段 · Qt Widgets 外壳与课程资料浏览"));
+    statusBar()->showMessage(tr("第 01 课 · Qt Widgets 外壳与课程资料浏览"));
 }
 
 QWidget *MainWindow::buildSidebar()
@@ -308,7 +308,7 @@ void MainWindow::addWelcomeCard()
     body->setStyleSheet(QStringLiteral("color:#b5bac5; border:0; background:transparent;"));
     body->setWordWrap(true);
     auto *scope = new QLabel(
-        tr("现在是第 0 课：QApplication、事件循环、QMainWindow、布局和 CMake。此版本是离线原型，不会伪装成已连接大模型。"));
+        tr("现在是第 01 课：QApplication、事件循环、QMainWindow 和 CMake。此版本是离线原型，不会伪装成已连接大模型。"));
     scope->setStyleSheet(QStringLiteral("color:#d7f36a; border:0; background:transparent;"));
     scope->setWordWrap(true);
 
@@ -397,7 +397,7 @@ void MainWindow::sendMessage()
     m_composer->clear();
     addMessage(
         tr("课程助手（离线原型）"),
-        tr("我已把这条消息显示在对话里。当前第 0 课还没有接入大模型或网络请求；后续我们会先学信号与槽，再学习异步 Qt Network、TLS 校验和密钥管理，最后接入你选择的模型服务。"),
+        tr("我已把这条消息显示在对话里。当前第 01 课还没有接入大模型或网络请求；后续我们会先学信号与槽，再学习异步 Qt Network、TLS 校验和密钥管理，最后接入你选择的模型服务。"),
         false);
 }
 
