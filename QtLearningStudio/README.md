@@ -17,21 +17,21 @@ Qt 库和编译器必须来自 ABI 匹配的 Kit。MSVC Qt 配 MSVC；MinGW Qt �
 以下命令在 **Qt-Learning 仓库根目录**执行。先把环境变量 `QT_CMAKE_PREFIX` 设置为当前 Qt Kit 的实际根目录（其中应包含 `lib/cmake/Qt6`）。从 Qt Creator Terminal 或匹配编译器的开发者终端运行，确保该 Kit 的编译器和 Qt `bin` 已进入当前终端的 PATH：
 
 ```powershell
-cmake -S .\QtLearningStudio -B .\.build\studio `
+cmake -S .\QtLearningStudio -B .\.build\studio-ascii `
   -DCMAKE_PREFIX_PATH="$env:QT_CMAKE_PREFIX"
-cmake --build .\.build\studio --config Debug
+cmake --build .\.build\studio-ascii --config Debug
 ```
 
 Visual Studio 多配置生成器下，启动时可直接将当前仓库路径作为课程目录：
 
 ```powershell
-& .\.build\studio\Debug\qt_learning_studio.exe --course-root "$PWD"
+& .\.build\studio-ascii\Debug\qt_learning_studio.exe --course-root "$PWD"
 ```
 
 MinGW Kit 推荐在配置时加 `-G Ninja -DCMAKE_BUILD_TYPE=Debug`，并确认 Ninja 与匹配的 MinGW 编译器在当前终端 PATH 中。此时启动命令为：
 
 ```powershell
-& .\.build\studio\qt_learning_studio.exe --course-root "$PWD"
+& .\.build\studio-ascii\qt_learning_studio.exe --course-root "$PWD"
 ```
 
 切换编译器或生成器时使用新的构建目录。也可以不传 `--course-root`，启动后点右侧“选择 Qt-Learning 文件夹…”。源码不包含本机安装路径；普通终端直接启动时需要当前 Kit 的运行库与平台插件，发布前需按 [Qt 部署文档](https://doc.qt.io/qt-6/windows-deployment.html) 部署并在干净环境验证。
