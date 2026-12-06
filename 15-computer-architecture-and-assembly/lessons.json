@@ -1,0 +1,16 @@
+[
+  {"id":"01","target":"arch01_numbers","directory":"01-number-representation","kind":"cpp","title":"进制、补码与位运算"},
+  {"id":"02","target":"arch02_alu","directory":"02-logic-and-alu","kind":"cpp","title":"逻辑门、全加器与标志位"},
+  {"id":"03","target":"arch03_memory","directory":"03-memory-layout","kind":"cpp","title":"字节序、对齐与数组地址"},
+  {"id":"04","target":"arch04_float","directory":"04-floating-point","kind":"cpp","title":"IEEE 754 与浮点精度"},
+  {"id":"05","target":"arch05_cpu","directory":"05-fetch-decode-execute","kind":"cpp","title":"自制 CPU 的取指、译码与执行"},
+  {"id":"06","target":"arch06_pipeline","directory":"06-pipeline-hazards","kind":"cpp","title":"流水线、数据冒险与转发"},
+  {"id":"07","target":"arch07_cache","directory":"07-cache-locality","kind":"cpp","title":"缓存映射、局部性与冲突失效"},
+  {"id":"08","target":"arch08_paging","directory":"08-virtual-memory","kind":"cpp","title":"页表、TLB 与访问权限"},
+  {"id":"09","target":"arch09_io","directory":"09-io-and-interrupts","kind":"cpp","title":"内存映射 I/O、轮询与中断"},
+  {"id":"10","target":"asm10_registers","directory":"10-asm-registers","kind":"native","title":"真实 x64 寄存器、算术与零扩展"},
+  {"id":"11","target":"asm11_branches","directory":"11-asm-branches-and-loops","kind":"native","title":"真实 x64 条件跳转与循环"},
+  {"id":"12","target":"asm12_arrays","directory":"12-asm-memory-and-arrays","kind":"native","title":"真实 x64 数组寻址与内存读写"},
+  {"id":"13","target":"asm13_calls","directory":"13-asm-calling-convention","kind":"native","title":"C++ 与汇编互调、栈与 ABI"},
+  {"id":"14","target":"arch14_disassembly","directory":"14-cpp-to-assembly","kind":"listing","title":"从 C++、汇编清单到机器码"}
+]

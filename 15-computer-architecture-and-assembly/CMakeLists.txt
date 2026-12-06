@@ -1,0 +1,122 @@
+cmake_minimum_required(VERSION 3.20)
+project(ArchitectureAndAssembly LANGUAGES CXX)
+
+include("${CMAKE_CURRENT_LIST_DIR}/../common/Utf8.cmake")
+include(CTest)
+include(CheckLanguage)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build configuration" FORCE)
+endif()
+option(ARCH_BUILD_NATIVE_ASM "Build actual x86-64 assembly lessons when supported" ON)
+
+set(native_flavor "")
+if(ARCH_BUILD_NATIVE_ASM AND CMAKE_SIZEOF_VOID_P EQUAL 8
+   AND NOT CMAKE_GENERATOR_PLATFORM MATCHES "[Aa][Rr][Mm]"
+   AND NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID MATCHES "[Aa][Rr][Mm]"
+   AND NOT MSVC_CXX_ARCHITECTURE_ID MATCHES "[Aa][Rr][Mm]"
+   AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|X86_64)$")
+    if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+        check_language(ASM_MASM)
+        if(CMAKE_ASM_MASM_COMPILER)
+            enable_language(ASM_MASM)
+            set(native_flavor windows_x64)
+        endif()
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux"
+           AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        enable_language(ASM)
+        set(native_flavor linux_x64)
+    endif()
+endif()
+if(native_flavor)
+    message(STATUS "Native assembly lessons: ${native_flavor}")
+else()
+    message(STATUS "Native assembly lessons 10-13 are unavailable/disabled; no C++ replacement is used.")
+endif()
+
+file(READ "${CMAKE_CURRENT_LIST_DIR}/lessons.json" lessons_json)
+string(JSON lesson_count LENGTH "${lessons_json}")
+math(EXPR last_lesson "${lesson_count} - 1")
+foreach(index RANGE ${last_lesson})
+    foreach(field IN ITEMS target directory kind)
+        string(JSON ${field} GET "${lessons_json}" ${index} ${field})
+    endforeach()
+    if(kind STREQUAL "native" AND NOT native_flavor)
+        continue()
+    endif()
+    list(APPEND available_targets ${target})
+    add_executable(${target} "${directory}/main.cpp")
+    target_include_directories(${target} PRIVATE include)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive- /Zc:__cplusplus)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    if(kind STREQUAL "native")
+        if(native_flavor STREQUAL "windows_x64")
+            set(assembly_source "${directory}/windows_x64.asm")
+        else()
+            set(assembly_source "${directory}/linux_x64.S")
+        endif()
+        add_library(${target}_impl OBJECT "${assembly_source}")
+        # Utf8.cmake supplies C++ flags. MASM/GAS must not receive /utf-8 or -fexec-charset.
+        set_property(TARGET ${target}_impl PROPERTY COMPILE_OPTIONS "")
+        target_link_libraries(${target} PRIVATE ${target}_impl)
+        target_compile_definitions(${target} PRIVATE ARCH_ABI_NAME="${native_flavor}")
+    endif()
+    if(kind STREQUAL "listing")
+        target_sources(${target} PRIVATE "${directory}/kernels.cpp")
+    endif()
+    if(BUILD_TESTING)
+        add_test(NAME ${target} COMMAND ${target})
+        set_tests_properties(${target} PROPERTIES TIMEOUT 15 SKIP_RETURN_CODE 77)
+    endif()
+endforeach()
+string(REPLACE ";" "\n" available_targets_text "${available_targets}")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/available-targets.txt" "${available_targets_text}\n")
+
+# Separate compiler invocations make both unoptimized and optimized listings,
+# regardless of the configuration used for the runnable lesson.
+set(listing_dir "${CMAKE_CURRENT_BINARY_DIR}/listing/$<CONFIG>")
+set(kernel_source "${CMAKE_CURRENT_SOURCE_DIR}/14-cpp-to-assembly/kernels.cpp")
+foreach(mode IN ITEMS debug optimized)
+    if(mode STREQUAL "debug")
+        set(msvc_opt /Od)
+        set(gnu_opt -O0)
+    else()
+        set(msvc_opt /O2)
+        set(gnu_opt -O2)
+    endif()
+    if(MSVC)
+        set(listing "${listing_dir}/kernels-${mode}.asm")
+        add_custom_command(OUTPUT "${listing}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${listing_dir}"
+            COMMAND "${CMAKE_CXX_COMPILER}" /nologo /c /EHsc /utf-8 ${msvc_opt}
+                /FAs "/Fa${listing}" "/Fo${listing_dir}/kernels-${mode}.obj" "${kernel_source}"
+            DEPENDS "${kernel_source}" "14-cpp-to-assembly/kernels.hpp"
+            VERBATIM)
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        set(listing "${listing_dir}/kernels-${mode}.s")
+        set(syntax_flags "")
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|X86_64)$")
+            set(syntax_flags -masm=intel)
+        endif()
+        add_custom_command(OUTPUT "${listing}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${listing_dir}"
+            COMMAND "${CMAKE_CXX_COMPILER}" -std=c++17 ${gnu_opt} -S -fverbose-asm ${syntax_flags}
+                "${kernel_source}" -o "${listing}"
+            DEPENDS "${kernel_source}" "14-cpp-to-assembly/kernels.hpp"
+            VERBATIM)
+    else()
+        continue()
+    endif()
+    list(APPEND listings "${listing}")
+endforeach()
+if(listings)
+    add_custom_target(arch14_listings DEPENDS ${listings})
+    add_dependencies(arch14_disassembly arch14_listings)
+endif()
+
+set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT arch01_numbers)

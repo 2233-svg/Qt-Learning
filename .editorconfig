@@ -5,7 +5,7 @@ charset = utf-8-bom
 end_of_line = crlf
 insert_final_newline = true
 
-[*.{cpp,c,h,hpp,cmake,md,json,yml,yaml,qml,ixx,editorconfig,gitattributes,gitignore}]
+[*.{cpp,c,h,hpp,asm,s,S,cmake,md,json,yml,yaml,qml,ixx,editorconfig,gitattributes,gitignore}]
 charset = utf-8
 end_of_line = lf
 insert_final_newline = true

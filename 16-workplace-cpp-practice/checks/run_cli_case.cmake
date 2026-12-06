@@ -1,0 +1,15 @@
+if(NOT DEFINED EXECUTABLE OR NOT DEFINED EXPECT_EXIT OR NOT DEFINED EXPECT_TEXT)
+    message(FATAL_ERROR "CLI test requires executable, exit code and expected text")
+endif()
+execute_process(COMMAND "${EXECUTABLE}" ${ARGUMENTS}
+    RESULT_VARIABLE actual_exit OUTPUT_VARIABLE output ERROR_VARIABLE errors
+    ENCODING UTF-8 TIMEOUT 8)
+set(combined "${output}${errors}")
+if(NOT "${actual_exit}" STREQUAL "${EXPECT_EXIT}")
+    message(FATAL_ERROR "Expected exit ${EXPECT_EXIT}, got ${actual_exit}\n${combined}")
+endif()
+string(FIND "${combined}" "${EXPECT_TEXT}" position)
+if(position EQUAL -1)
+    message(FATAL_ERROR "Expected output '${EXPECT_TEXT}' missing\n${combined}")
+endif()
+message(STATUS "Exit ${actual_exit} and expected diagnostic verified\n${combined}")

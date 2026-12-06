@@ -39,7 +39,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build.ps1
 .\tools\build.ps1 -Project qt -QtPrefix 'D:/Qt/6.11.1/msvc2022_64'
 ```
 
-`-Project` 可接收多个逗号分隔的 key：`basics`、`algorithms`、`solid`、`engineering`、`security`、`tasks`、`concurrency`、`networking`、`modern`、`io`、`gtest`、`qt`。默认跳过需要额外环境的 GTest 和 Qt；构建摘要及每个项目状态写入 `.build/verification-report.json`。VS 多配置生成器会把程序放在各自构建目录下的 `Release/` 或 `Debug/` 子目录。
+`-Project` 可接收多个逗号分隔的 key：`basics`、`architecture`、`workplace`、`algorithms`、`solid`、`engineering`、`security`、`tasks`、`concurrency`、`networking`、`modern`、`io`、`gtest`、`qt`。默认跳过需要额外环境的 GTest 和 Qt；构建摘要及每个项目状态写入 `.build/verification-report.json`。VS 多配置生成器会把程序放在各自构建目录下的 `Release/` 或 `Debug/` 子目录。
 
 Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 Windows。跨平台边界和首次迁移的路径设置见[配置与迁移说明](docs/新电脑配置与迁移说明.md)。
 
@@ -52,9 +52,11 @@ Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 W
 | Git 从入门到进阶实战 | [00-Git使用Demo](<00-Git使用Demo/README.md>) · [练习路线](<00-Git使用Demo/docs/进阶练习路线.md>) |
 | 基础笔记、图片与 PDF | [01-c++笔记全部 基础](01-c++笔记全部%20基础/) |
 | 基础笔记可运行 Demo 与覆盖/勘误 | [15 节 C++ 基础 Demo](01-c++笔记全部%20基础/demos/README.md) · [覆盖矩阵与查缺补漏](01-c++笔记全部%20基础/demos/覆盖矩阵与查缺补漏.md) |
+| 计算机组成原理与 x64 汇编 | [14 节组成原理/原生汇编 Demo](15-computer-architecture-and-assembly/README.md) · [学习地图](15-computer-architecture-and-assembly/docs/00-learning-map.md) |
 | 必备知识体系 | [C++必备知识点与掌握清单](C++必备知识点与掌握清单.md) |
 | 工具与软件使用 | [C++学习工具与软件使用指南](C++学习工具与软件使用指南.md) |
 | 缺口盘点与路线 | [学习内容缺口与建议路线](学习内容缺口与建议路线.md) |
+| 工作能力与日常技巧 | [工作能力补全路线](工作能力补全路线.md) · [C++/Qt 工作实操](16-workplace-cpp-practice/README.md) |
 | 现代 C++11–23 | [02-cpp-modern-features](02-cpp-modern-features/README.md) |
 | 数据结构与算法 | [03-C++数据结构与算法练习](03-C++数据结构与算法练习/README.md) |
 | 文件 I/O | [05-C++文件IO分级练习](05-C++文件IO分级练习/README.md) |
@@ -83,5 +85,9 @@ Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 W
 5. 再进入 `08-` SOLID、`09-` 工程化、`10-` 安全和 `11-` 任务管理器综合项目。
 6. 完成 `12-` Qt Widgets/Quick 路线，最后用 `13-` Qt Learning Studio 汇总这些能力。
 7. 再做 14-qt-frontier-projects：Edge Observatory → Local Knowledge Vault → Agent Workbench，按项目 README 完成分阶段验收。
+
+组成原理与汇编作为基础支线：读完 `01-` 中的整数、数组、指针和函数后，就可以提前进入 [15-computer-architecture-and-assembly](15-computer-architecture-and-assembly/README.md)。按其 01–14 子目录顺序学习，再把字节序、缓存、栈和 ABI 与现代 C++、算法、并发联系起来；不要求先完成 Qt。该模块加入统一构建，`-Project architecture -Configuration Debug` 可运行全部适用自检。
+
+工作习惯从基础阶段开始穿插：[工作能力补全路线](工作能力补全路线.md) 按目前课程实现情况排优先级；[16-workplace-cpp-practice](16-workplace-cpp-practice/README.md) 提供缺陷复现、回归测试、结构化日志、重试/幂等与 SQLite 实操，以及构建诊断、Qt、协作发布和 Linux 手册。统一 key 为 `workplace`，本地脚本默认 Debug。
 
 根目录没有单一 CMakeLists；每个练习是独立项目。选项目子目录打开 CMakeLists，或使用统一 PowerShell 脚本。脚本通过只读/临时测试验证已注册的自动化检查；网络交互、Qt GUI 和尚未实现的题目仍要按各自 README 手工完成。构建通过不代表练习已掌握。

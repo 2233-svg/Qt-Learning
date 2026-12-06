@@ -167,6 +167,8 @@ MSVC AddressSanitizer 需安装器提供的组件。ThreadSanitizer 主要用于
 
 ## 10. 按已有项目选择工具
 
+计算机组成原理和汇编课程位于 [15-computer-architecture-and-assembly](15-computer-architecture-and-assembly/README.md)。模块自带的 Build-Demos.ps1 会选择本机 VS 生成器，默认 Debug，传 -Lesson 01 -Run 即可构建并运行一节。Windows x64 原生汇编使用 MASM，机器码反汇编用 dumpbin；VS 可通过寄存器、内存和反汇编窗口观察。Linux x86-64 对应 GAS 和 objdump。
+
 | 练习 | 推荐工具组合 | 第一次操作 |
 |---|---|---|
 | `00-Git使用Demo` | Git for Windows + PowerShell | 从仓库根目录执行启动脚本；它在 `.build/git-learning/` 创建独立仓库和本地 remote，先跟练 00–06 |
@@ -181,6 +183,8 @@ MSVC AddressSanitizer 需安装器提供的组件。ThreadSanitizer 主要用于
 | 安全/工程化项目 | CMake + CTest + sanitizer + clang-tidy | 先通过默认 CTest，再启用可选工具 |
 
 ## 推荐的日常循环
+
+新增 [工作实操与工具课](16-workplace-cpp-practice/README.md)：Practice.ps1 默认 Debug，-Run 打印实际结果，-Test 跑自检；Diagnose-Build.ps1 只读检查 CMake 缓存、exe 路径/时间/摘要，不改缓存。先学习定位“终端 → 构建 → 运行”的对应关系，再补 SQL、日志、Qt 调试和交付记录。
 
 1. 先读当前项目 README 和题目要求，确认编译器/标准版本。
 2. 在项目目录 Configure 一次，然后只构建正在练习的目标。
