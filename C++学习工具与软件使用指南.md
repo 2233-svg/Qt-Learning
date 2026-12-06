@@ -57,7 +57,7 @@ ctest --test-dir build -C Release --output-on-failure
 工程化项目提供 CMake Presets：
 
 ```powershell
-cd "09-C++工程化与依赖管理练习"
+cd "09-cpp-engineering-and-dependencies"
 cmake --list-presets
 cmake --preset vs-debug
 cmake --build --preset debug
@@ -89,13 +89,13 @@ git log --oneline
 
 ## 5. Qt Creator：Qt 专用工作流
 
-本机有 Qt 6.11.1。安装 Qt Creator 后，在 **Preferences/设置 → Kits** 检查 Qt 版本、编译器和调试器是同一套，例如 Qt 的 `msvc2022_64` 要搭配 MSVC，而不是 MinGW。打开 `12-Qt-C++从入门到精通/CMakeLists.txt`，选 Desktop Kit，配置完成后运行。
+本机有 Qt 6.11.1。安装 Qt Creator 后，在 **Preferences/设置 → Kits** 检查 Qt 版本、编译器和调试器是同一套，例如 Qt 的 `msvc2022_64` 要搭配 MSVC，而不是 MinGW。打开 `12-qt-cpp-learning/CMakeLists.txt`，选 Desktop Kit，配置完成后运行。
 
 如果提示找不到 Qt 模块，确认对应 Qt 组件已安装；网络、SQL、Quick 等练习是可选构建项，启用相应 CMake 开关。Qt 主程序使用 Widgets；Qt Quick/QML 练习要选装 Quick/QML 模块。以 Qt Creator 显示的 Kit 为准，不要把系统另一套 `qmake` 路径混进当前构建。
 
 ## 6. 第三方库：vcpkg、FetchContent 和 GoogleTest
 
-`09-C++工程化与依赖管理练习` 已提供 vcpkg manifest 示例、可选 FetchContent 示例和不依赖第三方库的默认测试。第一次练习优先跑默认模式；只有要练依赖管理时才联网获取库。
+`09-cpp-engineering-and-dependencies` 已提供 vcpkg manifest 示例、可选 FetchContent 示例和不依赖第三方库的默认测试。第一次练习优先跑默认模式；只有要练依赖管理时才联网获取库。
 
 安装 vcpkg（推荐使用官方仓库说明；以下是常见的本机克隆步骤）：
 
@@ -120,7 +120,7 @@ cmake --build build-gtest --config Release
 ctest --test-dir build-gtest -C Release --output-on-failure
 ```
 
-这会从网络取 GoogleTest；默认 OFF，不影响离线构建。GoogleTest 是测试框架，CTest 是测试运行器/调度器，两者职责不同。现有 `04-GTest学习与练习` 项目也用 CMake 拉取 GoogleTest，首次配置需要网络。
+这会从网络取 GoogleTest；默认 OFF，不影响离线构建。GoogleTest 是测试框架，CTest 是测试运行器/调度器，两者职责不同。现有 `04-gtest-practice` 项目也用 CMake 拉取 GoogleTest，首次配置需要网络。
 
 ## 7. 格式、静态检查和 Sanitizer
 
@@ -138,7 +138,7 @@ clang-format -i .\src\main.cpp
 clang-tidy .\src\main.cpp -- -std=c++20 -I.\include
 ```
 
-先用 `git diff` 检查格式化结果，避免一开始对整份历史代码做大面积格式变更。`clang-tidy` 规则在 [工程化项目 .clang-tidy](<09-C++工程化与依赖管理练习/.clang-tidy>)。
+先用 `git diff` 检查格式化结果，避免一开始对整份历史代码做大面积格式变更。`clang-tidy` 规则在 [工程化项目 .clang-tidy](<09-cpp-engineering-and-dependencies/.clang-tidy>)。
 
 工程化项目支持 AddressSanitizer；GCC/Clang 还启用 UndefinedBehaviorSanitizer：
 
@@ -171,15 +171,15 @@ MSVC AddressSanitizer 需安装器提供的组件。ThreadSanitizer 主要用于
 
 | 练习 | 推荐工具组合 | 第一次操作 |
 |---|---|---|
-| `00-Git使用Demo` | Git for Windows + PowerShell | 从仓库根目录执行启动脚本；它在 `.build/git-learning/` 创建独立仓库和本地 remote，先跟练 00–06 |
-| `01-c++笔记全部 基础/demos` | Visual Studio + CMake + CTest | `.	oolsuild.ps1 -Project basics`，再运行 `cpp_notes_demo day01` 或 `all` |
+| `00-git-practice` | Git for Windows + PowerShell | 从仓库根目录执行启动脚本；它在 `.build/git-learning/` 创建独立仓库和本地 remote，先跟练 00–06 |
+| `01-cpp-basics-notes/demos` | Visual Studio + CMake + CTest | `.	oolsuild.ps1 -Project basics`，再运行 `cpp_notes_demo day01` 或 `all` |
 | `02-cpp-modern-features` | Visual Studio + CMake + CTest | 用 `build_windows.ps1` 或 README 指定目标构建单题 |
-| `03-C++数据结构与算法练习` | Visual Studio + CTest；进阶加 GoogleTest | `dsa_practice.exe list`，再运行 `all` |
-| `04-GTest学习与练习` | Visual Studio + GoogleTest + 测试资源管理器 | 首次配置允许 CMake 下载依赖，写完用例后刷新测试发现 |
-| `05-C++文件IO分级练习` | Visual Studio + CMake + 文件资源管理器/PowerShell | 先读项目 README，运行单题目标；破坏性输入只在 sandbox 做 |
-| `06-C++线程进程练习demo` | Visual Studio 调试器 + 线程窗口；进阶 Clang/GCC TSan | 用断点观察线程调用栈和共享状态，不靠 sleep 判断正确性 |
+| `03-cpp-data-structures-and-algorithms` | Visual Studio + CTest；进阶加 GoogleTest | `dsa_practice.exe list`，再运行 `all` |
+| `04-gtest-practice` | Visual Studio + GoogleTest + 测试资源管理器 | 首次配置允许 CMake 下载依赖，写完用例后刷新测试发现 |
+| `05-cpp-file-io-practice` | Visual Studio + CMake + 文件资源管理器/PowerShell | 先读项目 README，运行单题目标；破坏性输入只在 sandbox 做 |
+| `06-cpp-concurrency-practice` | Visual Studio 调试器 + 线程窗口；进阶 Clang/GCC TSan | 用断点观察线程调用栈和共享状态，不靠 sleep 判断正确性 |
 | `07-cpp-networking-practice` | 两个终端 + Wireshark | 先开 server，再连 client，随后观察 TCP/UDP 包 |
-| `12-Qt-C++从入门到精通` | Qt Creator + 匹配的 Qt Kit | 打开 CMakeLists，确认 Kit 后从 Widgets 主程序开始 |
+| `12-qt-cpp-learning` | Qt Creator + 匹配的 Qt Kit | 打开 CMakeLists，确认 Kit 后从 Widgets 主程序开始 |
 | 安全/工程化项目 | CMake + CTest + sanitizer + clang-tidy | 先通过默认 CTest，再启用可选工具 |
 
 ## 推荐的日常循环

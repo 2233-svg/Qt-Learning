@@ -11,6 +11,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Practice.ps1 -Lesson
 
 用例覆盖 42、1、1000、0、-1、42oops、超长数字和空串。先删去 result.ptr 的检查再运行，trailing 应失败；恢复后通过。这样证明测试能抓住真实缺陷，不是把实现抄进 expected。保留原失败输入作为回归样本。
 
-下一步回到 [GoogleTest 练习](../../04-GTest学习与练习/README.md)：把这张表改成参数化测试，断言 parse_job_id 的值和失败状态；用 ASSERT 检查 optional 非空再解引用；不同测试数据不能依赖执行顺序。
+下一步回到 [GoogleTest 练习](../../04-gtest-practice/README.md)：把这张表改成参数化测试，断言 parse_job_id 的值和失败状态；用 ASSERT 检查 optional 非空再解引用；不同测试数据不能依赖执行顺序。
 
 区分单元测试、组件测试、接口联调和 GUI 手动验收。测试数量或覆盖率不能证明断言有效；成功路径、边界、失败分类、资源上限和状态隔离各自需要检查。本课用无网络依赖的小型检查器，未给你原有练习填答案。

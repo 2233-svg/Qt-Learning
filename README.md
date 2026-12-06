@@ -4,19 +4,21 @@
 
 **新电脑先读[配置与迁移说明](docs/新电脑配置与迁移说明.md)**，逐项了解环境依赖、需要改的路径、可选依赖和未实现的练习。
 
+顶层课程目录统一采用 `序号-小写英文-短横线`，编号和学习顺序保持一致。中文资料继续保留；旧目录与新目录的对应关系见[目录命名对照](docs/目录命名对照.md)。
+
 ## 从零实战：Qt Learning Studio
 
-按文件名前的序号学习：先看 [00 课程地图](13-QtLearningStudio/docs/00-课程地图与覆盖清单.md)，再从 [01 环境与空窗口](13-QtLearningStudio/docs/01-环境与空窗口.md) 开始。课程用 **Qt 6 Widgets / C++17** 搭建大模型客户端风格的工作台，之后依次增加布局、信号槽、Model/View、会话、文件 I/O、现代 C++、网络、并发、SQLite、测试、安全和部署。
+按文件名前的序号学习：先看 [00 课程地图](13-qt-learning-studio/docs/00-课程地图与覆盖清单.md)，再从 [01 环境与空窗口](13-qt-learning-studio/docs/01-环境与空窗口.md) 开始。课程用 **Qt 6 Widgets / C++17** 搭建大模型客户端风格的工作台，之后依次增加布局、信号槽、Model/View、会话、文件 I/O、现代 C++、网络、并发、SQLite、测试、安全和部署。
 
-- [项目说明与构建方法](13-QtLearningStudio/README.md)
-- [00 课程地图与内容覆盖清单](13-QtLearningStudio/docs/00-课程地图与覆盖清单.md)
-- [CMake 工程入口](13-QtLearningStudio/CMakeLists.txt) · [程序入口](13-QtLearningStudio/src/main.cpp) · [窗口实现](13-QtLearningStudio/src/mainwindow.cpp)
+- [项目说明与构建方法](13-qt-learning-studio/README.md)
+- [00 课程地图与内容覆盖清单](13-qt-learning-studio/docs/00-课程地图与覆盖清单.md)
+- [CMake 工程入口](13-qt-learning-studio/CMakeLists.txt) · [程序入口](13-qt-learning-studio/src/main.cpp) · [窗口实现](13-qt-learning-studio/src/mainwindow.cpp)
 
 当前代码从**第 01 课起步**：离线界面原型包含消息发送/清空、课程文件树、文件名过滤和系统默认程序打开资料。工作台不复制或写入课程源文件；双击时由系统打开原件。尚未接入真实大模型，也尚未完成后续章节功能。
 
 覆盖清单把本仓库的全部学习模块对应到后续功能与练习，包括基础笔记、C++11–23、算法、24 道文件 I/O 题、并发、网络、SOLID、任务管理器、GoogleTest、安全、工程化以及 Qt Widgets/Quick。图片、PDF、DOCX、XMind、源码和测试素材可从资料树访问；不同 C++ 标准或平台专属练习继续按独立工程构建和验收。
 
-在 Qt Creator 打开 `13-QtLearningStudio/CMakeLists.txt`，选择 ABI 匹配的 Desktop Kit，运行后选择本仓库根目录作为课程资料目录。该项目独立构建，未加入下面的统一 `tools/build.ps1`。Windows + Qt 6.11.1 MinGW / GCC 13.1 已完成构建、命令行版本检查和无界面启动检查；交互与部署验证范围见[验证记录](docs/验证记录.md)。
+在 Qt Creator 打开 `13-qt-learning-studio/CMakeLists.txt`，选择 ABI 匹配的 Desktop Kit，运行后选择本仓库根目录作为课程资料目录。该项目独立构建，未加入下面的统一 `tools/build.ps1`。Windows + Qt 6.11.1 MinGW / GCC 13.1 已完成构建、命令行版本检查和无界面启动检查；交互与部署验证范围见[验证记录](docs/验证记录.md)。
 
 ## 获取与快速验证
 
@@ -28,7 +30,7 @@ cd Qt-Learning
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build.ps1
 ```
 
-需要安装 Visual Studio C++ 工作负载、Windows SDK 和 CMake。脚本从自身位置定位源码，在 `.build/numbered/<项目>/<配置>` 全新构建；不依赖旧电脑路径，也避免复用目录改名前的旧 CMake 缓存。ExecutionPolicy Bypass 只用于此 PowerShell 进程，不修改机器策略。如组织策略不允许脚本，可逐项目运行 CMake 命令。
+需要安装 Visual Studio C++ 工作负载、Windows SDK 和 CMake 3.24+。脚本从自身位置定位源码，在 `.build/numbered/<项目>/<配置>` 构建；发现源码目录改名时使用 `cmake --fresh` 刷新生成缓存，exe 路径保持稳定。ExecutionPolicy Bypass 只用于此 PowerShell 进程，不修改机器策略。如组织策略不允许脚本，可逐项目运行 CMake 命令。
 
 ```powershell
 # 指定几个项目，或切 Debug
@@ -49,9 +51,9 @@ Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 W
 
 | 内容 | 入口 |
 |---|---|
-| Git 从入门到进阶实战 | [00-Git使用Demo](<00-Git使用Demo/README.md>) · [练习路线](<00-Git使用Demo/docs/进阶练习路线.md>) |
-| 基础笔记、图片与 PDF | [01-c++笔记全部 基础](01-c++笔记全部%20基础/) |
-| 基础笔记可运行 Demo 与覆盖/勘误 | [15 节 C++ 基础 Demo](01-c++笔记全部%20基础/demos/README.md) · [覆盖矩阵与查缺补漏](01-c++笔记全部%20基础/demos/覆盖矩阵与查缺补漏.md) |
+| Git 从入门到进阶实战 | [00-git-practice](<00-git-practice/README.md>) · [练习路线](<00-git-practice/docs/进阶练习路线.md>) |
+| 基础笔记、图片与 PDF | [01-cpp-basics-notes](01-cpp-basics-notes/) |
+| 基础笔记可运行 Demo 与覆盖/勘误 | [15 节 C++ 基础 Demo](01-cpp-basics-notes/demos/README.md) · [覆盖矩阵与查缺补漏](01-cpp-basics-notes/demos/覆盖矩阵与查缺补漏.md) |
 | 计算机组成原理与 x64 汇编 | [14 节组成原理/原生汇编 Demo](15-computer-architecture-and-assembly/README.md) · [学习地图](15-computer-architecture-and-assembly/docs/00-learning-map.md) |
 | 必备知识体系 | [C++必备知识点与掌握清单](C++必备知识点与掌握清单.md) |
 | 工具与软件使用 | [C++学习工具与软件使用指南](C++学习工具与软件使用指南.md) |
@@ -59,28 +61,28 @@ Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 W
 | 工作能力与日常技巧 | [工作能力补全路线](工作能力补全路线.md) · [C++/Qt 工作实操](16-workplace-cpp-practice/README.md) |
 | Qt 桌面到 GPU 进阶实操 | [8 节按推荐顺序编号的 Demo](17-qt-desktop-to-gpu/README.md)：Qt → SQLite → HTTP → 安全 → 性能 → 计组汇编 → OpenGL → Vulkan |
 | 现代 C++11–23 | [02-cpp-modern-features](02-cpp-modern-features/README.md) |
-| 数据结构与算法 | [03-C++数据结构与算法练习](03-C++数据结构与算法练习/README.md) |
-| 文件 I/O | [05-C++文件IO分级练习](05-C++文件IO分级练习/README.md) |
-| 并发与进程 | [06-C++线程进程练习demo](06-C++线程进程练习demo/README.md) |
+| 数据结构与算法 | [03-cpp-data-structures-and-algorithms](03-cpp-data-structures-and-algorithms/README.md) |
+| 文件 I/O | [05-cpp-file-io-practice](05-cpp-file-io-practice/README.md) |
+| 并发与进程 | [06-cpp-concurrency-practice](06-cpp-concurrency-practice/README.md) |
 | 网络 | [07-cpp-networking-practice](07-cpp-networking-practice/README.md) |
-| GoogleTest | [04-GTest学习与练习](04-GTest学习与练习/README.md) |
-| SOLID 与对象设计 | [08-C++面向对象设计与SOLID练习](08-C++面向对象设计与SOLID练习/README.md) |
-| CMake/依赖/性能 | [09-C++工程化与依赖管理练习](09-C++工程化与依赖管理练习/README.md) |
-| 安全与健壮性 | [10-C++安全与健壮性练习](10-C++安全与健壮性练习/README.md) |
-| 完整 CLI 项目 | [11-C++任务管理器综合项目](11-C++任务管理器综合项目/README.md) |
-| Qt6 | [12-Qt-C++从入门到精通](12-Qt-C++从入门到精通/README.md) |
+| GoogleTest | [04-gtest-practice](04-gtest-practice/README.md) |
+| SOLID 与对象设计 | [08-cpp-oop-and-solid](08-cpp-oop-and-solid/README.md) |
+| CMake/依赖/性能 | [09-cpp-engineering-and-dependencies](09-cpp-engineering-and-dependencies/README.md) |
+| 安全与健壮性 | [10-cpp-security-and-robustness](10-cpp-security-and-robustness/README.md) |
+| 完整 CLI 项目 | [11-cpp-task-manager](11-cpp-task-manager/README.md) |
+| Qt6 | [12-qt-cpp-learning](12-qt-cpp-learning/README.md) |
 | Qt/C++ 前沿综合练手项目 | [项目总览](14-qt-frontier-projects/README.md) · [全量知识覆盖矩阵](14-qt-frontier-projects/coverage-matrix.md) |
-| 从零搭建大模型式 Qt 学习工作台 | [Qt Learning Studio](13-QtLearningStudio/README.md) · [00 课程地图](13-QtLearningStudio/docs/00-课程地图与覆盖清单.md) · [01 环境与空窗口](13-QtLearningStudio/docs/01-环境与空窗口.md) |
+| 从零搭建大模型式 Qt 学习工作台 | [Qt Learning Studio](13-qt-learning-studio/README.md) · [00 课程地图](13-qt-learning-studio/docs/00-课程地图与覆盖清单.md) · [01 环境与空窗口](13-qt-learning-studio/docs/01-环境与空窗口.md) |
 | 验证边界 | [验证记录](docs/验证记录.md) |
 | 维护规则 | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | 新电脑环境 | [配置与迁移说明](docs/新电脑配置与迁移说明.md) |
 
 ## 建议学习顺序
 
-希望围绕一个界面项目学习时，先读 [00 课程地图](13-QtLearningStudio/docs/00-课程地图与覆盖清单.md)，再按 `01`–`16` 的文件名顺序逐课推进，并回到对应练习。希望先系统补 C++ 基础时，先用 `00` 学 Git 保存和恢复进度，再读 `01` 原始笔记并运行逐课 Demo。
+希望围绕一个界面项目学习时，先读 [00 课程地图](13-qt-learning-studio/docs/00-课程地图与覆盖清单.md)，再按 `01`–`16` 的文件名顺序逐课推进，并回到对应练习。希望先系统补 C++ 基础时，先用 `00` 学 Git 保存和恢复进度，再读 `01` 原始笔记并运行逐课 Demo。
 
 1. `00-` Git 使用 Demo：在隔离沙盒练状态、提交、分支、合并冲突、恢复和协作。
-2. `01-` 基础笔记和 [15 节逐课 Demo](01-c++笔记全部%20基础/demos/README.md)，按[覆盖矩阵](01-c++笔记全部%20基础/demos/覆盖矩阵与查缺补漏.md)回查。
+2. `01-` 基础笔记和 [15 节逐课 Demo](01-cpp-basics-notes/demos/README.md)，按[覆盖矩阵](01-cpp-basics-notes/demos/覆盖矩阵与查缺补漏.md)回查。
 3. `02-` 现代 C++，然后用 `03-` 算法与 `04-` GoogleTest 建立数据结构和测试基础。
 4. 依次做 `05-` 文件 I/O、`06-` 并发与进程、`07-` 网络。
 5. 再进入 `08-` SOLID、`09-` 工程化、`10-` 安全和 `11-` 任务管理器综合项目。

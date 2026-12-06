@@ -22,4 +22,4 @@ CMakeLists.txt text eol=lf
 *.docx binary
 *.xmind binary
 # Fixtures contain deliberate CRLF/LF, truncated and binary byte sequences.
-05-C++文件IO分级练习/data/** -text
+05-cpp-file-io-practice/data/** -text

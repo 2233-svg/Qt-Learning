@@ -16,6 +16,9 @@ $projects = ConvertFrom-Json -InputObject $projectsJson
 foreach ($tool in @('cmake', 'ctest')) {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "$tool missing. Install CMake and restart the terminal." }
 }
+$cmakeVersionLine = & cmake --version | Select-Object -First 1
+if ($cmakeVersionLine -notmatch '(\d+\.\d+\.\d+)') { throw 'Cannot determine CMake version.' }
+$cmakeVersion = [version]$Matches[1]
 if ($Project.Count -gt 0) {
     $requested = @($Project | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     foreach ($key in $requested) { if ($key -notin $projects.key) { throw "Unknown project: $key. See tools/projects.json." } }
@@ -58,7 +61,21 @@ foreach ($p in $selected) {
             }
         }
     }
-    $cmakeArgs = @('-S', (Join-Path $repoRoot $p.path), '-B', $build)
+    $sourceDirectory = Join-Path $repoRoot $p.path
+    $cmakeArgs = @('-S', $sourceDirectory, '-B', $build)
+    $selectedCache = Join-Path $build 'CMakeCache.txt'
+    if (Test-Path -LiteralPath $selectedCache) {
+        $homeLine = Select-String -LiteralPath $selectedCache -Encoding UTF8 -Pattern '^CMAKE_HOME_DIRECTORY:INTERNAL=(.*)$' | Select-Object -First 1
+        if ($homeLine) {
+            $cachedSource = [IO.Path]::GetFullPath($homeLine.Matches[0].Groups[1].Value).TrimEnd([IO.Path]::DirectorySeparatorChar)
+            $currentSource = [IO.Path]::GetFullPath($sourceDirectory).TrimEnd([IO.Path]::DirectorySeparatorChar)
+            if ($cachedSource -ne $currentSource) {
+                if ($cmakeVersion -lt [version]'3.24.0') { throw 'A source directory was renamed. CMake 3.24+ is required to refresh its cache, or use a new build directory.' }
+                $cmakeArgs += '--fresh'
+                Write-Host 'Source directory changed; refreshing CMake cache in the existing build directory.'
+            }
+        }
+    }
     if ($Generator -notlike 'Visual Studio*' -and $Generator -ne 'Xcode') { $cmakeArgs += "-DCMAKE_BUILD_TYPE=$Configuration" }
     if ($Generator) { $cmakeArgs += @('-G', $Generator) }
     if ($Generator -like 'Visual Studio*') { $cmakeArgs += @('-A', 'x64') }

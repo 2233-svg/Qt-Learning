@@ -25,7 +25,7 @@ ctest --test-dir build-linux --output-on-failure
 printf '%s\n' "$?"
 ```
 
-当前仓库 CI 尚未验证这套 Linux 工作实践，本节是待你在该环境实际完成的操作课。可结合现有 [线程与进程](../../06-C++线程进程练习demo/README.md)比较 CreateProcess 与 fork/exec、HANDLE 与文件描述符，不要求用完全一样的 API。
+当前仓库 CI 尚未验证这套 Linux 工作实践，本节是待你在该环境实际完成的操作课。可结合现有 [线程与进程](../../06-cpp-concurrency-practice/README.md)比较 CreateProcess 与 fork/exec、HANDLE 与文件描述符，不要求用完全一样的 API。
 
 ## 工具按问题使用
 

@@ -7,9 +7,9 @@
 | 证据 | 当前仓库状态 | 接下来怎么做 |
 |---|---|---|
 | [现代 C++ 练习](../../02-cpp-modern-features/README.md) | 43 份 exercise 仍含 throw lab::Pending；参考实现检查与自己的实现检查是两个入口 | 先做所有权、lambda、容器、线程等常用题，每题运行 --exercise 并设计一个失败用例 |
-| [GoogleTest](../../04-GTest学习与练习/README.md) | 有 1 个实际 TEST；fixture、参数化、异常与 trace 文件主要是需求注释 | 补齐它们，理解 EXPECT/ASSERT、状态隔离；不要只写永真断言或函数直接 return true |
-| [文件 I/O](../../05-C++文件IO分级练习/README.md) | 24 份题目没有 main；默认目标只是框架配置 | 先做 01–08，再做编码、CSV、原子替换与损坏输入；数据副本放 sandbox |
-| [并发](../../06-C++线程进程练习demo/CMakeLists.txt) | CTest 目前只注册 list_demos | 为队列关闭、异常传播、取消、线程收尾写自动测试，不只靠 sleep 和控制台打印 |
+| [GoogleTest](../../04-gtest-practice/README.md) | 有 1 个实际 TEST；fixture、参数化、异常与 trace 文件主要是需求注释 | 补齐它们，理解 EXPECT/ASSERT、状态隔离；不要只写永真断言或函数直接 return true |
+| [文件 I/O](../../05-cpp-file-io-practice/README.md) | 24 份题目没有 main；默认目标只是框架配置 | 先做 01–08，再做编码、CSV、原子替换与损坏输入；数据副本放 sandbox |
+| [并发](../../06-cpp-concurrency-practice/CMakeLists.txt) | CTest 目前只注册 list_demos | 为队列关闭、异常传播、取消、线程收尾写自动测试，不只靠 sleep 和控制台打印 |
 | [网络](../../07-cpp-networking-practice/README.md) | TCP/UDP/分帧示例已有；无自动 server/client 联调，超时与背压留作扩展 | 本机回环地址实测分帧、断连、半关闭、超限、限连接和停止；别部署教学服务端到公网 |
 | [Qt 知识库](../../14-qt-frontier-projects/02-local-knowledge-vault/src/sqlite_store.cpp) | 已使用事务和绑定参数；没有版本迁移/索引分析的独立练习 | 做本模块第 05 节，再用 QSqlQuery/transaction/PRAGMA 移植，不用拼接用户 SQL |
 | [.github CI](../../.github/workflows/ci.yml) | Windows Release 核心构建；Qt、Linux、sanitizer 和部署不在这条默认任务里 | 先保证当前 CI 可复现，再逐项添加平台/配置矩阵和失败日志产物；不能只看绿勾判断所有功能 |

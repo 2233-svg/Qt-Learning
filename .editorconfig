@@ -25,7 +25,7 @@ charset = utf-8
 end_of_line = crlf
 insert_final_newline = true
 
-[05-C++文件IO分级练习/data/**]
+[05-cpp-file-io-practice/data/**]
 charset = unset
 end_of_line = unset
 insert_final_newline = unset
