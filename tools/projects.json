@@ -2,6 +2,7 @@
   {"key":"basics", "path":"01-c++笔记全部 基础/demos", "tests":true},
   {"key":"architecture", "path":"15-computer-architecture-and-assembly", "tests":true},
   {"key":"workplace", "path":"16-workplace-cpp-practice", "tests":true},
+  {"key":"specialization", "path":"17-qt-desktop-to-gpu", "tests":true},
   {"key":"algorithms", "path":"03-C++数据结构与算法练习", "tests":true},
   {"key":"solid", "path":"08-C++面向对象设计与SOLID练习", "tests":true},
   {"key":"engineering", "path":"09-C++工程化与依赖管理练习", "tests":true},

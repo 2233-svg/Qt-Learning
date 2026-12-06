@@ -4,6 +4,8 @@
 *.asm text eol=lf
 *.s text eol=lf
 *.S text eol=lf
+*.vert text eol=lf
+*.frag text eol=lf
 *.hpp text eol=lf
 *.h text eol=lf
 *.cmake text eol=lf

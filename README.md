@@ -39,7 +39,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build.ps1
 .\tools\build.ps1 -Project qt -QtPrefix 'D:/Qt/6.11.1/msvc2022_64'
 ```
 
-`-Project` 可接收多个逗号分隔的 key：`basics`、`architecture`、`workplace`、`algorithms`、`solid`、`engineering`、`security`、`tasks`、`concurrency`、`networking`、`modern`、`io`、`gtest`、`qt`。默认跳过需要额外环境的 GTest 和 Qt；构建摘要及每个项目状态写入 `.build/verification-report.json`。VS 多配置生成器会把程序放在各自构建目录下的 `Release/` 或 `Debug/` 子目录。
+`-Project` 可接收多个逗号分隔的 key：`basics`、`architecture`、`workplace`、`specialization`、`algorithms`、`solid`、`engineering`、`security`、`tasks`、`concurrency`、`networking`、`modern`、`io`、`gtest`、`qt`。默认跳过需要额外环境的 GTest 和 Qt；`specialization` 默认仅编译不依赖 Qt 的 04–06，完整进阶路线使用该模块的脚本。构建摘要及每个项目状态写入 `.build/verification-report.json`。VS 多配置生成器会把程序放在各自构建目录下的 `Release/` 或 `Debug/` 子目录。
 
 Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 Windows。跨平台边界和首次迁移的路径设置见[配置与迁移说明](docs/新电脑配置与迁移说明.md)。
 
@@ -57,6 +57,7 @@ Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 W
 | 工具与软件使用 | [C++学习工具与软件使用指南](C++学习工具与软件使用指南.md) |
 | 缺口盘点与路线 | [学习内容缺口与建议路线](学习内容缺口与建议路线.md) |
 | 工作能力与日常技巧 | [工作能力补全路线](工作能力补全路线.md) · [C++/Qt 工作实操](16-workplace-cpp-practice/README.md) |
+| Qt 桌面到 GPU 进阶实操 | [8 节按推荐顺序编号的 Demo](17-qt-desktop-to-gpu/README.md)：Qt → SQLite → HTTP → 安全 → 性能 → 计组汇编 → OpenGL → Vulkan |
 | 现代 C++11–23 | [02-cpp-modern-features](02-cpp-modern-features/README.md) |
 | 数据结构与算法 | [03-C++数据结构与算法练习](03-C++数据结构与算法练习/README.md) |
 | 文件 I/O | [05-C++文件IO分级练习](05-C++文件IO分级练习/README.md) |
@@ -89,5 +90,7 @@ Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 W
 组成原理与汇编作为基础支线：读完 `01-` 中的整数、数组、指针和函数后，就可以提前进入 [15-computer-architecture-and-assembly](15-computer-architecture-and-assembly/README.md)。按其 01–14 子目录顺序学习，再把字节序、缓存、栈和 ABI 与现代 C++、算法、并发联系起来；不要求先完成 Qt。该模块加入统一构建，`-Project architecture -Configuration Debug` 可运行全部适用自检。
 
 工作习惯从基础阶段开始穿插：[工作能力补全路线](工作能力补全路线.md) 按目前课程实现情况排优先级；[16-workplace-cpp-practice](16-workplace-cpp-practice/README.md) 提供缺陷复现、回归测试、结构化日志、重试/幂等与 SQLite 实操，以及构建诊断、Qt、协作发布和 Linux 手册。统一 key 为 `workplace`，本地脚本默认 Debug。
+
+方向深化按 [17-qt-desktop-to-gpu](17-qt-desktop-to-gpu/README.md) 的 01–08 学习：先 Qt 模型与后台任务，再 SQLite、HTTP 后端/客户端，随后做输入安全、性能测量与计组汇编，最后选修 OpenGL、Vulkan。每节都有可运行参考和改造练习；本地 `tools/Practice.ps1` 默认 Debug，支持逐课重编/运行/自检，图形课使用真实 GPU 管线。
 
 根目录没有单一 CMakeLists；每个练习是独立项目。选项目子目录打开 CMakeLists，或使用统一 PowerShell 脚本。脚本通过只读/临时测试验证已注册的自动化检查；网络交互、Qt GUI 和尚未实现的题目仍要按各自 README 手工完成。构建通过不代表练习已掌握。

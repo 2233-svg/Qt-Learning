@@ -1,0 +1,10 @@
+[
+  {"id":"01","target":"path01_desktop","directory":"01-qt-model-worker","requires":"qt","title":"Qt 模型、过滤与可取消后台任务"},
+  {"id":"02","target":"path02_database","directory":"02-sqlite-repository","requires":"qt","title":"SQLite 仓储、事务、迁移与幂等"},
+  {"id":"03","target":"path03_http","directory":"03-http-backend-client","requires":"qt","title":"本地 HTTP 后端与异步客户端"},
+  {"id":"04","target":"path04_security","directory":"04-input-security","requires":"core","title":"输入边界、协议验证与错误分类"},
+  {"id":"05","target":"path05_performance","directory":"05-performance-lab","requires":"core","title":"正确性、局部性与可重复性能测量"},
+  {"id":"06","target":"path06_machine","directory":"06-architecture-assembly","requires":"core","title":"CPU 特性查询与真实 x64 汇编"},
+  {"id":"07","target":"path07_opengl","directory":"07-opengl-triangle","requires":"opengl","title":"OpenGL 着色器、顶点与坐标变换"},
+  {"id":"08","target":"path08_vulkan","directory":"08-vulkan-triangle","requires":"vulkan","title":"Vulkan 命令缓冲、渲染通道与图形管线"}
+]
