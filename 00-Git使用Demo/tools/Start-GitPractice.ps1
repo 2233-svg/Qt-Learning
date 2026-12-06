@@ -42,6 +42,11 @@ Invoke-Git $workRoot @('push', '--set-upstream', 'origin', 'main')
 
 Write-Host ''
 Write-Host 'Git 练习沙盒已准备好，不会更改真实项目或全局 Git 配置。'
-Write-Host "进入练习仓库：Set-Location '$workRoot'"
+Write-Host '下面两条进入目录的命令二选一，不要在 CMD 中输入 Set-Location。'
+$powershellWorkRoot = $workRoot.Replace("'", "''")
+Write-Host "PowerShell（提示符以 PS 开头）：Set-Location -LiteralPath '$powershellWorkRoot'"
+Write-Host "CMD（提示符不带 PS）：cd /d `"$workRoot`""
+Write-Host '教程按 PowerShell 编写；如果当前是 CMD，进入目录后再输入 powershell -NoProfile。'
 Write-Host "本地远端：$remoteRoot"
 Write-Host "下一步阅读：$(Join-Path $demoRoot 'docs/进阶练习路线.md')"
+Write-Host '练习时修改 work 内的文件；00-Git使用Demo/seed 是模板，不是练习工作区。'
