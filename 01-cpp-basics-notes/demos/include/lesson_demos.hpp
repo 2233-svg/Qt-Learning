@@ -6,6 +6,8 @@
 
 namespace note_demos {
 
+// 各节接收 std::ostream&：借用调用者提供的输出流，不拥有也不关闭它。
+// 传 std::cout 会输出到控制台；传 stringstream 则可捕获输出用于测试。
 using LessonFunction = void (*)(std::ostream&);
 
 struct Lesson {

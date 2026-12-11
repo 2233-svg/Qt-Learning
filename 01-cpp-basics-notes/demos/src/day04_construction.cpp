@@ -5,23 +5,26 @@
 #include <type_traits>
 #include <utility>
 
+// 本节路线：构造函数建立对象初态 -> 初始化列表 -> 默认/拷贝/禁止拷贝。
 namespace note_demos {
 
 namespace lesson04 {
 
 struct Part {
-    // explicit 让 Part 必须显式构造，避免 int 被悄悄转成 Part。
+    // explicit 禁止 int 被隐式当作 Part；调用处必须明确写出构造意图。
     explicit Part(int value) : value(value) {}
     int value;
 };
 
 class Record {
 public:
-    // 成员初始化列表按成员声明顺序初始化成员，const 成员必须在此处初始化。
+    // 冒号后的初始化列表直接构造成员；const 成员和没有默认构造函数的成员必须在这里初始化。
+    // 真正初始化顺序由成员声明顺序决定，而不是冒号后列表的书写顺序。
     Record() : id_(0), name_("未命名"), part_(1) {}
+    // std::move 允许把 name 参数的 string 资源交给成员，避免再复制一份字符缓冲区。
     Record(int id, std::string name, int part)
         : id_(id), name_(std::move(name)), part_(part) {}
-    // =default 请求编译器生成常规拷贝构造函数。
+    // =default 请求编译器生成逐成员拷贝，避免手写重复成员复制代码。
     Record(const Record&) = default;
 
     int id() const { return id_; }
@@ -37,7 +40,7 @@ private:
 class NonCopyable {
 public:
     NonCopyable() = default;
-    // =delete 明确禁止拷贝；下面用编译期类型特征验证这一点。
+    // =delete 明确禁止拷贝；误用时编译器直接报错，而不是留下含糊行为。
     NonCopyable(const NonCopyable&) = delete;
 };
 
@@ -47,7 +50,7 @@ void day04(std::ostream& out)
 {
     heading(out, "默认/有参/拷贝构造和初始化列表");
 
-    // 分别构造默认对象、有参对象和它的副本。
+    // 依次演示默认构造、有参构造，以及从已有对象创建副本。
     const lesson04::Record empty;
     const lesson04::Record original(7, "构造列表", 3);
     const lesson04::Record copy(original);
@@ -55,7 +58,7 @@ void day04(std::ostream& out)
     require(empty.id() == 0 && empty.name() == "未命名", "默认构造错误");
     require(original.id() == 7 && original.part() == 3, "有参构造错误");
     require(copy.name() == original.name(), "拷贝构造错误");
-    // static_assert 在编译期验证 NonCopyable 确实不可拷贝。
+    // static_assert 在编译期验证类型性质；require 则在程序运行到那里时检查值。
     static_assert(!std::is_copy_constructible<lesson04::NonCopyable>::value,
                   "delete 应禁用拷贝构造");
     (void)non_copyable;
@@ -65,6 +68,10 @@ void day04(std::ostream& out)
         << "；拷贝对象：" << copy.name() << '\n';
     out << "const 成员和对象成员用初始化列表初始化。\n";
     out << "=default 保留编译器生成的默认构造；=delete 明确禁止拷贝。\n";
+
+    // TODO：给 Record 增加 const bool active，并在每个构造函数的初始化列表中设置它。
+    // TODO：把 NonCopyable 的拷贝赋值也 =delete，再用 is_copy_assignable 做编译期验证。
+    // TODO：调换初始化列表书写顺序但不改成员声明，观察编译器提示和实际初始化顺序。
 }
 
 } // namespace note_demos

@@ -13,18 +13,20 @@
 #include <utility>
 #include <vector>
 
+// 本节路线：关联容器按键组织数据 -> stack/queue 适配器 -> 算法通过迭代器操作容器。
 namespace note_demos {
 
 namespace lesson13 {
 
 struct SmallerFirst {
-    // priority_queue 默认最大值优先；这个比较器让较小值优先出队。
+    // priority_queue 的比较器定义优先级；left > right 让数值较小的元素位于 top。
+    // 比较器必须形成严格弱序，否则容器无法可靠排序。
     bool operator()(int left, int right) const { return left > right; }
 };
 
 struct StudentId {
     int value;
-    // map 需要 key 可比较；这里定义按 value 升序的严格弱序关系。
+    // map 的 key 必须可比较；这里按 value 升序定义严格弱序关系。
     friend bool operator<(StudentId left, StudentId right)
     {
         return left.value < right.value;
@@ -40,14 +42,15 @@ void day13(std::ostream& out)
 {
     heading(out, "map/set、适配器、array、auto/decltype 与 range-for");
 
-    // map 的 key 唯一且按序保存；pair 提供一个待插入的键值对。
+    // map 保存 key->value，key 唯一并按比较规则排序；pair 表示一对键和值。
     std::map<std::string, int> scores{{"小林", 90}, {"小周", 82}};
     scores["小林"] = 95;
     const std::pair<std::string, int> new_score{"小吴", 88};
     const auto inserted = scores.insert(new_score);
     require(inserted.second && inserted.first->second == 88,
             "pair/map::insert 插入失败");
-    // find 不会插入元素；operator[] 查不到 key 时会创建默认值，这里特意验证该行为。
+    // find 只查找并返回迭代器，不会插入。迭代器可理解为指向容器元素的位置。
+    // operator[] 查询不存在的 key 时会插入默认值；仅查询时用 find/at 可避免意外修改容器。
     const auto existing = scores.find("小周");
     require(existing != scores.end() && existing->second == 82, "map::find 查询失败");
     const auto old_size = scores.size();
@@ -56,7 +59,7 @@ void day13(std::ostream& out)
     require(scores.count("小林") == 1 && scores.erase("新同学") == 1,
             "map::count/erase 行为错误");
 
-    // set 去重并排序；multiset/multimap 允许重复键。
+    // set 自动去重并排序；multi 版本允许同一个 key 出现多次。
     std::set<int> unique_values{3, 1, 3, 2};
     require(unique_values.size() == 3 && *unique_values.begin() == 1,
             "set 去重/有序行为错误");
@@ -71,7 +74,8 @@ void day13(std::ostream& out)
     require(students.at(lesson13::StudentId{7}) == "小陈",
             "自定义 key 的严格弱序比较失败");
 
-    // stack 是后进先出，queue 是先进先出；priority_queue 默认取最大值。
+    // 容器适配器只暴露特定操作：stack 后进先出，queue 先进先出。
+    // priority_queue 默认让最大值在 top；自定义比较器可改变优先级方向。
     std::stack<int> lifo;
     lifo.push(1);
     lifo.push(2);
@@ -93,23 +97,27 @@ void day13(std::ostream& out)
     smallest_first.push(4);
     const int lowest = smallest_first.top();
 
-    // array 是固定长度容器；auto 推导变量类型，decltype 可查询表达式类型。
+    // array 是长度固定、可按下标访问的容器。auto 从初始化表达式推导类型。
+    // decltype(total) 查询变量的声明类型；static_assert 在编译期验证该类型是 int。
     std::array<int, 3> items{4, 5, 6};
     auto total = 0;
+    // range-for 依次取出元素；这里按值复制 int。大对象只读遍历常写 const auto&。
     for (const auto item : items) total += item;
     using TotalType = decltype(total);
     static_assert(std::is_same<TotalType, int>::value, "decltype 类型检查");
-    // sort 排序后，find 搜索值，for_each 对每个元素执行操作。
+    // 标准算法不依赖具体容器，而是通过 begin/end 迭代器工作。
+    // sort 排序；find 返回匹配位置或 end；for_each 对元素调用给定操作。
     std::vector<int> sortable{5, 1, 4, 2, 3};
     std::sort(sortable.begin(), sortable.end());
     const auto found = std::find(sortable.begin(), sortable.end(), 4);
     int algorithm_sum = 0;
+    // lambda 是匿名函数对象；[&algorithm_sum] 按引用捕获外部变量，让累加结果写回原变量。
     std::for_each(sortable.begin(), sortable.end(), [&algorithm_sum](int value) {
         algorithm_sum += value;
     });
     require(found != sortable.end() && *found == 4 && algorithm_sum == 15,
             "find/sort/for_each 算法错误");
-    // nullptr 是专门的空指针字面量，优先匹配指针重载，而不是 int 重载。
+    // nullptr 有专门的空指针类型，可明确选择指针重载，避免 0 同时像整数又像空指针。
     const int null_overload = lesson13::select_overload(nullptr);
     require(null_overload == 1, "nullptr 未按空指针类型选择重载");
     const auto reverse_first = *sortable.rbegin();
@@ -124,6 +132,10 @@ void day13(std::ostream& out)
     out << "std::map 的具体树结构由标准库实现决定，标准不保证必须使用红黑树。\n";
     out << "pair/map::insert、multimap/multiset、自定义 key、find/sort/for_each 和反向迭代器已验证。\n";
     out << "nullptr 具有专门的空指针类型，可消除用 0/NULL 调用重载时的歧义。\n";
+
+    // TODO：用 map 统计一段文本里每个单词出现次数，并分别用 find 和 operator[] 查询。
+    // TODO：写一个捕获外部变量的 lambda 计算 vector 元素总和，比较值捕获与引用捕获。
+    // TODO：用 rbegin()/rend() 反向输出 sortable，并解释反向迭代器的起点/终点。
 }
 
 } // namespace note_demos
