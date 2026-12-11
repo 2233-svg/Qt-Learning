@@ -38,10 +38,12 @@ std::size_t lesson_count()
 
 int main(int argc, char** argv)
 {
+    // 初始化 Windows 控制台 UTF-8 后，根据第一个命令行参数选择要运行的课程。
     console_utf8::configure();
     const auto* catalog = note_demos::lessons();
 
     if (argc < 2 || std::string(argv[1]) == "list" || std::string(argv[1]) == "--help") {
+        // 没有参数或请求帮助时，显示全部课程编号和对应主题。
         std::cout << "C++ 基础笔记 Demo\n用法：cpp_notes_demo <day01..day15 | all | list>\n";
         for (std::size_t i = 0; i < note_demos::lesson_count(); ++i)
             std::cout << "  " << catalog[i].id << "  " << catalog[i].title << '\n';
@@ -51,6 +53,7 @@ int main(int argc, char** argv)
     try {
         const std::string selection(argv[1]);
         if (selection == "all") {
+            // all 按课程表顺序运行全部示例。
             for (std::size_t i = 0; i < note_demos::lesson_count(); ++i) {
                 std::cout << "\n[" << catalog[i].id << "] " << catalog[i].title << '\n';
                 catalog[i].run(std::cout);
@@ -61,6 +64,7 @@ int main(int argc, char** argv)
 
         for (std::size_t i = 0; i < note_demos::lesson_count(); ++i) {
             if (selection == catalog[i].id) {
+                // 找到对应编号后运行该节，并在所有 require 检查通过时输出 PASS。
                 std::cout << '[' << catalog[i].id << "] " << catalog[i].title << '\n';
                 catalog[i].run(std::cout);
                 std::cout << "PASS\n";

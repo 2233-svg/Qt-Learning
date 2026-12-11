@@ -10,6 +10,7 @@ namespace lesson08 {
 
 class Settings {
 public:
+    // 函数内局部静态对象：首次调用时创建，之后每次都返回同一实例。
     static Settings& instance()
     {
         static Settings singleton;
@@ -19,6 +20,7 @@ public:
     void set_theme(std::string theme) { theme_ = std::move(theme); }
     const std::string& theme() const { return theme_; }
 
+    // 禁止复制，避免调用者制造第二份配置对象。
     Settings(const Settings&) = delete;
     Settings& operator=(const Settings&) = delete;
 
@@ -33,6 +35,7 @@ void day08(std::ostream& out)
 {
     heading(out, "单例模式：唯一实例和取舍");
 
+    // 两次调用拿到相同地址；第一次设置的状态能从第二个引用读到。
     auto& first = lesson08::Settings::instance();
     first.set_theme("dark");
     auto& second = lesson08::Settings::instance();
