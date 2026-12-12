@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" role="img" aria-labelledby="title desc">
+  <title id="title">Qt Learning Studio 工作台界面参考图</title>
+  <desc id="desc">左侧导航、中间学习对话与底部输入卡片、右侧课程资料树的深色桌面工作台设计参考。</desc>
+  <defs>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#E2FF82"/><stop offset="1" stop-color="#C7E45B"/></linearGradient>
+    <linearGradient id="hero" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1B2118"/><stop offset="1" stop-color="#171B19"/></linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#000" flood-opacity=".22"/></filter>
+    <style>
+      text { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+      .primary { fill:#F0F2F4; }
+      .secondary { fill:#A3ABB4; }
+      .muted { fill:#737C86; }
+      .tiny { font-size:11px; }
+      .small { font-size:12px; }
+      .body { font-size:13px; }
+      .label { font-size:14px; }
+      .heading { font-size:18px; font-weight:600; }
+      .bold { font-weight:600; }
+    </style>
+  </defs>
+
+  <!-- Canvas and application regions -->
+  <rect width="1600" height="1000" fill="#0D0F12"/>
+  <rect x="0" y="0" width="236" height="1000" fill="#14171B"/>
+  <rect x="1244" y="0" width="356" height="1000" fill="#14171B"/>
+  <path d="M236 0v1000M1244 0v1000" stroke="#2A3037"/>
+
+  <!-- Sidebar -->
+  <rect x="18" y="20" width="36" height="36" rx="11" fill="url(#accent)"/>
+  <text x="36" y="45" text-anchor="middle" font-size="19" font-weight="700" fill="#171B12">Q</text>
+  <text x="64" y="37" class="primary bold label">Qt Learning</text>
+  <text x="64" y="53" class="muted tiny" letter-spacing="1.1">STUDIO  /  学习工作台</text>
+  <rect x="16" y="84" width="204" height="42" rx="11" fill="url(#accent)"/>
+  <text x="118" y="110" text-anchor="middle" font-size="13" font-weight="600" fill="#171B12">＋  新建学习对话</text>
+  <text x="20" y="145" class="muted small">工作区</text>
+
+  <rect x="16" y="154" width="204" height="40" rx="9" fill="#252C20"/>
+  <rect x="16" y="163" width="3" height="22" rx="1.5" fill="#D6F36A"/>
+  <path d="M31 167h17a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-7l-5 4v-4h-5a4 4 0 0 1-4-4v-8a4 4 0 0 1 4-4Z" fill="none" stroke="#D6F36A" stroke-width="1.6"/>
+  <text x="62" y="179" class="primary body">学习对话</text>
+  <path d="M31 218c0-2 2-4 4-4h16v21H35c-2 0-4 2-4 4v-21Zm0 21c0-2 2-4 4-4h16" fill="none" stroke="#A3ABB4" stroke-width="1.5"/>
+  <text x="62" y="229" class="secondary body">课程目录</text>
+  <path d="M31 276v-13m7 13v-20m7 20v-27m7 27" fill="none" stroke="#A3ABB4" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M29 277h20" stroke="#A3ABB4" stroke-width="1.4"/>
+  <text x="62" y="278" class="secondary body">学习进度</text>
+  <text x="20" y="332" class="muted small">最近会话</text>
+  <circle cx="30" cy="369" r="3" fill="#6AC49A"/>
+  <text x="42" y="373" class="secondary body">Qt Widgets 入门</text>
+  <text x="42" y="414" class="secondary body">并发与网络复习</text>
+  <circle cx="30" cy="410" r="3" fill="#737C86"/>
+  <text x="42" y="455" class="secondary body">C++ 对象生命周期</text>
+  <path d="M16 918h204" stroke="#2A3037"/>
+  <circle cx="35" cy="950" r="17" fill="#303840"/>
+  <text x="35" y="954" text-anchor="middle" class="primary small">学</text>
+  <text x="62" y="947" class="primary small bold">本地学习者</text>
+  <text x="62" y="965" class="muted tiny">个人工作区</text>
+  <circle cx="205" cy="950" r="2" fill="#737C86"/>
+  <circle cx="205" cy="958" r="2" fill="#737C86"/>
+  <circle cx="205" cy="966" r="2" fill="#737C86"/>
+
+  <!-- Conversation header -->
+  <text x="276" y="43" class="primary heading">学习对话</text>
+  <rect x="1015" y="22" width="196" height="30" rx="15" fill="#18201B" stroke="#2B3A2F"/>
+  <circle cx="1031" cy="37" r="4" fill="#6AC49A"/>
+  <text x="1044" y="41" class="secondary small">本地练习模式</text>
+  <path d="M236 68h1008" stroke="#22272D"/>
+
+  <!-- Intro card -->
+  <rect x="286" y="103" width="884" height="133" rx="18" fill="url(#hero)" stroke="#39432D" filter="url(#shadow)"/>
+  <rect x="307" y="123" width="34" height="34" rx="10" fill="#27311E"/>
+  <path d="m324 128 2.2 6.2 6.2 2.2-6.2 2.2-2.2 6.2-2.2-6.2-6.2-2.2 6.2-2.2 2.2-6.2Z" fill="none" stroke="#D6F36A" stroke-width="1.5" stroke-linejoin="round"/>
+  <text x="354" y="140" class="primary label bold">从空窗口开始，亲手搭建你的 Qt 学习工作台</text>
+  <text x="354" y="167" class="secondary body">先学布局与绘制，再加入会话、资料索引、模型服务和本地存储。</text>
+  <text x="354" y="190" class="secondary body">每一步都在课程中给出完整文件，由你理解后手敲实现。</text>
+  <rect x="354" y="204" width="152" height="21" rx="10.5" fill="#26301A"/>
+  <text x="430" y="218" text-anchor="middle" fill="#D6F36A" class="tiny">当前：第 02 课 · 自绘界面</text>
+
+  <!-- Assistant message -->
+  <circle cx="308" cy="280" r="15" fill="#232A1C"/>
+  <path d="m308 270 2.4 7 7 2.4-7 2.4-2.4 7-2.4-7-7-2.4 7-2.4 2.4-7Z" fill="none" stroke="#D6F36A" stroke-width="1.3"/>
+  <text x="336" y="277" class="secondary small bold">学习助手  ·  09:41</text>
+  <text x="336" y="302" class="primary body">欢迎回来。今天从一个空的 QMainWindow 开始。先把工作区拆成导航、</text>
+  <text x="336" y="323" class="primary body">对话和资料三栏，再逐个手绘按钮、消息卡片和章节行。</text>
+  <text x="336" y="353" class="secondary body">小提示：布局对象负责空间分配，QPainter 只负责把控件当前状态画出来。</text>
+  <text x="336" y="382" class="secondary body">课程源码不会预先替你完成；每个阶段的完整文件都写在对应 Markdown 里。</text>
+  <g fill="#737C86">
+    <rect x="336" y="400" width="13" height="13" rx="3"/><rect x="355" y="400" width="13" height="13" rx="3"/><rect x="374" y="400" width="13" height="13" rx="3"/>
+  </g>
+
+  <!-- User message -->
+  <rect x="610" y="446" width="562" height="75" rx="16" fill="#222B1A" stroke="#39482A"/>
+  <text x="630" y="470" fill="#D6F36A" class="small bold">你  ·  09:43</text>
+  <text x="630" y="498" class="primary body">我想先看懂按钮的绘制和悬停状态，再自己写出来。</text>
+
+  <!-- Assistant code/reference message -->
+  <circle cx="308" cy="565" r="15" fill="#232A1C"/>
+  <path d="m308 555 2.4 7 7 2.4-7 2.4-2.4 7-2.4-7-7-2.4 7-2.4 2.4-7Z" fill="none" stroke="#D6F36A" stroke-width="1.3"/>
+  <text x="336" y="562" class="secondary small bold">学习助手  ·  09:43</text>
+  <text x="336" y="590" class="primary body">好，先继承 QAbstractButton，让 Qt 管理按下、释放、键盘和焦点；</text>
+  <text x="336" y="612" class="primary body">再重写 paintEvent()，用 QPainter 画圆角背景、文字和焦点环。</text>
+  <rect x="336" y="632" width="604" height="114" rx="12" fill="#121519" stroke="#2A3037"/>
+  <rect x="336" y="632" width="604" height="30" rx="12" fill="#1B2025"/>
+  <path d="M336 650v-6a12 12 0 0 1 12-12h580a12 12 0 0 1 12 12v6" fill="#1B2025"/>
+  <circle cx="353" cy="647" r="4" fill="#E17A73"/><circle cx="367" cy="647" r="4" fill="#D9B35F"/><circle cx="381" cy="647" r="4" fill="#6AC49A"/>
+  <text x="405" y="651" class="muted tiny">painted_button.cpp</text>
+  <text x="355" y="687" fill="#B9D778" class="small">void PaintedButton::paintEvent(QPaintEvent *)</text>
+  <text x="355" y="709" fill="#A3ABB4" class="small">    QPainter painter(this);</text>
+  <text x="355" y="731" fill="#A3ABB4" class="small">    painter.setRenderHint(QPainter::Antialiasing);</text>
+  <text x="336" y="777" class="secondary body">先实现绘制，再观察按下、悬停和键盘焦点分别由谁更新。</text>
+
+  <!-- Composer -->
+  <rect x="278" y="832" width="896" height="132" rx="17" fill="#171B20" stroke="#303740" filter="url(#shadow)"/>
+  <text x="301" y="863" class="muted body">写下你要学习的问题……</text>
+  <text x="301" y="929" class="muted tiny">Ctrl+Enter 发送  ·  Enter 换行</text>
+  <text x="650" y="929" class="muted tiny">课程内容保留在本地</text>
+  <rect x="1058" y="900" width="96" height="44" rx="12" fill="url(#accent)"/>
+  <text x="1106" y="927" text-anchor="middle" fill="#171B12" class="body bold">发送  ↑</text>
+
+  <!-- Materials panel -->
+  <text x="1270" y="39" class="primary heading">课程资料</text>
+  <text x="1270" y="63" class="muted small">本地学习路线与参考文件</text>
+  <rect x="1264" y="91" width="316" height="42" rx="10" fill="#191D22" stroke="#303740"/>
+  <circle cx="1285" cy="110" r="6.5" fill="none" stroke="#737C86" stroke-width="1.5"/>
+  <path d="m1290 115 5 5" stroke="#737C86" stroke-width="1.5" stroke-linecap="round"/>
+  <text x="1305" y="115" class="muted body">搜索课程和文件</text>
+  <text x="1270" y="170" class="secondary small bold">从零搭建 · 课程路线</text>
+
+  <g>
+    <text x="1272" y="216" class="muted small">01</text><text x="1311" y="214" class="primary body">环境与空窗口</text><text x="1311" y="235" class="muted tiny">QApplication · CMake · Kit</text>
+    <text x="1272" y="294" class="muted small">02</text><text x="1311" y="292" class="primary body">自绘工作台布局</text><text x="1311" y="313" class="muted tiny">QPainter · 布局 · 状态</text>
+    <rect x="1260" y="334" width="324" height="68" rx="10" fill="#20271B" stroke="#3B492A"/>
+    <text x="1272" y="361" fill="#D6F36A" class="small">03</text><text x="1311" y="360" class="primary body">信号槽与交互</text><text x="1311" y="382" class="muted tiny">事件 · 焦点 · 生命周期</text>
+    <text x="1272" y="448" class="muted small">04</text><text x="1311" y="446" class="primary body">课程资料树</text><text x="1311" y="468" class="muted tiny">Model/View · 过滤 · 索引</text>
+    <text x="1272" y="526" class="muted small">05</text><text x="1311" y="524" class="primary body">会话与练习任务</text><text x="1311" y="546" class="muted tiny">实体 · 状态 · 稳定 ID</text>
+    <text x="1272" y="604" class="muted small">06</text><text x="1311" y="602" class="primary body">文件处理与资料导入</text><text x="1311" y="624" class="muted tiny">UTF-8 · 格式 · 原子写入</text>
+  </g>
+
+  <rect x="1262" y="848" width="320" height="102" rx="13" fill="#191D22" stroke="#2A3037"/>
+  <text x="1280" y="878" class="primary small bold">当前练习</text>
+  <text x="1280" y="902" class="secondary small">第 02 课  /  自绘界面</text>
+  <rect x="1280" y="917" width="284" height="6" rx="3" fill="#303740"/>
+  <rect x="1280" y="917" width="80" height="6" rx="3" fill="#D6F36A"/>
+</svg>

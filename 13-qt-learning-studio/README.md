@@ -1,41 +1,51 @@
-# Qt Learning Studio
+# Qt Learning Studio：从零手敲课程
 
-一个从零搭建的 Qt 6 Widgets 学习工作台：界面借鉴常见大模型客户端，课程内容来自 `Qt-Learning` 仓库。文件名前缀表示学习顺序：先读 `docs/00-课程地图与覆盖清单.md`，再从 `docs/01-环境与空窗口.md` 开始。当前代码是第 01 课原型，包含对话布局、文件名搜索、完整课程目录浏览和系统默认程序打开资料；它还没有接入真实大模型。
+这是一个学习工程，不是交付给你直接运行的成品。`src/` 只保留能编译的空窗口骨架和待完成文件；第 01–16 课的完整实现代码按阶段写在 `docs/` 中。请先看设计参考，再逐课阅读、理解并亲手输入，不要把整段代码一次性复制进工程。
 
-## 环境
+## 学习顺序
 
-- Qt 6.5 或更新版本，安装 Widgets 模块。
-- 与 Qt Kit 匹配的 C++ 编译器。Windows 可选 MSVC Kit 或 Qt 自带的 MinGW Kit。
-- CMake 3.21 或更新版本。
+1. [`docs/00-课程地图与覆盖清单.md`](docs/00-课程地图与覆盖清单.md)：看架构、边界和 16 个阶段。
+2. [`docs/代码清单与手敲顺序.md`](docs/代码清单与手敲顺序.md)：看每阶段应输入的完整文件。
+3. [`design/README.md`](design/README.md)：先看参考图、token 和自绘规则。
+4. [`docs/01-环境与空窗口.md`](docs/01-环境与空窗口.md)：从 `main()`、事件循环和空 `QMainWindow` 开始。
+5. [`docs/02-大模型式界面布局.md`](docs/02-大模型式界面布局.md)：先学坐标、布局与绘图，再手写全套静态 UI 控件代码。
+6. 从 [`docs/03-信号槽与交互.md`](docs/03-信号槽与交互.md) 继续到 `docs/16`，每课都先看知识点和依赖关系，再手敲该课列出的完整文件。
 
-Qt 库和编译器必须来自 ABI 匹配的 Kit。MSVC Qt 配 MSVC；MinGW Qt 配同版本系列的 MinGW。安装后优先用 Qt Creator 打开本目录的 `CMakeLists.txt`，选择对应的 Desktop Kit 并运行。
+每一阶段的完整文件内容以对应 Markdown 为准。不要从设计稿反推着在 `.cpp` 里找现成实现；`src/` 下的空文件就是你要逐课补上的位置。
 
-本机验证发现 Qt 6.11.1 MinGW 的 MOC 在包含中文的源码/构建路径下可能报 `Cannot create ... moc_mainwindow.cpp`。遇到此错误时，把仓库克隆到短 ASCII 路径，并使用新的构建目录重新配置；详见[新电脑配置与迁移说明](../docs/新电脑配置与迁移说明.md)。
+## 目标目录
 
-## 命令行构建
+工程按职责拆成展示层、应用层、领域层和基础设施层。展示层的可见控件放在 `src/presentation/widgets/` 并由你手绘；领域逻辑不依赖 Qt Widgets，网络和存储作为可替换适配器逐步加入。测试、设计参考和运行时资源也各自独立。
 
-以下命令在 **Qt-Learning 仓库根目录**执行。先把环境变量 `QT_CMAKE_PREFIX` 设置为当前 Qt Kit 的实际根目录（其中应包含 `lib/cmake/Qt6`）。从 Qt Creator Terminal 或匹配编译器的开发者终端运行，确保该 Kit 的编译器和 Qt `bin` 已进入当前终端的 PATH：
-
-```powershell
-cmake -S .\13-qt-learning-studio -B .\.build\studio-numbered `
-  -DCMAKE_PREFIX_PATH="$env:QT_CMAKE_PREFIX"
-cmake --build .\.build\studio-numbered --config Debug
+```text
+src/
+├── app/                         # QApplication 与进程入口
+├── presentation/
+│   ├── shell/                   # 主窗口和页面组合
+│   ├── widgets/                 # 你手写的自绘控件
+│   └── theme/                   # 颜色、间距、字体等设计 token
+├── application/
+│   ├── ports/                   # UI/网络/存储之间的抽象接口
+│   └── use_cases/               # 发送消息、创建会话等应用用例
+├── domain/                      # 消息、会话等纯业务对象
+└── infrastructure/              # 网络、文件、数据库适配器
 ```
 
-Visual Studio 多配置生成器下，启动时可直接将当前仓库路径作为课程目录：
+## 环境与构建
+
+需要 Qt 6.5+ Widgets、CMake 3.21+ 和 ABI 匹配的 C++ 编译器。Windows 上 Qt MinGW 必须配同一套 MinGW；Qt MSVC 必须配 MSVC。若 Qt Creator 已识别正确 Kit，直接打开本目录的 `CMakeLists.txt`。本机 Visual Studio/Qt MinGW 预设放在被 Git 忽略的 `CMakeUserPresets.json`，选择 `qt-mingw-debug` 可编译空窗口；该文件包含本机路径，不随项目分发。
+
+仓库根目录命令行构建示例：
 
 ```powershell
-& .\.build\studio-numbered\Debug\qt_learning_studio.exe --course-root "$PWD"
+cmake -S .\13-qt-learning-studio -B .\.build\studio -DCMAKE_PREFIX_PATH="$env:QT_CMAKE_PREFIX"
+cmake --build .\.build\studio --config Debug
 ```
 
-MinGW Kit 推荐在配置时加 `-G Ninja -DCMAKE_BUILD_TYPE=Debug`，并确认 Ninja 与匹配的 MinGW 编译器在当前终端 PATH 中。此时启动命令为：
+## 学习约定
 
-```powershell
-& .\.build\studio-numbered\qt_learning_studio.exe --course-root "$PWD"
-```
-
-切换编译器或生成器时使用新的构建目录。也可以不传 `--course-root`，启动后点右侧“选择 Qt-Learning 文件夹…”。源码不包含本机安装路径；普通终端直接启动时需要当前 Kit 的运行库与平台插件，发布前需按 [Qt 部署文档](https://doc.qt.io/qt-6/windows-deployment.html) 部署并在干净环境验证。
-
-## 课程设计
-
-完整覆盖表和 `01`–`16` 每一课的目标、仓库来源与验收标准都放在 [`docs/00-课程地图与覆盖清单.md`](docs/00-课程地图与覆盖清单.md) 及其按序号命名的章节文件中。项目保持独立；工作台不复制或写入课程源文件，双击资料时由系统默认程序打开原件。统一 `tools/build.ps1` 尚未注册此新工程，请按本页独立构建。
+- 代码正文放在 Markdown，C++ 实现不会预先填进 `src/`。
+- 每课先解释为什么存在这个类，再手写声明、实现和调用关系。
+- 自绘只负责外观与输入命中；复杂输入法、文本编辑、目录模型等由合适的 Qt 基类托管。
+- 设计图是参考，不是背景图片。窗口每个区域都要由布局和控件真实组成。
+- 在应用层、领域层、基础设施层逐步形成之前，先完成一个小且可解释的离线界面。
