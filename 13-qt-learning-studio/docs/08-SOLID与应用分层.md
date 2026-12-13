@@ -17,12 +17,21 @@
 #include <variant>
 #include <vector>
 
-namespace studio::application {
+namespace studio::application
+{
 
 using RequestId = std::uint64_t;
 
-struct ChatError {
-    enum class Code { Configuration, Transport, Http, Protocol, Cancelled };
+struct ChatError
+{
+    enum class Code
+    {
+        Configuration,
+        Transport,
+        Http,
+        Protocol,
+        Cancelled
+    };
     Code code;
     std::string message;
 };
@@ -34,9 +43,9 @@ class ChatCompletionPort
 {
 public:
     virtual ~ChatCompletionPort() = default;
-    virtual RequestId complete(std::vector<domain::Message> history,
-                               CompletionHandler handler) = 0;
-    virtual void cancel(RequestId requestId) = 0;
+    virtual auto complete(std::vector<domain::Message> history, CompletionHandler handler)
+        -> RequestId = 0;
+    virtual auto cancel(RequestId requestId) -> void = 0;
 };
 
 } // namespace studio::application
@@ -54,9 +63,11 @@ public:
 #include <string>
 #include <variant>
 
-namespace studio::application {
+namespace studio::application
+{
 
-struct RepositoryError {
+struct RepositoryError
+{
     std::string message;
 };
 
@@ -66,7 +77,7 @@ class ConversationRepository
 {
 public:
     virtual ~ConversationRepository() = default;
-    virtual SaveResult save(const domain::Conversation &conversation) = 0;
+    virtual auto save(const domain::Conversation& conversation) -> SaveResult = 0;
 };
 
 } // namespace studio::application
@@ -86,9 +97,11 @@ public:
 
 #include <memory>
 
-namespace studio::application {
+namespace studio::application
+{
 
-struct UseCaseError {
+struct UseCaseError
+{
     std::string message;
 };
 
@@ -98,15 +111,13 @@ using SendHandler = std::function<void(SendResult)>;
 class SendMessageUseCase final
 {
 public:
-    SendMessageUseCase(ChatCompletionPort &chat,
-                       ConversationRepository &repository);
-    RequestId execute(std::shared_ptr<domain::Conversation> conversation,
-                      std::string text,
-                      SendHandler handler);
+    SendMessageUseCase(ChatCompletionPort& chat, ConversationRepository& repository);
+    auto execute(std::shared_ptr<domain::Conversation> conversation, std::string text,
+                 SendHandler handler) -> RequestId;
 
 private:
-    ChatCompletionPort &m_chat;
-    ConversationRepository &m_repository;
+    ChatCompletionPort& m_chat;
+    ConversationRepository& m_repository;
 };
 
 } // namespace studio::application
@@ -121,74 +132,79 @@ private:
 #include <chrono>
 #include <utility>
 
-namespace studio::application {
-namespace {
+namespace studio::application
+{
+namespace
+{
 
 std::atomic<std::uint64_t> nextId{1};
 
-std::int64_t nowUtcMs()
+auto nowUtcMs() -> std::int64_t
 {
     using namespace std::chrono;
     return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
 }
 
-std::string makeId(const char *prefix)
+auto makeId(const char* prefix) -> std::string
 {
     return std::string(prefix) + "-" + std::to_string(nextId.fetch_add(1));
 }
 
-bool isBlank(const std::string &text)
+auto isBlank(const std::string& text) -> bool
 {
     return text.find_first_not_of(" \t\r\n") == std::string::npos;
 }
 
 } // namespace
 
-SendMessageUseCase::SendMessageUseCase(ChatCompletionPort &chat,
-                                       ConversationRepository &repository)
-    : m_chat(chat),
-      m_repository(repository)
+SendMessageUseCase::SendMessageUseCase(ChatCompletionPort& chat, ConversationRepository& repository)
+    : m_chat(chat), m_repository(repository)
 {
 }
 
-RequestId SendMessageUseCase::execute(
-    std::shared_ptr<domain::Conversation> conversation,
-    std::string text,
-    SendHandler handler)
+auto SendMessageUseCase::execute(std::shared_ptr<domain::Conversation> conversation,
+                                 std::string text, SendHandler handler) -> RequestId
 {
-    if (!conversation || isBlank(text)) {
+    if (!conversation || isBlank(text))
+    {
         handler(UseCaseError{"conversation and non-empty text are required"});
         return 0;
     }
 
-    conversation->append(domain::Message(
-        makeId("user"), domain::MessageRole::User, std::move(text),
-        nowUtcMs(), domain::DeliveryState::Completed));
+    conversation->append(domain::Message(makeId("user"), domain::MessageRole::User, std::move(text),
+                                         nowUtcMs(), domain::DeliveryState::Completed));
 
     const SaveResult savedUser = m_repository.save(*conversation);
-    if (const auto *error = std::get_if<RepositoryError>(&savedUser)) {
+    if (const auto* error = std::get_if<RepositoryError>(&savedUser))
+    {
         handler(UseCaseError{error->message});
         return 0;
     }
 
     return m_chat.complete(conversation->messages(),
-        [conversation, repository = &m_repository,
-         handler = std::move(handler)](ChatResult result) mutable {
-            if (const auto *error = std::get_if<ChatError>(&result)) {
-                handler(UseCaseError{error->message});
-                return;
-            }
+                           [conversation, repository = &m_repository,
+                            handler = std::move(handler)](ChatResult result) mutable
+                           {
+                               if (const auto* error = std::get_if<ChatError>(&result))
+                               {
+                                   handler(UseCaseError{error->message});
+                                   return;
+                               }
 
-            conversation->append(domain::Message(
-                makeId("assistant"), domain::MessageRole::Assistant,
-                std::get<std::string>(std::move(result)), nowUtcMs(),
-                domain::DeliveryState::Completed));
-            const SaveResult saved = repository->save(*conversation);
-            if (const auto *error = std::get_if<RepositoryError>(&saved))
-                handler(UseCaseError{error->message});
-            else
-                handler(std::monostate{});
-        });
+                               conversation->append(domain::Message(
+                                   makeId("assistant"), domain::MessageRole::Assistant,
+                                   std::get<std::string>(std::move(result)), nowUtcMs(),
+                                   domain::DeliveryState::Completed));
+                               const SaveResult saved = repository->save(*conversation);
+                               if (const auto* error = std::get_if<RepositoryError>(&saved))
+                               {
+                                   handler(UseCaseError{error->message});
+                               }
+                               else
+                               {
+                                   handler(std::monostate{});
+                               }
+                           });
 }
 
 } // namespace studio::application
@@ -205,16 +221,16 @@ RequestId SendMessageUseCase::execute(
 
 #include "application/ports/chat_completion_port.h"
 
-namespace studio::infrastructure {
+namespace studio::infrastructure
+{
 
 class FakeChatCompletionProvider final : public application::ChatCompletionPort
 {
 public:
     explicit FakeChatCompletionProvider(std::string reply);
-    application::RequestId complete(
-        std::vector<domain::Message> history,
-        application::CompletionHandler handler) override;
-    void cancel(application::RequestId requestId) override;
+    auto complete(std::vector<domain::Message> history, application::CompletionHandler handler)
+        -> application::RequestId override;
+    auto cancel(application::RequestId requestId) -> void override;
 
 private:
     std::string m_reply;
@@ -231,28 +247,31 @@ private:
 
 #include <utility>
 
-namespace studio::infrastructure {
+namespace studio::infrastructure
+{
 
 FakeChatCompletionProvider::FakeChatCompletionProvider(std::string reply)
     : m_reply(std::move(reply))
 {
 }
 
-application::RequestId FakeChatCompletionProvider::complete(
-    std::vector<domain::Message> history,
-    application::CompletionHandler handler)
+auto FakeChatCompletionProvider::complete(std::vector<domain::Message> history,
+                                          application::CompletionHandler handler)
+    -> application::RequestId
 {
     const auto id = m_nextRequestId++;
-    if (history.empty()) {
-        handler(application::ChatError{
-            application::ChatError::Code::Protocol, "history is empty"});
-    } else {
+    if (history.empty())
+    {
+        handler(application::ChatError{application::ChatError::Code::Protocol, "history is empty"});
+    }
+    else
+    {
         handler(m_reply);
     }
     return id;
 }
 
-void FakeChatCompletionProvider::cancel(application::RequestId requestId)
+auto FakeChatCompletionProvider::cancel(application::RequestId requestId) -> void
 {
     (void)requestId;
 }

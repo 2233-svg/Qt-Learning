@@ -30,11 +30,10 @@ class QModelIndex;
 class CourseFilterModel final : public QSortFilterProxyModel
 {
 public:
-    explicit CourseFilterModel(QObject *parent = nullptr);
+    explicit CourseFilterModel(QObject* parent = nullptr);
 
 protected:
-    bool filterAcceptsRow(int sourceRow,
-                          const QModelIndex &sourceParent) const override;
+    auto filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const -> bool override;
 };
 ```
 
@@ -47,8 +46,7 @@ protected:
 #include <QModelIndex>
 #include <QString>
 
-CourseFilterModel::CourseFilterModel(QObject *parent)
-    : QSortFilterProxyModel(parent)
+CourseFilterModel::CourseFilterModel(QObject* parent) : QSortFilterProxyModel(parent)
 {
     setRecursiveFilteringEnabled(true);
     setFilterCaseSensitivity(Qt::CaseInsensitive);
@@ -56,20 +54,25 @@ CourseFilterModel::CourseFilterModel(QObject *parent)
     setFilterRole(QFileSystemModel::FileNameRole);
 }
 
-bool CourseFilterModel::filterAcceptsRow(
-    int sourceRow,
-    const QModelIndex &sourceParent) const
+auto CourseFilterModel::filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const
+    -> bool
 {
-    const auto *fileModel = qobject_cast<const QFileSystemModel *>(sourceModel());
+    const auto* fileModel = qobject_cast<const QFileSystemModel*>(sourceModel());
     if (fileModel == nullptr)
+    {
         return QSortFilterProxyModel::filterAcceptsRow(sourceRow, sourceParent);
+    }
 
     const QModelIndex sourceIndex = fileModel->index(sourceRow, 0, sourceParent);
     if (!sourceIndex.isValid())
+    {
         return false;
+    }
 
     if (fileModel->fileName(sourceIndex) == QStringLiteral(".git"))
+    {
         return false;
+    }
 
     return QSortFilterProxyModel::filterAcceptsRow(sourceRow, sourceParent);
 }
@@ -94,16 +97,15 @@ class QStyleOptionViewItem;
 class CourseItemDelegate final : public QStyledItemDelegate
 {
 public:
-    explicit CourseItemDelegate(QObject *parent = nullptr);
+    explicit CourseItemDelegate(QObject* parent = nullptr);
 
-    void paint(QPainter *painter,
-               const QStyleOptionViewItem &option,
-               const QModelIndex &index) const override;
-    QSize sizeHint(const QStyleOptionViewItem &option,
-                   const QModelIndex &index) const override;
+    auto paint(QPainter* painter, const QStyleOptionViewItem& option,
+               const QModelIndex& index) const -> void override;
+    auto sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const
+        -> QSize override;
 
 private:
-    void drawFileIcon(QPainter &painter, const QRectF &rect, bool isDirectory) const;
+    auto drawFileIcon(QPainter& painter, const QRectF& rect, bool isDirectory) const -> void;
 };
 ```
 
@@ -119,32 +121,28 @@ private:
 #include <QStyle>
 #include <QStyleOptionViewItem>
 
-CourseItemDelegate::CourseItemDelegate(QObject *parent)
-    : QStyledItemDelegate(parent)
+CourseItemDelegate::CourseItemDelegate(QObject* parent) : QStyledItemDelegate(parent)
 {
 }
 
-QSize CourseItemDelegate::sizeHint(const QStyleOptionViewItem &option,
-                                   const QModelIndex &index) const
+auto CourseItemDelegate::sizeHint(const QStyleOptionViewItem& option,
+                                  const QModelIndex& index) const -> QSize
 {
     Q_UNUSED(index);
     return QSize(option.rect.width(), 36);
 }
 
-void CourseItemDelegate::drawFileIcon(QPainter &painter,
-                                      const QRectF &rect,
-                                      bool isDirectory) const
+auto CourseItemDelegate::drawFileIcon(QPainter& painter, const QRectF& rect, bool isDirectory) const
+    -> void
 {
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(QPen(isDirectory ? QColor("#D6F36A") : QColor("#A3ABB4"),
-                        1.5,
-                        Qt::SolidLine,
-                        Qt::RoundCap,
-                        Qt::RoundJoin));
+    painter.setPen(QPen(isDirectory ? QColor("#D6F36A") : QColor("#A3ABB4"), 1.5, Qt::SolidLine,
+                        Qt::RoundCap, Qt::RoundJoin));
     painter.setBrush(Qt::NoBrush);
 
-    if (isDirectory) {
+    if (isDirectory)
+    {
         QPainterPath folder;
         folder.moveTo(rect.left() + 1, rect.top() + 5);
         folder.lineTo(rect.left() + 8, rect.top() + 5);
@@ -158,7 +156,9 @@ void CourseItemDelegate::drawFileIcon(QPainter &painter,
         folder.lineTo(rect.left(), rect.top() + 7);
         folder.quadTo(rect.left(), rect.top() + 5, rect.left() + 1, rect.top() + 5);
         painter.drawPath(folder);
-    } else {
+    }
+    else
+    {
         QPainterPath document;
         document.moveTo(rect.left() + 4, rect.top() + 1);
         document.lineTo(rect.right() - 5, rect.top() + 1);
@@ -176,9 +176,8 @@ void CourseItemDelegate::drawFileIcon(QPainter &painter,
     painter.restore();
 }
 
-void CourseItemDelegate::paint(QPainter *painter,
-                               const QStyleOptionViewItem &option,
-                               const QModelIndex &index) const
+auto CourseItemDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option,
+                               const QModelIndex& index) const -> void
 {
     QStyleOptionViewItem itemOption(option);
     initStyleOption(&itemOption, index);
@@ -186,11 +185,14 @@ void CourseItemDelegate::paint(QPainter *painter,
     painter->setRenderHint(QPainter::Antialiasing);
 
     const QRectF row = QRectF(option.rect).adjusted(2, 1, -2, -1);
-    if (itemOption.state.testFlag(QStyle::State_Selected)) {
+    if (itemOption.state.testFlag(QStyle::State_Selected))
+    {
         painter->setPen(QPen(QColor("#3B492A"), 1));
         painter->setBrush(QColor("#20271B"));
         painter->drawRoundedRect(row, 8, 8);
-    } else if (itemOption.state.testFlag(QStyle::State_MouseOver)) {
+    }
+    else if (itemOption.state.testFlag(QStyle::State_MouseOver))
+    {
         painter->setPen(Qt::NoPen);
         painter->setBrush(QColor("#20252B"));
         painter->drawRoundedRect(row, 8, 8);
@@ -201,14 +203,12 @@ void CourseItemDelegate::paint(QPainter *painter,
     const QRectF iconRect(row.left() + 11, row.top() + 8, 19, 19);
     drawFileIcon(*painter, iconRect, isDirectory);
 
-    const QColor textColor = itemOption.state.testFlag(QStyle::State_Selected)
-        ? QColor("#EAF5C9")
-        : QColor("#C7CDD3");
+    const QColor textColor =
+        itemOption.state.testFlag(QStyle::State_Selected) ? QColor("#EAF5C9") : QColor("#C7CDD3");
     painter->setPen(textColor);
     painter->setFont(itemOption.font);
     const QRectF textRect(row.left() + 40, row.top(), row.width() - 48, row.height());
-    painter->drawText(textRect,
-                      Qt::AlignLeft | Qt::AlignVCenter,
+    painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter,
                       index.data(Qt::DisplayRole).toString());
     painter->restore();
 }
@@ -239,26 +239,26 @@ class MaterialsPanel final : public QWidget
     Q_OBJECT
 
 public:
-    explicit MaterialsPanel(QWidget *parent = nullptr);
-    QSize sizeHint() const override;
-    void setCourseRoot(const QString &path);
+    explicit MaterialsPanel(QWidget* parent = nullptr);
+    auto sizeHint() const -> QSize override;
+    auto setCourseRoot(const QString& path) -> void;
 
 signals:
-    void fileActivated(const QString &path);
-    void selectionChanged(const QString &path, bool isDirectory, qint64 size);
-    void statusMessage(const QString &message);
+    void fileActivated(const QString& path);
+    void selectionChanged(const QString& path, bool isDirectory, qint64 size);
+    void statusMessage(const QString& message);
 
 private:
-    void chooseCourseRoot();
-    void handleDoubleClick(const QModelIndex &proxyIndex);
-    void updateSelection(const QModelIndex &proxyIndex);
+    auto chooseCourseRoot() -> void;
+    auto handleDoubleClick(const QModelIndex& proxyIndex) -> void;
+    auto updateSelection(const QModelIndex& proxyIndex) -> void;
 
-    QFileSystemModel *m_fileModel = nullptr;
-    CourseFilterModel *m_filterModel = nullptr;
-    CourseItemDelegate *m_delegate = nullptr;
-    QLineEdit *m_searchEdit = nullptr;
-    QTreeView *m_treeView = nullptr;
-    PaintedButton *m_chooseButton = nullptr;
+    QFileSystemModel* m_fileModel = nullptr;
+    CourseFilterModel* m_filterModel = nullptr;
+    CourseItemDelegate* m_delegate = nullptr;
+    QLineEdit* m_searchEdit = nullptr;
+    QTreeView* m_treeView = nullptr;
+    PaintedButton* m_chooseButton = nullptr;
     QString m_rootPath;
 };
 ```
@@ -286,11 +286,9 @@ private:
 #include <QTreeView>
 #include <QVBoxLayout>
 
-MaterialsPanel::MaterialsPanel(QWidget *parent)
-    : QWidget(parent),
-      m_fileModel(new QFileSystemModel(this)),
-      m_filterModel(new CourseFilterModel(this)),
-      m_delegate(new CourseItemDelegate(this))
+MaterialsPanel::MaterialsPanel(QWidget* parent)
+    : QWidget(parent), m_fileModel(new QFileSystemModel(this)),
+      m_filterModel(new CourseFilterModel(this)), m_delegate(new CourseItemDelegate(this))
 {
     setMinimumWidth(300);
     setMaximumWidth(420);
@@ -298,25 +296,22 @@ MaterialsPanel::MaterialsPanel(QWidget *parent)
     setAccessibleName(tr("课程资料面板"));
     setStyleSheet("QWidget#MaterialsPanel { background:#14171B; color:#F0F2F4; }");
 
-    auto *layout = new QVBoxLayout(this);
+    auto* const layout = new QVBoxLayout(this);
     layout->setContentsMargins(18, 20, 18, 16);
     layout->setSpacing(10);
 
-    auto *heading = new QLabel(tr("课程资料"), this);
+    auto* const heading = new QLabel(tr("课程资料"), this);
     heading->setStyleSheet("font-size:16px; font-weight:600; background:transparent;");
-    auto *subtitle = new QLabel(tr("本地学习路线与参考文件"), this);
+    auto* const subtitle = new QLabel(tr("本地学习路线与参考文件"), this);
     subtitle->setStyleSheet("color:#737C86; background:transparent; font-size:11px;");
     layout->addWidget(heading);
     layout->addWidget(subtitle);
 
-    m_chooseButton = new PaintedButton(tr("选择课程目录…"),
-                                       PaintedButton::Tone::Neutral,
-                                       this);
-    connect(m_chooseButton, &QAbstractButton::clicked,
-            this, &MaterialsPanel::chooseCourseRoot);
+    m_chooseButton = new PaintedButton(tr("选择课程目录…"), PaintedButton::Tone::Neutral, this);
+    connect(m_chooseButton, &QAbstractButton::clicked, this, &MaterialsPanel::chooseCourseRoot);
     layout->addWidget(m_chooseButton);
 
-    auto *rootLabel = new QLabel(tr("尚未选择目录"), this);
+    auto* const rootLabel = new QLabel(tr("尚未选择目录"), this);
     rootLabel->setObjectName(QStringLiteral("CourseRootLabel"));
     rootLabel->setWordWrap(true);
     rootLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -349,41 +344,44 @@ MaterialsPanel::MaterialsPanel(QWidget *parent)
         "QTreeView::branch { background:transparent; }");
     layout->addWidget(m_treeView, 1);
 
-    auto *hint = new QLabel(tr("双击文件可由系统默认程序打开。资料目录只读浏览。"), this);
+    auto* const hint = new QLabel(tr("双击文件可由系统默认程序打开。资料目录只读浏览。"), this);
     hint->setWordWrap(true);
     hint->setStyleSheet("color:#737C86; background:transparent; font-size:10px;");
     layout->addWidget(hint);
 
     m_fileModel->setReadOnly(true);
-    m_fileModel->setFilter(QDir::AllEntries | QDir::NoDotAndDotDot
-                           | QDir::Hidden | QDir::System);
+    m_fileModel->setFilter(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
     m_filterModel->setSourceModel(m_fileModel);
 
     connect(m_searchEdit, &QLineEdit::textChanged, this,
-            [this](const QString &text) {
+            [this](const QString& text)
+            {
                 m_filterModel->setFilterFixedString(text.trimmed());
             });
-    connect(m_treeView, &QTreeView::doubleClicked,
-            this, &MaterialsPanel::handleDoubleClick);
-    connect(m_treeView->selectionModel(), &QItemSelectionModel::currentChanged,
-            this, [this](const QModelIndex &current, const QModelIndex &) {
+    connect(m_treeView, &QTreeView::doubleClicked, this, &MaterialsPanel::handleDoubleClick);
+    connect(m_treeView->selectionModel(), &QItemSelectionModel::currentChanged, this,
+            [this](const QModelIndex& current, const QModelIndex&)
+            {
                 updateSelection(current);
             });
 }
 
-QSize MaterialsPanel::sizeHint() const
+auto MaterialsPanel::sizeHint() const -> QSize
 {
     return QSize(356, 760);
 }
 
-void MaterialsPanel::setCourseRoot(const QString &path)
+auto MaterialsPanel::setCourseRoot(const QString& path) -> void
 {
     const QString cleanedPath = path.trimmed();
     if (cleanedPath.isEmpty())
+    {
         return;
+    }
 
     const QDir directory(cleanedPath);
-    if (!directory.exists()) {
+    if (!directory.exists())
+    {
         emit statusMessage(tr("目录不存在，请重新选择。"));
         return;
     }
@@ -394,38 +392,47 @@ void MaterialsPanel::setCourseRoot(const QString &path)
     const QModelIndex proxyRoot = m_filterModel->mapFromSource(sourceRoot);
     m_treeView->setRootIndex(proxyRoot);
 
-    auto *rootLabel = findChild<QLabel *>(QStringLiteral("CourseRootLabel"));
-    if (rootLabel != nullptr) {
+    auto* rootLabel = findChild<QLabel*>(QStringLiteral("CourseRootLabel"));
+    if (rootLabel != nullptr)
+    {
         rootLabel->setText(QDir::toNativeSeparators(m_rootPath));
         rootLabel->setToolTip(m_rootPath);
     }
     emit statusMessage(tr("已加载课程目录；资料以只读方式浏览。"));
 }
 
-void MaterialsPanel::chooseCourseRoot()
+auto MaterialsPanel::chooseCourseRoot() -> void
 {
     const QString startDirectory = m_rootPath.isEmpty() ? QDir::homePath() : m_rootPath;
-    const QString path = QFileDialog::getExistingDirectory(
-        this, tr("选择课程资料目录"), startDirectory);
+    const QString path =
+        QFileDialog::getExistingDirectory(this, tr("选择课程资料目录"), startDirectory);
     if (!path.isEmpty())
+    {
         setCourseRoot(path);
+    }
 }
 
-void MaterialsPanel::handleDoubleClick(const QModelIndex &proxyIndex)
+auto MaterialsPanel::handleDoubleClick(const QModelIndex& proxyIndex) -> void
 {
     if (!proxyIndex.isValid())
+    {
         return;
+    }
 
     const QModelIndex sourceIndex = m_filterModel->mapToSource(proxyIndex);
     const QString path = m_fileModel->filePath(sourceIndex);
     if (!QFileInfo(path).isDir())
+    {
         emit fileActivated(path);
+    }
 }
 
-void MaterialsPanel::updateSelection(const QModelIndex &proxyIndex)
+auto MaterialsPanel::updateSelection(const QModelIndex& proxyIndex) -> void
 {
     if (!proxyIndex.isValid())
+    {
         return;
+    }
 
     const QModelIndex sourceIndex = m_filterModel->mapToSource(proxyIndex);
     const QFileInfo info(m_fileModel->filePath(sourceIndex));
@@ -463,20 +470,19 @@ void MaterialsPanel::updateSelection(const QModelIndex &proxyIndex)
 #include <QVBoxLayout>
 #include <QWidget>
 
-MainWindow::MainWindow(QWidget *parent)
-    : QMainWindow(parent)
+MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
 {
     setWindowTitle(tr("Qt Learning Studio"));
     setMinimumSize(1100, 700);
     resize(1440, 900);
 
-    auto *splitter = new QSplitter(Qt::Horizontal, this);
+    auto* const splitter = new QSplitter(Qt::Horizontal, this);
     splitter->setChildrenCollapsible(false);
     splitter->setHandleWidth(1);
 
-    auto *sidebar = new SidebarWidget(splitter);
-    auto *conversationPage = buildConversationPage();
-    auto *materials = new MaterialsPanel(splitter);
+    auto* const sidebar = new SidebarWidget(splitter);
+    auto* conversationPage = buildConversationPage();
+    auto* const materials = new MaterialsPanel(splitter);
 
     splitter->addWidget(sidebar);
     splitter->addWidget(conversationPage);
@@ -487,11 +493,13 @@ MainWindow::MainWindow(QWidget *parent)
     splitter->setSizes({236, 848, 356});
     setCentralWidget(splitter);
 
-    connect(sidebar, &SidebarWidget::newConversationRequested,
-            this, &MainWindow::clearConversation);
+    connect(sidebar, &SidebarWidget::newConversationRequested, this,
+            &MainWindow::clearConversation);
     connect(sidebar, &SidebarWidget::navigationRequested, this,
-            [this](SidebarWidget::Destination destination) {
-                switch (destination) {
+            [this](SidebarWidget::Destination destination)
+            {
+                switch (destination)
+                {
                 case SidebarWidget::Destination::Chat:
                     statusBar()->showMessage(tr("当前是学习对话工作区。"), 3000);
                     break;
@@ -504,34 +512,34 @@ MainWindow::MainWindow(QWidget *parent)
                 }
             });
 
-    connect(materials, &MaterialsPanel::statusMessage,
-            this, [this](const QString &message) {
+    connect(materials, &MaterialsPanel::statusMessage, this,
+            [this](const QString& message)
+            {
                 statusBar()->showMessage(message, 5000);
             });
-    connect(materials, &MaterialsPanel::fileActivated,
-            this, [this](const QString &path) {
+    connect(materials, &MaterialsPanel::fileActivated, this,
+            [this](const QString& path)
+            {
                 if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path)))
-                    statusBar()->showMessage(
-                        tr("系统没有可用于打开此文件的程序。"), 5000);
+                {
+                    statusBar()->showMessage(tr("系统没有可用于打开此文件的程序。"), 5000);
+                }
             });
     connect(materials, &MaterialsPanel::selectionChanged, this,
-            [this](const QString &path, bool isDirectory, qint64 size) {
+            [this](const QString& path, bool isDirectory, qint64 size)
+            {
                 const QString kind = isDirectory ? tr("文件夹") : tr("文件");
                 statusBar()->showMessage(
-                    tr("%1 · %2 · %3 字节")
-                        .arg(kind, QDir::toNativeSeparators(path))
-                        .arg(size),
+                    tr("%1 · %2 · %3 字节").arg(kind, QDir::toNativeSeparators(path)).arg(size),
                     6000);
             });
 
-    appendMessage(tr("学习助手"),
-                  tr("欢迎回来。当前是离线课程原型，还没有连接模型服务。"),
-                  false);
+    appendMessage(tr("学习助手"), tr("欢迎回来。当前是离线课程原型，还没有连接模型服务。"), false);
 }
 
-QWidget *MainWindow::buildConversationPage()
+auto MainWindow::buildConversationPage() -> QWidget*
 {
-    auto *page = new QWidget;
+    auto* const page = new QWidget;
     page->setObjectName(QStringLiteral("ConversationPage"));
     page->setStyleSheet(
         "QWidget#ConversationPage { background:#0D0F12; color:#F0F2F4; "
@@ -542,17 +550,17 @@ QWidget *MainWindow::buildConversationPage()
         "QScrollBar::handle:vertical { background:#343B43; border-radius:4px; min-height:24px; }"
         "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }");
 
-    auto *pageLayout = new QVBoxLayout(page);
+    auto* const pageLayout = new QVBoxLayout(page);
     pageLayout->setContentsMargins(28, 20, 28, 20);
     pageLayout->setSpacing(16);
 
-    auto *header = new QWidget(page);
+    auto* const header = new QWidget(page);
     header->setStyleSheet("background:transparent;");
-    auto *headerLayout = new QHBoxLayout(header);
+    auto* const headerLayout = new QHBoxLayout(header);
     headerLayout->setContentsMargins(0, 0, 0, 0);
-    auto *title = new QLabel(tr("学习对话"), header);
+    auto* const title = new QLabel(tr("学习对话"), header);
     title->setStyleSheet("font-size:18px; font-weight:600; color:#F0F2F4;");
-    auto *mode = new QLabel(tr("●  本地练习模式"), header);
+    auto* const mode = new QLabel(tr("●  本地练习模式"), header);
     mode->setStyleSheet("color:#A3ABB4; background:transparent;");
     headerLayout->addWidget(title);
     headerLayout->addStretch();
@@ -563,7 +571,7 @@ QWidget *MainWindow::buildConversationPage()
     m_messageScroll->setWidgetResizable(true);
     m_messageScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_messageScroll->setFrameShape(QFrame::NoFrame);
-    auto *messagePage = new QWidget;
+    auto* const messagePage = new QWidget;
     messagePage->setStyleSheet("background:transparent;");
     m_messageLayout = new QVBoxLayout(messagePage);
     m_messageLayout->setContentsMargins(4, 20, 4, 20);
@@ -572,54 +580,57 @@ QWidget *MainWindow::buildConversationPage()
     m_messageScroll->setWidget(messagePage);
     pageLayout->addWidget(m_messageScroll, 1);
 
-    auto *composer = new ComposerWidget(page);
+    auto* const composer = new ComposerWidget(page);
     connect(composer, &ComposerWidget::sendRequested, this,
-            [this](const QString &text) {
+            [this](const QString& text)
+            {
                 appendMessage(tr("你"), text, true);
                 appendMessage(tr("学习助手（离线原型）"),
-                              tr("消息已显示在本地对话中。这一课没有模型 API；后续会通过应用层和异步网络接入你配置的服务。"),
+                              tr("消息已显示在本地对话中。这一课没有模型 "
+                                 "API；后续会通过应用层和异步网络接入你配置的服务。"),
                               false);
             });
     pageLayout->addWidget(composer);
     return page;
 }
 
-void MainWindow::appendMessage(const QString &author,
-                               const QString &text,
-                               bool fromUser)
+auto MainWindow::appendMessage(const QString& author, const QString& text, bool fromUser) -> void
 {
-    auto *message = new MessageBubble(author, text, fromUser,
-                                      m_messageLayout->parentWidget());
+    auto* const message =
+        new MessageBubble(author, text, fromUser, m_messageLayout->parentWidget());
     const Qt::Alignment alignment = fromUser ? Qt::AlignRight : Qt::AlignLeft;
-    m_messageLayout->insertWidget(m_messageLayout->count() - 1,
-                                  message, 0, alignment);
+    m_messageLayout->insertWidget(m_messageLayout->count() - 1, message, 0, alignment);
     scrollToBottom();
 }
 
-void MainWindow::clearConversation()
+auto MainWindow::clearConversation() -> void
 {
-    while (m_messageLayout->count() > 0) {
-        QLayoutItem *item = m_messageLayout->takeAt(0);
-        if (QWidget *widget = item->widget())
+    while (m_messageLayout->count() > 0)
+    {
+        QLayoutItem* item = m_messageLayout->takeAt(0);
+        if (QWidget* widget = item->widget())
+        {
             widget->deleteLater();
+        }
         delete item;
     }
 
     m_messageLayout->addStretch(1);
-    appendMessage(tr("学习助手"),
-                  tr("新的练习对话已创建。当前消息只保存在窗口中。"),
-                  false);
+    appendMessage(tr("学习助手"), tr("新的练习对话已创建。当前消息只保存在窗口中。"), false);
     statusBar()->showMessage(tr("已开始新的本地练习对话。"), 3000);
 }
 
-void MainWindow::scrollToBottom()
+auto MainWindow::scrollToBottom() -> void
 {
-    QTimer::singleShot(0, this, [this] {
-        if (m_messageScroll != nullptr) {
-            QScrollBar *bar = m_messageScroll->verticalScrollBar();
-            bar->setValue(bar->maximum());
-        }
-    });
+    QTimer::singleShot(0, this,
+                       [this]
+                       {
+                           if (m_messageScroll != nullptr)
+                           {
+                               QScrollBar* bar = m_messageScroll->verticalScrollBar();
+                               bar->setValue(bar->maximum());
+                           }
+                       });
 }
 ```
 

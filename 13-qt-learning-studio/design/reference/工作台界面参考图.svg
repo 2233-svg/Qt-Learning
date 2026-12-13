@@ -103,7 +103,7 @@
   <path d="M336 650v-6a12 12 0 0 1 12-12h580a12 12 0 0 1 12 12v6" fill="#1B2025"/>
   <circle cx="353" cy="647" r="4" fill="#E17A73"/><circle cx="367" cy="647" r="4" fill="#D9B35F"/><circle cx="381" cy="647" r="4" fill="#6AC49A"/>
   <text x="405" y="651" class="muted tiny">painted_button.cpp</text>
-  <text x="355" y="687" fill="#B9D778" class="small">void PaintedButton::paintEvent(QPaintEvent *)</text>
+  <text x="355" y="687" fill="#B9D778" class="small">auto PaintedButton::paintEvent(QPaintEvent*) -&gt; void</text>
   <text x="355" y="709" fill="#A3ABB4" class="small">    QPainter painter(this);</text>
   <text x="355" y="731" fill="#A3ABB4" class="small">    painter.setRenderHint(QPainter::Antialiasing);</text>
   <text x="336" y="777" class="secondary body">先实现绘制，再观察按下、悬停和键盘焦点分别由谁更新。</text>

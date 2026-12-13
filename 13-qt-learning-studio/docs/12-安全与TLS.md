@@ -15,7 +15,8 @@
 
 #include <optional>
 
-namespace studio::infrastructure {
+namespace studio::infrastructure
+{
 
 class HttpSecurityPolicy final
 {
@@ -24,10 +25,9 @@ public:
     static constexpr qsizetype MaximumResponseBytes = 4 * 1024 * 1024;
     static constexpr int RequestTimeoutMs = 45000;
 
-    static std::optional<QString> validateEndpoint(const QString &endpoint);
-    static std::optional<QString> validatePayload(const QByteArray &payload);
-    static QNetworkRequest createRequest(const QString &endpoint,
-                                         const QByteArray &apiKey);
+    [[nodiscard]] static auto validateEndpoint(const QString& endpoint) -> std::optional<QString>;
+    [[nodiscard]] static auto validatePayload(const QByteArray& payload) -> std::optional<QString>;
+    static auto createRequest(const QString& endpoint, const QByteArray& apiKey) -> QNetworkRequest;
 };
 
 } // namespace studio::infrastructure
@@ -40,39 +40,48 @@ public:
 
 #include <QUrl>
 
-namespace studio::infrastructure {
+namespace studio::infrastructure
+{
 
-std::optional<QString> HttpSecurityPolicy::validateEndpoint(const QString &endpoint)
+auto HttpSecurityPolicy::validateEndpoint(const QString& endpoint) -> std::optional<QString>
 {
     const QUrl url(endpoint);
-    if (!url.isValid() || url.scheme() != QLatin1String("https")
-        || url.host().isEmpty())
+    if (!url.isValid() || url.scheme() != QLatin1String("https") || url.host().isEmpty())
+    {
         return QStringLiteral("模型服务地址必须是有效的 HTTPS URL。");
+    }
     if (!url.userName().isEmpty() || !url.password().isEmpty())
+    {
         return QStringLiteral("请不要把用户名或凭据嵌入 URL。");
+    }
     return std::nullopt;
 }
 
-std::optional<QString> HttpSecurityPolicy::validatePayload(const QByteArray &payload)
+auto HttpSecurityPolicy::validatePayload(const QByteArray& payload) -> std::optional<QString>
 {
     if (payload.isEmpty())
+    {
         return QStringLiteral("请求内容不能为空。");
+    }
     if (payload.size() > MaximumRequestBytes)
+    {
         return QStringLiteral("请求超过 1 MiB 上限。");
+    }
     return std::nullopt;
 }
 
-QNetworkRequest HttpSecurityPolicy::createRequest(const QString &endpoint,
-                                                 const QByteArray &apiKey)
+auto HttpSecurityPolicy::createRequest(const QString& endpoint, const QByteArray& apiKey)
+    -> QNetworkRequest
 {
     QNetworkRequest request{QUrl(endpoint)};
-    request.setHeader(QNetworkRequest::ContentTypeHeader,
-                      QStringLiteral("application/json"));
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     request.setRawHeader("Accept", "application/json");
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::ManualRedirectPolicy);
     if (!apiKey.isEmpty())
+    {
         request.setRawHeader("Authorization", QByteArray("Bearer ") + apiKey);
+    }
     // 不调用 setIgnoreSslErrors()；Qt 默认验证证书链和主机名。
     return request;
 }
@@ -85,8 +94,10 @@ HTTP provider 在 `post()` 前调用两个 validate 函数；收到响应时先�
 更新第 09 课的 `ChatError::Code`，增加 `Timeout`；在 `PendingRequest` 中保留 `cancelled` 和 `timedOut` 两个布尔值。将 provider 的 `complete()`、`cancel()`、`finish()` 替换为以下完整函数。这样超时、用户取消、HTTP 错误和传输错误不会混成一个状态。
 
 ```cpp
-struct ChatError {
-    enum class Code {
+struct ChatError
+{
+    enum class Code
+    {
         Configuration,
         Transport,
         Http,
@@ -100,93 +111,111 @@ struct ChatError {
 ```
 
 ```cpp
-application::RequestId HttpChatCompletionProvider::complete(
-    std::vector<domain::Message> history,
-    application::CompletionHandler handler)
+auto HttpChatCompletionProvider::complete(std::vector<domain::Message> history,
+                                          application::CompletionHandler handler)
+    -> application::RequestId
 {
     const application::RequestId id = m_nextRequestId++;
-    if (const auto error = HttpSecurityPolicy::validateEndpoint(m_endpoint)) {
-        handler(application::ChatError{
-            application::ChatError::Code::Configuration,
-            error->toStdString()});
+    if (const auto error = HttpSecurityPolicy::validateEndpoint(m_endpoint))
+    {
+        handler(application::ChatError{application::ChatError::Code::Configuration,
+                                       error->toStdString()});
         return id;
     }
-    if (m_model.isEmpty() || m_apiKey.isEmpty()) {
-        handler(application::ChatError{
-            application::ChatError::Code::Configuration,
-            "model or credential is missing"});
+    if (m_model.isEmpty() || m_apiKey.isEmpty())
+    {
+        handler(application::ChatError{application::ChatError::Code::Configuration,
+                                       "model or credential is missing"});
         return id;
     }
 
     QJsonArray messages;
-    for (const domain::Message &message : history) {
+    for (const domain::Message& message : history)
+    {
         QString role;
-        switch (message.role()) {
-        case domain::MessageRole::User: role = QStringLiteral("user"); break;
-        case domain::MessageRole::Assistant: role = QStringLiteral("assistant"); break;
-        case domain::MessageRole::System: role = QStringLiteral("system"); break;
+        switch (message.role())
+        {
+        case domain::MessageRole::User:
+            role = QStringLiteral("user");
+            break;
+        case domain::MessageRole::Assistant:
+            role = QStringLiteral("assistant");
+            break;
+        case domain::MessageRole::System:
+            role = QStringLiteral("system");
+            break;
         }
-        const QByteArray utf8(message.body().data(),
-                              static_cast<qsizetype>(message.body().size()));
-        messages.append(QJsonObject{
-            {QStringLiteral("role"), role},
-            {QStringLiteral("content"), QString::fromUtf8(utf8)}});
+        const QByteArray utf8(message.body().data(), static_cast<qsizetype>(message.body().size()));
+        messages.append(QJsonObject{{QStringLiteral("role"), role},
+                                    {QStringLiteral("content"), QString::fromUtf8(utf8)}});
     }
-    const QByteArray payload = QJsonDocument(QJsonObject{
-        {QStringLiteral("model"), m_model},
-        {QStringLiteral("messages"), messages},
-        {QStringLiteral("stream"), false}}).toJson(QJsonDocument::Compact);
+    const QByteArray payload = QJsonDocument(QJsonObject{{QStringLiteral("model"), m_model},
+                                                         {QStringLiteral("messages"), messages},
+                                                         {QStringLiteral("stream"), false}})
+                                   .toJson(QJsonDocument::Compact);
 
-    if (const auto error = HttpSecurityPolicy::validatePayload(payload)) {
-        handler(application::ChatError{
-            application::ChatError::Code::Configuration,
-            error->toStdString()});
+    if (const auto error = HttpSecurityPolicy::validatePayload(payload))
+    {
+        handler(application::ChatError{application::ChatError::Code::Configuration,
+                                       error->toStdString()});
         return id;
     }
 
-    QNetworkRequest request = HttpSecurityPolicy::createRequest(
-        m_endpoint, m_apiKey.toUtf8());
-    QNetworkReply *reply = m_manager->post(request, payload);
+    QNetworkRequest request = HttpSecurityPolicy::createRequest(m_endpoint, m_apiKey.toUtf8());
+    QNetworkReply* reply = m_manager->post(request, payload);
     reply->setReadBufferSize(HttpSecurityPolicy::MaximumResponseBytes + 1);
     m_pending.insert(id, PendingRequest{reply, std::move(handler), false, false, false});
     connect(reply, &QNetworkReply::finished, this,
-            [this, id, reply] { finish(id, reply); });
-    connect(reply, &QIODevice::readyRead, this, [this, id, reply] {
-        auto found = m_pending.find(id);
-        if (found != m_pending.end()
-            && reply->bytesAvailable() > HttpSecurityPolicy::MaximumResponseBytes) {
-            found->oversized = true;
-            reply->abort();
-        }
-    });
+            [this, id, reply]
+            {
+                finish(id, reply);
+            });
+    connect(reply, &QIODevice::readyRead, this,
+            [this, id, reply]
+            {
+                auto found = m_pending.find(id);
+                if (found != m_pending.end() &&
+                    reply->bytesAvailable() > HttpSecurityPolicy::MaximumResponseBytes)
+                {
+                    found->oversized = true;
+                    reply->abort();
+                }
+            });
 
-    auto *timer = new QTimer(reply);
+    auto* const timer = new QTimer(reply);
     timer->setSingleShot(true);
-    connect(timer, &QTimer::timeout, this, [this, id] {
-        auto found = m_pending.find(id);
-        if (found == m_pending.end() || !found->reply)
-            return;
-        found->timedOut = true;
-        found->reply->abort();
-    });
+    connect(timer, &QTimer::timeout, this,
+            [this, id]
+            {
+                auto found = m_pending.find(id);
+                if (found == m_pending.end() || !found->reply)
+                {
+                    return;
+                }
+                found->timedOut = true;
+                found->reply->abort();
+            });
     timer->start(HttpSecurityPolicy::RequestTimeoutMs);
     return id;
 }
 
-void HttpChatCompletionProvider::cancel(application::RequestId requestId)
+auto HttpChatCompletionProvider::cancel(application::RequestId requestId) -> void
 {
     auto found = m_pending.find(requestId);
     if (found == m_pending.end() || !found->reply)
+    {
         return;
+    }
     found->cancelled = true;
     found->reply->abort();
 }
 
-void HttpChatCompletionProvider::finish(application::RequestId requestId,
-                                        QNetworkReply *reply)
+auto HttpChatCompletionProvider::finish(application::RequestId requestId, QNetworkReply* reply)
+    -> void
 {
     auto found = m_pending.find(requestId);
-    if (found == m_pending.end()) {
+    if (found == m_pending.end())
+    {
         reply->deleteLater();
         return;
     }
@@ -197,65 +226,70 @@ void HttpChatCompletionProvider::finish(application::RequestId requestId,
     application::CompletionHandler handler = std::move(found->handler);
     m_pending.erase(found);
 
-    const int status = reply->attribute(
-        QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const auto networkError = reply->error();
     const QString networkMessage = reply->errorString();
-    const QByteArray response = reply->read(
-        HttpSecurityPolicy::MaximumResponseBytes + 1);
-    const bool oversized = alreadyOversized
-                        || response.size() > HttpSecurityPolicy::MaximumResponseBytes
-                        || reply->bytesAvailable() > 0;
+    const QByteArray response = reply->read(HttpSecurityPolicy::MaximumResponseBytes + 1);
+    const bool oversized = alreadyOversized ||
+                           response.size() > HttpSecurityPolicy::MaximumResponseBytes ||
+                           reply->bytesAvailable() > 0;
     reply->deleteLater();
 
-    if (cancelled) {
-        handler(application::ChatError{
-            application::ChatError::Code::Cancelled, "request cancelled"});
+    if (cancelled)
+    {
+        handler(
+            application::ChatError{application::ChatError::Code::Cancelled, "request cancelled"});
         return;
     }
-    if (timedOut) {
-        handler(application::ChatError{
-            application::ChatError::Code::Timeout, "request timed out"});
+    if (timedOut)
+    {
+        handler(application::ChatError{application::ChatError::Code::Timeout, "request timed out"});
         return;
     }
-    if (oversized) {
-        handler(application::ChatError{
-            application::ChatError::Code::Protocol, "response exceeds 4 MiB limit"});
+    if (oversized)
+    {
+        handler(application::ChatError{application::ChatError::Code::Protocol,
+                                       "response exceeds 4 MiB limit"});
         return;
     }
-    if (status != 0 && (status < 200 || status >= 300)) {
-        handler(application::ChatError{
-            application::ChatError::Code::Http,
-            "HTTP status " + std::to_string(status)});
+    if (status != 0 && (status < 200 || status >= 300))
+    {
+        handler(application::ChatError{application::ChatError::Code::Http,
+                                       "HTTP status " + std::to_string(status)});
         return;
     }
-    if (networkError != QNetworkReply::NoError) {
-        handler(application::ChatError{
-            application::ChatError::Code::Transport,
-            networkMessage.toStdString()});
+    if (networkError != QNetworkReply::NoError)
+    {
+        handler(application::ChatError{application::ChatError::Code::Transport,
+                                       networkMessage.toStdString()});
         return;
     }
 
     QJsonParseError parseError;
     const QJsonDocument document = QJsonDocument::fromJson(response, &parseError);
-    if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
-        handler(application::ChatError{
-            application::ChatError::Code::Protocol, "response is not valid JSON"});
+    if (parseError.error != QJsonParseError::NoError || !document.isObject())
+    {
+        handler(application::ChatError{application::ChatError::Code::Protocol,
+                                       "response is not valid JSON"});
         return;
     }
-    const QJsonArray choices = document.object()
-        .value(QStringLiteral("choices")).toArray();
-    if (choices.isEmpty()) {
-        handler(application::ChatError{
-            application::ChatError::Code::Protocol, "response contains no choices"});
+    const QJsonArray choices = document.object().value(QStringLiteral("choices")).toArray();
+    if (choices.isEmpty())
+    {
+        handler(application::ChatError{application::ChatError::Code::Protocol,
+                                       "response contains no choices"});
         return;
     }
-    const QString content = choices.first().toObject()
-        .value(QStringLiteral("message")).toObject()
-        .value(QStringLiteral("content")).toString();
-    if (content.isEmpty()) {
-        handler(application::ChatError{
-            application::ChatError::Code::Protocol, "response content is empty"});
+    const QString content = choices.first()
+                                .toObject()
+                                .value(QStringLiteral("message"))
+                                .toObject()
+                                .value(QStringLiteral("content"))
+                                .toString();
+    if (content.isEmpty())
+    {
+        handler(application::ChatError{application::ChatError::Code::Protocol,
+                                       "response content is empty"});
         return;
     }
     const QByteArray utf8 = content.toUtf8();
@@ -277,12 +311,13 @@ void HttpChatCompletionProvider::finish(application::RequestId requestId,
 
 #include <optional>
 
-namespace studio::infrastructure {
+namespace studio::infrastructure
+{
 
 class EnvironmentCredentialSource final
 {
 public:
-    static std::optional<QByteArray> readApiKey(const QString &variableName);
+    [[nodiscard]] static auto readApiKey(const QString& variableName) -> std::optional<QByteArray>;
 };
 
 } // namespace studio::infrastructure
@@ -295,16 +330,21 @@ public:
 
 #include <QByteArray>
 
-namespace studio::infrastructure {
+namespace studio::infrastructure
+{
 
-std::optional<QByteArray> EnvironmentCredentialSource::readApiKey(
-    const QString &variableName)
+auto EnvironmentCredentialSource::readApiKey(const QString& variableName)
+    -> std::optional<QByteArray>
 {
     const QByteArray value = qgetenv(variableName.toUtf8().constData());
     if (value.isEmpty())
+    {
         return std::nullopt;
+    }
     if (value.size() > 4096)
+    {
         return std::nullopt;
+    }
     return value;
 }
 

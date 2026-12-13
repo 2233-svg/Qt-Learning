@@ -17,12 +17,12 @@ class StudyBridge final : public QObject
     Q_OBJECT
 
 public:
-    explicit StudyBridge(QObject *parent = nullptr);
-    Q_INVOKABLE void sendMessage(const QString &text);
+    explicit StudyBridge(QObject* parent = nullptr);
+    Q_INVOKABLE void sendMessage(const QString& text);
 
 signals:
-    void replyReady(const QString &reply);
-    void inputRejected(const QString &reason);
+    void replyReady(const QString& reply);
+    void inputRejected(const QString& reason);
 };
 ```
 
@@ -31,19 +31,18 @@ signals:
 ```cpp
 #include "study_bridge.h"
 
-StudyBridge::StudyBridge(QObject *parent)
-    : QObject(parent)
+StudyBridge::StudyBridge(QObject* parent) : QObject(parent)
 {
 }
 
-void StudyBridge::sendMessage(const QString &text)
+auto StudyBridge::sendMessage(const QString& text) -> void
 {
-    if (text.trimmed().isEmpty()) {
+    if (text.trimmed().isEmpty())
+    {
         emit inputRejected(tr("请输入内容后再发送。"));
         return;
     }
-    emit replyReady(tr("已收到：%1\n这是离线 QML 实验，没有连接模型服务。")
-                        .arg(text.trimmed()));
+    emit replyReady(tr("已收到：%1\n这是离线 QML 实验，没有连接模型服务。").arg(text.trimmed()));
 }
 ```
 
@@ -182,15 +181,17 @@ ApplicationWindow {
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 
-int main(int argc, char *argv[])
+auto main(int argc, char* argv[]) -> int
 {
-    QGuiApplication app(argc, argv);
+    QGuiApplication app{argc, argv};
     QQmlApplicationEngine engine;
     StudyBridge bridge;
     engine.rootContext()->setContextProperty(QStringLiteral("studyBridge"), &bridge);
     engine.loadFromModule("StudioQuickLab", "Main");
     if (engine.rootObjects().isEmpty())
+    {
         return 1;
+    }
     return app.exec();
 }
 ```

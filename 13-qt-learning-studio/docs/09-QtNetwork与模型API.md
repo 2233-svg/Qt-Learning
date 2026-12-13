@@ -19,25 +19,23 @@ class QNetworkAccessManager;
 class QNetworkReply;
 class QString;
 
-namespace studio::infrastructure {
+namespace studio::infrastructure
+{
 
-class HttpChatCompletionProvider final : public QObject,
-                                         public application::ChatCompletionPort
+class HttpChatCompletionProvider final : public QObject, public application::ChatCompletionPort
 {
 public:
-    HttpChatCompletionProvider(QString endpoint,
-                               QString model,
-                               QString apiKey,
-                               QObject *parent = nullptr);
+    HttpChatCompletionProvider(QString endpoint, QString model, QString apiKey,
+                               QObject* parent = nullptr);
     ~HttpChatCompletionProvider() override;
 
-    application::RequestId complete(
-        std::vector<domain::Message> history,
-        application::CompletionHandler handler) override;
-    void cancel(application::RequestId requestId) override;
+    auto complete(std::vector<domain::Message> history, application::CompletionHandler handler)
+        -> application::RequestId override;
+    auto cancel(application::RequestId requestId) -> void override;
 
 private:
-    struct PendingRequest {
+    struct PendingRequest
+    {
         QPointer<QNetworkReply> reply;
         application::CompletionHandler handler;
         bool cancelled = false;
@@ -45,12 +43,12 @@ private:
         bool oversized = false;
     };
 
-    void finish(application::RequestId requestId, QNetworkReply *reply);
+    auto finish(application::RequestId requestId, QNetworkReply* reply) -> void;
 
     QString m_endpoint;
     QString m_model;
     QString m_apiKey;
-    QNetworkAccessManager *m_manager = nullptr;
+    QNetworkAccessManager* m_manager = nullptr;
     QHash<application::RequestId, PendingRequest> m_pending;
     application::RequestId m_nextRequestId = 1;
 };
@@ -74,15 +72,13 @@ private:
 
 #include <utility>
 
-namespace studio::infrastructure {
+namespace studio::infrastructure
+{
 
-HttpChatCompletionProvider::HttpChatCompletionProvider(
-    QString endpoint, QString model, QString apiKey, QObject *parent)
-    : QObject(parent),
-      m_endpoint(std::move(endpoint)),
-      m_model(std::move(model)),
-      m_apiKey(std::move(apiKey)),
-      m_manager(new QNetworkAccessManager(this))
+HttpChatCompletionProvider::HttpChatCompletionProvider(QString endpoint, QString model,
+                                                       QString apiKey, QObject* parent)
+    : QObject(parent), m_endpoint(std::move(endpoint)), m_model(std::move(model)),
+      m_apiKey(std::move(apiKey)), m_manager(new QNetworkAccessManager(this))
 {
 }
 
@@ -90,75 +86,89 @@ HttpChatCompletionProvider::~HttpChatCompletionProvider()
 {
     const auto replies = m_pending.values();
     m_pending.clear();
-    for (const PendingRequest &pending : replies) {
+    for (const PendingRequest& pending : replies)
+    {
         if (pending.reply)
+        {
             pending.reply->abort();
+        }
     }
 }
 
-application::RequestId HttpChatCompletionProvider::complete(
-    std::vector<domain::Message> history,
-    application::CompletionHandler handler)
+auto HttpChatCompletionProvider::complete(std::vector<domain::Message> history,
+                                          application::CompletionHandler handler)
+    -> application::RequestId
 {
     const application::RequestId id = m_nextRequestId++;
     const QUrl url(m_endpoint);
-    if (!url.isValid() || url.scheme() != QLatin1String("https")
-        || m_model.isEmpty() || m_apiKey.isEmpty()) {
-        handler(application::ChatError{
-            application::ChatError::Code::Configuration,
-            "HTTPS endpoint, model, and API key are required"});
+    if (!url.isValid() || url.scheme() != QLatin1String("https") || m_model.isEmpty() ||
+        m_apiKey.isEmpty())
+    {
+        handler(application::ChatError{application::ChatError::Code::Configuration,
+                                       "HTTPS endpoint, model, and API key are required"});
         return id;
     }
 
     QJsonArray messages;
-    for (const domain::Message &message : history) {
+    for (const domain::Message& message : history)
+    {
         QString role;
-        switch (message.role()) {
-        case domain::MessageRole::User: role = QStringLiteral("user"); break;
-        case domain::MessageRole::Assistant: role = QStringLiteral("assistant"); break;
-        case domain::MessageRole::System: role = QStringLiteral("system"); break;
+        switch (message.role())
+        {
+        case domain::MessageRole::User:
+            role = QStringLiteral("user");
+            break;
+        case domain::MessageRole::Assistant:
+            role = QStringLiteral("assistant");
+            break;
+        case domain::MessageRole::System:
+            role = QStringLiteral("system");
+            break;
         }
-        const QByteArray body(message.body().data(),
-                              static_cast<qsizetype>(message.body().size()));
-        messages.append(QJsonObject{
-            {QStringLiteral("role"), role},
-            {QStringLiteral("content"), QString::fromUtf8(body)}});
+        const QByteArray body{message.body().data(), static_cast<qsizetype>(message.body().size())};
+        messages.append(QJsonObject{{QStringLiteral("role"), role},
+                                    {QStringLiteral("content"), QString::fromUtf8(body)}});
     }
 
-    const QJsonObject payload{
-        {QStringLiteral("model"), m_model},
-        {QStringLiteral("messages"), messages},
-        {QStringLiteral("stream"), false}};
+    const QJsonObject payload{{QStringLiteral("model"), m_model},
+                              {QStringLiteral("messages"), messages},
+                              {QStringLiteral("stream"), false}};
 
     QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::ContentTypeHeader,
-                      QStringLiteral("application/json"));
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     request.setRawHeader("Accept", "application/json");
     request.setRawHeader("Authorization", QByteArray("Bearer ") + m_apiKey.toUtf8());
 
-    QNetworkReply *reply = m_manager->post(
-        request, QJsonDocument(payload).toJson(QJsonDocument::Compact));
+    QNetworkReply* reply =
+        m_manager->post(request, QJsonDocument(payload).toJson(QJsonDocument::Compact));
     m_pending.insert(id, PendingRequest{reply, std::move(handler), false, false, false});
     connect(reply, &QNetworkReply::finished, this,
-            [this, id, reply] { finish(id, reply); });
+            [this, id, reply]
+            {
+                finish(id, reply);
+            });
     return id;
 }
 
-void HttpChatCompletionProvider::cancel(application::RequestId requestId)
+auto HttpChatCompletionProvider::cancel(application::RequestId requestId) -> void
 {
     const auto found = m_pending.find(requestId);
-    if (found != m_pending.end()) {
+    if (found != m_pending.end())
+    {
         found->cancelled = true;
         if (found->reply)
+        {
             found->reply->abort();
+        }
     }
 }
 
-void HttpChatCompletionProvider::finish(application::RequestId requestId,
-                                        QNetworkReply *reply)
+auto HttpChatCompletionProvider::finish(application::RequestId requestId, QNetworkReply* reply)
+    -> void
 {
     auto found = m_pending.find(requestId);
-    if (found == m_pending.end()) {
+    if (found == m_pending.end())
+    {
         reply->deleteLater();
         return;
     }
@@ -168,47 +178,53 @@ void HttpChatCompletionProvider::finish(application::RequestId requestId,
 
     const QByteArray response = reply->readAll();
     const auto networkError = reply->error();
-    const int status = reply->attribute(
-        QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QString networkMessage = reply->errorString();
     reply->deleteLater();
 
-    if (cancelled) {
-        handler(application::ChatError{
-            application::ChatError::Code::Cancelled, "request cancelled"});
+    if (cancelled)
+    {
+        handler(
+            application::ChatError{application::ChatError::Code::Cancelled, "request cancelled"});
         return;
     }
-    if (status != 0 && (status < 200 || status >= 300)) {
-        handler(application::ChatError{
-            application::ChatError::Code::Http,
-            "HTTP status " + std::to_string(status)});
+    if (status != 0 && (status < 200 || status >= 300))
+    {
+        handler(application::ChatError{application::ChatError::Code::Http,
+                                       "HTTP status " + std::to_string(status)});
         return;
     }
-    if (networkError != QNetworkReply::NoError) {
-        handler(application::ChatError{
-            application::ChatError::Code::Transport,
-            networkMessage.toStdString()});
+    if (networkError != QNetworkReply::NoError)
+    {
+        handler(application::ChatError{application::ChatError::Code::Transport,
+                                       networkMessage.toStdString()});
         return;
     }
     QJsonParseError parseError;
     const QJsonDocument document = QJsonDocument::fromJson(response, &parseError);
-    if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
-        handler(application::ChatError{
-            application::ChatError::Code::Protocol, "response is not valid JSON"});
+    if (parseError.error != QJsonParseError::NoError || !document.isObject())
+    {
+        handler(application::ChatError{application::ChatError::Code::Protocol,
+                                       "response is not valid JSON"});
         return;
     }
     const QJsonArray choices = document.object().value(QStringLiteral("choices")).toArray();
-    if (choices.isEmpty()) {
-        handler(application::ChatError{
-            application::ChatError::Code::Protocol, "response contains no choices"});
+    if (choices.isEmpty())
+    {
+        handler(application::ChatError{application::ChatError::Code::Protocol,
+                                       "response contains no choices"});
         return;
     }
-    const QString content = choices.first().toObject()
-        .value(QStringLiteral("message")).toObject()
-        .value(QStringLiteral("content")).toString();
-    if (content.isEmpty()) {
-        handler(application::ChatError{
-            application::ChatError::Code::Protocol, "response content is empty"});
+    const QString content = choices.first()
+                                .toObject()
+                                .value(QStringLiteral("message"))
+                                .toObject()
+                                .value(QStringLiteral("content"))
+                                .toString();
+    if (content.isEmpty())
+    {
+        handler(application::ChatError{application::ChatError::Code::Protocol,
+                                       "response content is empty"});
         return;
     }
     const QByteArray utf8 = content.toUtf8();
