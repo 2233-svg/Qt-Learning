@@ -8,8 +8,13 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_executable(cpp_notes_demo
-    src/main.cpp
+if(MSVC)
+    add_compile_options(/W4 /permissive-)
+else()
+    add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+set(LESSON_SOURCES
     src/day01_foundations.cpp
     src/day02_functions_references.cpp
     src/day03_classes.cpp
@@ -25,22 +30,21 @@ add_executable(cpp_notes_demo
     src/day13_associative_and_adapters.cpp
     src/day14_allocation_and_smart_pointers.cpp
     src/day15_red_black_tree.cpp
-    ../../common/console_utf8.cpp
 )
-target_include_directories(cpp_notes_demo PRIVATE include)
-if(MSVC)
-    target_compile_options(cpp_notes_demo PRIVATE /W4 /permissive-)
-else()
-    target_compile_options(cpp_notes_demo PRIVATE -Wall -Wextra -Wpedantic)
-endif()
 
-enable_testing()
-foreach(day RANGE 1 15)
-    if(day LESS 10)
-        set(day_id "0${day}")
-    else()
-        set(day_id "${day}")
+# 保留统一选课入口。
+add_executable(cpp_notes_demo src/main.cpp ${LESSON_SOURCES} ../../common/console_utf8.cpp)
+target_include_directories(cpp_notes_demo PRIVATE include)
+target_compile_definitions(cpp_notes_demo PRIVATE CPP_NOTES_COMBINED)
+
+# 每个源文件也有自己的 main，可以单独编译，不依赖教学框架。
+foreach(source IN LISTS LESSON_SOURCES)
+    get_filename_component(name "${source}" NAME_WE)
+    string(SUBSTRING "${name}" 0 5 day)
+    add_executable(${day} "${source}")
+    if(BUILD_TESTING)
+        add_test(NAME cpp_notes_${day} COMMAND cpp_notes_demo ${day})
+        add_test(NAME cpp_notes_${day}_standalone COMMAND ${day})
+        set_tests_properties(cpp_notes_${day} cpp_notes_${day}_standalone PROPERTIES TIMEOUT 10)
     endif()
-    add_test(NAME cpp_notes_day${day_id} COMMAND cpp_notes_demo day${day_id})
-    set_tests_properties(cpp_notes_day${day_id} PROPERTIES TIMEOUT 10)
 endforeach()

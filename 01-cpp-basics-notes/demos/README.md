@@ -1,41 +1,67 @@
-# C++ 基础笔记 Demo 化项目
+# C++ 基础：短例子 + 练习 TODO
 
-这里把原始 Day1–Day11 笔记、XMind 和两份补充 DOCX 中的 C++ 语言/标准库主题整理成 15 节能运行、能自检的 C++17 小课。每节都从笔记里的问题出发，再补上可移植、安全或现代 C++ 的写法。逐条对应、未转换成代码的工具说明及勘误见[覆盖矩阵](覆盖矩阵与查缺补漏.md)；原始资料保持原样。
+每节只用小变量、小类型展示知识点；关键输出旁写了预期结果。先读代码预测输出，再运行，最后完成附近的 TODO。共 15 节，原始笔记不变。
 
-从仓库根目录构建并运行：
+- 每个 dayXX 文件都能单独编译运行，只依赖 C++17 标准库。
+- 直接从文件里的 dayXX() 开始读，底部 main() 只是调用它。
+- 每段编号注释对应一个知识点；错误用法保持注释，练习时一次只取消一处，观察后恢复。
+- TODO 不附答案，可以在注释下添加自己的代码。
+- 匿名 namespace 只用来避免不同课的同名类型冲突，不影响本节代码的使用。
+- 红黑树先看三个节点的右旋、变色；其余情况留作练习。
 
-```powershell
-cmake -S '.\01-cpp-basics-notes\demos' -B '.\.build\numbered\basics\manual-release' -DCMAKE_BUILD_TYPE=Release
-cmake --build '.\.build\numbered\basics\manual-release' --config Release
-ctest --test-dir '.\.build\numbered\basics\manual-release' -C Release --output-on-failure
-$exe = Get-ChildItem '.\.build\numbered\basics\manual-release' -Recurse -Filter cpp_notes_demo.exe | Select-Object -First 1 -ExpandProperty FullName
-& $exe list
-& $exe day01
-& $exe all
-```
+## 构建和运行
 
-也可以执行统一构建脚本：`.\tools\build.ps1 -Project basics`。每节内部含确定性检查，CTest 会分别运行 15 节。
+在仓库根目录的 PowerShell 中执行：
 
-## 课程与笔记对应
+~~~powershell
+cmake -S .\01-cpp-basics-notes\demos -B .\.build\numbered\basics\Release
+cmake --build .\.build\numbered\basics\Release --config Release
+.\.build\numbered\basics\Release\Release\day01.exe
+~~~
 
-| 命令 | 演示主题 | 笔记来源 |
+以上 exe 路径适用于 Visual Studio 生成器。每节有自己的目标，例如只构建第 5 节：
+
+~~~powershell
+cmake --build .\.build\numbered\basics\Release --config Release --target day05
+.\.build\numbered\basics\Release\Release\day05.exe
+~~~
+
+也可以继续使用统一入口：
+
+~~~powershell
+.\.build\numbered\basics\Release\Release\cpp_notes_demo.exe list
+.\.build\numbered\basics\Release\Release\cpp_notes_demo.exe day05
+.\.build\numbered\basics\Release\Release\cpp_notes_demo.exe all
+ctest --test-dir .\.build\numbered\basics\Release -C Release --output-on-failure
+~~~
+
+CTest 的 30 项是独立入口和统一入口的运行检查；知识点的预期输出直接写在源代码中，方便练习时对照。也支持仓库统一脚本：.\tools\build.ps1 -Project basics。
+
+有 g++ 时，可以完全绕过项目，单独编译一节：
+
+~~~powershell
+g++ -std=c++17 .\01-cpp-basics-notes\demos\src\day01_foundations.cpp -o day01.exe
+.\day01.exe
+~~~
+
+## 选课
+
+| 文件 | 直接观察什么 | 练习示例 |
 |---|---|---|
-| day01 | 程序、命名空间、bool、字符串、结构体、流 | Day1、XMind |
-| day02 | 函数、默认参数、重载、引用、指针 | Day2、Day3 |
-| day03 | 类、封装、inline、头文件与实现 | Day3、Day4 |
-| day04 | 构造函数、成员初始化、=default/=delete | Day4、Day5、Day11 |
-| day05 | this、对象大小、拷贝/赋值与深拷贝 | Day5、Day7 |
-| day06 | 析构、RAII、匿名对象、友元函数与类 | Day6 |
-| day07 | 运算符重载、前置/后置 ++、static | Day6、Day7 |
-| day08 | 单例模式及共享状态风险 | Day8 |
-| day09 | 继承访问级别、多继承、菱形与虚继承 | Day8、Day9 |
-| day10 | 虚函数、多态、重载/重写、final/override、抽象类与虚析构 | Day9、Day10 |
-| day11 | const/mutable、异常、类型转换与 explicit | Day10、Day11 补充 |
-| day12 | 函数/类模板、vector/list/deque、迭代器与 erase | Day11 |
-| day13 | map/set/multimap/multiset、pair、适配器、find/sort/for_each、反向迭代器与 C++11 基础 | Day11 及补充 |
-| day14 | new 失败处理、智能指针、循环引用 | new 错误处理 DOCX、Day11 |
-| day15 | 红黑树性质和插入修复 | 红黑树 DOCX、关联容器补充 |
+| [day01](src/day01_foundations.cpp) | bool、string、struct、命名空间、输入流 | 去掉 ignore，观察空行 |
+| [day02](src/day02_functions_references.cpp) | 默认参数、重载、传值/引用、指针、new/delete | 写引用交换函数 |
+| [day03](src/day03_classes.cpp) | public/private、封装、类外定义、inline | 添加及格判断 |
+| [day04](src/day04_construction.cpp) | 默认/有参/拷贝构造、初始化列表、default/delete | 打印构造调用 |
+| [day05](src/day05_copy_and_layout.cpp) | this、指针浅拷贝、单个 int 深拷贝、赋值、sizeof | 检查副本地址 |
+| [day06](src/day06_lifetime_and_friends.cpp) | 构造/析构顺序、临时对象、友元函数和类 | 预测析构顺序 |
+| [day07](src/day07_operators_and_static.cpp) | +、前/后置 ++、流运算符、static | 实现减法 |
+| [day08](src/day08_singleton.cpp) | 两次取到同一个对象、共享状态 | 通过第二个引用修改值 |
+| [day09](src/day09_inheritance.cpp) | 继承权限、两份基类、虚继承的一份基类 | 移除 virtual 比较 |
+| [day10](src/day10_polymorphism.cpp) | 基类指针调用不同实现、纯虚函数、虚析构 | 添加 Cow |
+| [day11](src/day11_const_exceptions_casts.cpp) | const/mutable、explicit、转换、throw/catch | 观察转换失败 |
+| [day12](src/day12_templates_and_sequences.cpp) | 模板、vector/list/deque、迭代器删除 | 改成删除奇数 |
+| [day13](src/day13_associative_and_adapters.cpp) | map/set、适配器、排序查找、lambda、array | 逐个弹出优先队列元素 |
+| [day14](src/day14_allocation_and_smart_pointers.cpp) | new 失败分支、独占/共享所有权、weak_ptr | 观察对象销毁后的 lock |
+| [day15](src/day15_red_black_tree.cpp) | 三个节点的右旋和变色 | 写对称的左旋 |
 
-笔记中的移动语义和独立 Lambda 专题沿用现成的[移动语义 Demo](../../02-cpp-modern-features/cpp11/03_move_semantics/demo.cpp)与[Lambda Demo](../../02-cpp-modern-features/cpp11/05_lambda/demo.cpp)，逐题构建见现代 C++ 项目。算法和设计模式扩展分别链接到 `03-cpp-data-structures-and-algorithms`、`08-cpp-oop-and-solid`，不在基础示例中重复实现全部内容。
-
-勘误、遗漏和逐条来源见 [覆盖矩阵与查缺补漏](覆盖矩阵与查缺补漏.md)。
+来源、精简范围与勘误见 [覆盖矩阵与查缺补漏](覆盖矩阵与查缺补漏.md)。移动语义和 Lambda 的深入示例分别见 [移动语义](../../02-cpp-modern-features/cpp11/03_move_semantics/demo.cpp) 和 [Lambda](../../02-cpp-modern-features/cpp11/05_lambda/demo.cpp)。

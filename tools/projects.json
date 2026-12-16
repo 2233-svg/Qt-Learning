@@ -3,6 +3,7 @@
   {"key":"architecture", "path":"15-computer-architecture-and-assembly", "tests":true},
   {"key":"workplace", "path":"16-workplace-cpp-practice", "tests":true},
   {"key":"specialization", "path":"17-qt-desktop-to-gpu", "tests":true},
+  {"key":"game", "path":"18-game-development", "tests":true},
   {"key":"algorithms", "path":"03-cpp-data-structures-and-algorithms", "tests":true},
   {"key":"solid", "path":"08-cpp-oop-and-solid", "tests":true},
   {"key":"engineering", "path":"09-cpp-engineering-and-dependencies", "tests":true},

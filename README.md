@@ -41,7 +41,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build.ps1
 .\tools\build.ps1 -Project qt -QtPrefix 'D:/Qt/6.11.1/msvc2022_64'
 ```
 
-`-Project` 可接收多个逗号分隔的 key：`basics`、`architecture`、`workplace`、`specialization`、`algorithms`、`solid`、`engineering`、`security`、`tasks`、`concurrency`、`networking`、`modern`、`io`、`gtest`、`qt`。默认跳过需要额外环境的 GTest 和 Qt；`specialization` 默认仅编译不依赖 Qt 的 04–06，完整进阶路线使用该模块的脚本。构建摘要及每个项目状态写入 `.build/verification-report.json`。VS 多配置生成器会把程序放在各自构建目录下的 `Release/` 或 `Debug/` 子目录。
+`-Project` 可接收多个逗号分隔的 key：`basics`、`architecture`、`workplace`、`specialization`、`game`、`algorithms`、`solid`、`engineering`、`security`、`tasks`、`concurrency`、`networking`、`modern`、`io`、`gtest`、`qt`。默认跳过需要额外环境的 GTest 和 Qt；`specialization` 默认仅编译不依赖 Qt 的 04–06，`game` 默认验证核心游戏实验与规则，完整窗口路线使用对应模块的脚本。构建摘要及每个项目状态写入 `.build/verification-report.json`。VS 多配置生成器会把程序放在各自构建目录下的 `Release/` 或 `Debug/` 子目录。
 
 Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 Windows。跨平台边界和首次迁移的路径设置见[配置与迁移说明](docs/新电脑配置与迁移说明.md)。
 
@@ -60,6 +60,7 @@ Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 W
 | 缺口盘点与路线 | [学习内容缺口与建议路线](学习内容缺口与建议路线.md) |
 | 工作能力与日常技巧 | [工作能力补全路线](工作能力补全路线.md) · [C++/Qt 工作实操](16-workplace-cpp-practice/README.md) |
 | Qt 桌面到 GPU 进阶实操 | [8 节按推荐顺序编号的 Demo](17-qt-desktop-to-gpu/README.md)：Qt → SQLite → HTTP → 安全 → 性能 → 计组汇编 → OpenGL → Vulkan |
+| 游戏客户端与 Unreal 路线 | [游戏开发学习路线](游戏开发学习路线.md) · [18 游戏开发练习](18-game-development/README.md)：数学、时间步、战斗、寻路、同步、对象池、可玩 Qt 原型与 Unreal 作品任务 |
 | 现代 C++11–23 | [02-cpp-modern-features](02-cpp-modern-features/README.md) |
 | 数据结构与算法 | [03-cpp-data-structures-and-algorithms](03-cpp-data-structures-and-algorithms/README.md) |
 | 文件 I/O | [05-cpp-file-io-practice](05-cpp-file-io-practice/README.md) |
@@ -96,3 +97,5 @@ Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 W
 方向深化按 [17-qt-desktop-to-gpu](17-qt-desktop-to-gpu/README.md) 的 01–08 学习：先 Qt 模型与后台任务，再 SQLite、HTTP 后端/客户端，随后做输入安全、性能测量与计组汇编，最后选修 OpenGL、Vulkan。每节都有可运行参考和改造练习；本地 `tools/Practice.ps1` 默认 Debug，支持逐课重编/运行/自检，图形课使用真实 GPU 管线。
 
 根目录没有单一 CMakeLists；每个练习是独立项目。选项目子目录打开 CMakeLists，或使用统一 PowerShell 脚本。脚本通过只读/临时测试验证已注册的自动化检查；网络交互、Qt GUI 和尚未实现的题目仍要按各自 README 手工完成。构建通过不代表练习已掌握。
+
+准备转游戏行业时，推荐按[游戏开发学习路线](游戏开发学习路线.md)选择 C++ 客户端 / Unreal 主线。新增 [18-game-development](18-game-development/README.md) 先做六个核心实验，再运行可玩的 Orbit Arena，最后按 Unreal 任务书制作引擎作品。先完成可玩闭环，GPU 深化可以作为后续选修；每节都标明已有代码与尚需自己完成的扩展。
