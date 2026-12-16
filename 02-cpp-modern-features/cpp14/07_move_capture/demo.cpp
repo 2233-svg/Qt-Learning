@@ -9,7 +9,9 @@
 
 namespace reference14 {
 int move_capture() {
+    // make_unique 创建一个值为 7 的整数，用 unique_ptr 管理释放。
     auto resource = std::make_unique<int>(7);
+    // 初始化捕获在 lambda 内创建 owned，并移动 resource 的所有权。调用 read() 时通过 owned 读到 7。
     auto read = [owned = std::move(resource)] { return *owned; };
     lab::require(!resource, "捕获后原指针应为空");
     return read();

@@ -9,12 +9,14 @@
 namespace reference23 {
 #if defined(__cpp_if_consteval) && __cpp_if_consteval >= 202106L
 constexpr int compute(int value) {
+    // if consteval 检查本次调用是否正在进行常量求值。编译期分支算平方，普通运行时分支算两倍。
     if consteval { return value * value; }
     else { return value + value; }
 }
 #endif
 int evaluation_branch(int value) {
 #if defined(__cpp_if_consteval) && __cpp_if_consteval >= 202106L
+    // static_assert 强制在编译期求值，所以这里得到 25。下方用普通函数参数调用时走运行时分支。
     static_assert(compute(5) == 25);
     return compute(value);
 #else

@@ -12,18 +12,23 @@ namespace reference11 {
 class Resource {
     std::unique_ptr<int> data_;
 public:
+    // explicit 要求显式构造 Resource，冒号后的初始化列表把新分配的整数交给 data_ 管理。
     explicit Resource(int value) : data_(new int(value)) {}
+    // 删除拷贝构造和拷贝赋值，编译器会拒绝这两种调用。
     Resource(const Resource&) = delete;
     Resource& operator=(const Resource&) = delete;
+    // Resource&& 接收可移动的对象。= default 让编译器按成员移动，noexcept 声明移动不会抛异常。
     Resource(Resource&&) noexcept = default;
     Resource& operator=(Resource&&) noexcept = default;
     bool owns() const { return static_cast<bool>(data_); }
     int value() const { return *data_; }
 };
 bool move_resource() {
+    // static_assert 在编译期检查条件。type_traits 的 ::value 是对应类型性质的布尔值。
     static_assert(!std::is_copy_constructible<Resource>::value, "禁止复制");
     static_assert(std::is_nothrow_move_constructible<Resource>::value, "移动不抛异常");
     Resource source(42);
+    // std::move 使这里调用 Resource 的移动构造。移动 unique_ptr 后，source 为空，target 持有 42。
     Resource target(std::move(source));
     return !source.owns() && target.value() == 42;
 }

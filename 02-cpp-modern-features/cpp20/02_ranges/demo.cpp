@@ -10,9 +10,12 @@
 
 namespace reference20 {
 std::vector<int> ranges_pipeline(const std::vector<int>& source) {
+    // | 把前一个范围交给右侧操作。filter 只保留奇数，transform 将保留的值乘以 2。
+    // view 按需读取，创建视图时不会生成新 vector。source 必须在遍历结束前保持有效。
     auto view = source | std::views::filter([](int x) { return x % 2 != 0; })
                        | std::views::transform([](int x) { return x * 2; });
     std::vector<int> result;
+    // 循环遍历视图，将每个计算结果放进自己的 vector。ranges::sort 可以直接接收整个容器。
     for (int value : view) result.push_back(value);
     std::ranges::sort(result); // 没有 views::sort；排序是作用于容器的算法。
     return result;

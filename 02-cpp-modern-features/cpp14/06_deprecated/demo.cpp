@@ -6,6 +6,7 @@
 #include "check.hpp"
 
 namespace reference14 {
+// deprecated 属性标记旧接口。编译器看到调用时可以给出弃用提示，函数原本的行为不变。
 [[deprecated("use modern_api instead")]] int old_api() { return 0; }
 int modern_api() {
 #ifdef LAB_SHOW_DEPRECATED

@@ -8,7 +8,10 @@
 
 namespace reference17 {
 std::string path_parts() {
+    // filesystem::path 表示路径。这里 / 拼接目录名和文件名，使用平台相应的路径规则。
     const std::filesystem::path path = std::filesystem::path("notes") / "file.txt";
+    // filename 取末尾的 file.txt，extension 取带点的 .txt，string() 把路径部分转换成字符串。
+    // 这里仅处理路径文本，无需磁盘上有这个文件。
     return path.filename().string() + ":" + path.extension().string();
 }
 }

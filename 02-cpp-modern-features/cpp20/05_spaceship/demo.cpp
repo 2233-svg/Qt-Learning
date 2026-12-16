@@ -9,6 +9,7 @@
 namespace reference20 {
 struct Point {
     int x, y;
+    // 默认的三路比较按成员声明顺序比较，先比 x，x 相等才比 y。<、> 等比较可使用这个结果。
     auto operator<=>(const Point&) const = default; // 默认 <=> 同时生成 ==。
 };
 bool compare_points() {

@@ -14,7 +14,9 @@ namespace reference23 {
 std::vector<int> matrix_column() {
 #if defined(__cpp_lib_mdspan) && __cpp_lib_mdspan >= 202207L
     int data[]{1,2,3,4,5,6}; // 使用平坦连续存储，避免跨子数组的指针运算。
+    // mdspan 借用连续数据并提供多维下标。extents 的 2、3 指定二维大小，默认按行排列。
     std::mdspan<int,std::extents<std::size_t,2,3>> matrix(data);
+    // extent(0) 返回第一个维度的大小。matrix[行,列] 从 0 开始，下方取第 3 列的两个元素。
     lab::equal(matrix.extent(0), std::size_t{2}, "行数");
     return {matrix[0,2], matrix[1,2]};
 #else

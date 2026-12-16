@@ -8,6 +8,7 @@
 
 namespace reference14 {
 std::string generic_add() {
+    // 泛型 lambda 在每次调用时根据实参分别推导 a 和 b 的类型。int 相加得到数值，string 相加得到拼接文本。
     auto add = [](auto a, auto b) { return a + b; };
     // 字符串字面量是数组/指针，不能直接相加；显式使用 std::string。
     return std::to_string(add(1, 2)) + ":" + add(std::string("a"), std::string("b"));

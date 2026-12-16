@@ -8,8 +8,11 @@
 #include "check.hpp"
 
 namespace reference20 {
+// concept 给一组编译期类型条件起名。Numeric<T> 在 T 是整数或浮点类型时成立。
 template<class T> concept Numeric = std::integral<T> || std::floating_point<T>;
+// template<Numeric T> 要求实参推导出来的 T 满足 Numeric，才允许调用这个 add。
 template<Numeric T> T add(T a, T b) { return a + b; }
+// requires 中的 a 用来写检查表达式。这里仅检查 add(a,a) 能否编译，不会调用 add。
 template<class T> concept HasNumericAdd = requires(T a) { add(a,a); };
 bool constrained_add() {
     static_assert(HasNumericAdd<int> && HasNumericAdd<double>);

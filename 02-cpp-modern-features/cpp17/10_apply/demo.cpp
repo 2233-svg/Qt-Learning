@@ -7,6 +7,7 @@
 #include "check.hpp"
 
 namespace reference17 {
+// apply 把 tuple 里的元素按顺序变成函数参数。这里等同于用 10、20、30 调用求和 lambda。
 int apply_tuple() { return std::apply([](int a,int b,int c) { return a+b+c; }, std::tuple{10,20,30}); }
 }
 

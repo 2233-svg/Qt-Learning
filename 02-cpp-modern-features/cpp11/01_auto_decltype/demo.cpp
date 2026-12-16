@@ -7,9 +7,12 @@
 #include "check.hpp"
 
 namespace reference11 {
+// const vector<int>& 借用调用者的容器，不复制元素，函数只能读取它。
 int deduce_sum(const std::vector<int>& values) {
+    // auto 从初始值 0 推导出 int。下面 decltype(zero) 查询 zero 的声明类型，所以 total 也是 int。
     auto zero = 0;
     decltype(zero) total = 0;
+    // begin 指向首元素，end 表示末尾之后。++it 移到下一项，*it 读取当前项。
     for (auto it = values.begin(); it != values.end(); ++it) total += *it;
     return total;
 }

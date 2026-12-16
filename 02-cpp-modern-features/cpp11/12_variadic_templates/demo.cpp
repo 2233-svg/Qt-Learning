@@ -7,12 +7,16 @@
 #include "check.hpp"
 
 namespace reference11 {
+// 只有一个值时选中这个重载，写出最后一项并结束递归。
 template<class T> void append(std::ostream& out, const T& value) { out << value; }
+// class... Rest 接收零个或多个类型，const Rest&... rest 为这些类型分别声明引用参数。
 template<class T, class... Rest>
 void append(std::ostream& out, const T& first, const Rest&... rest) {
+    // 先输出第一个值，再用 rest... 展开剩下的实参。每次递归都少一个值。
     out << first << ' '; append(out, rest...);
 }
 std::string variadic_text() {
+    // ostringstream 把输出写进内存。调用 str() 时取出拼好的字符串。
     std::ostringstream out;
     append(out, 1, "hello", 3);
     return out.str();

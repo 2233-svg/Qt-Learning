@@ -7,6 +7,8 @@
 #include "check.hpp"
 
 namespace reference17 {
+// optional<int> 可能装着一个 int，也可能为空。return 100 会构造一个有值的 optional。
+// std::nullopt 表示没有值。调用者可以用 if (result) 检查，再用 *result 读取。
 std::optional<int> find_id(int id) { if (id == 1) return 100; return std::nullopt; }
 }
 

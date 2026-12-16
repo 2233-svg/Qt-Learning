@@ -6,6 +6,7 @@
 #include "check.hpp"
 
 namespace reference14 {
+// 0b 表示二进制。单引号只分隔数字，方便阅读，10101100 的十进制值是 172。
 int readable_literals() { return 0b1010'1100 + 1'000'000; }
 }
 

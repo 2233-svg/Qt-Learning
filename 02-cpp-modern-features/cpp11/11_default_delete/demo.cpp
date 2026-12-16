@@ -8,11 +8,13 @@
 
 namespace reference11 {
 struct NonCopyable {
+    // = default 请求编译器生成默认构造。= delete 禁止调用下面的拷贝构造和拷贝赋值。
     NonCopyable() = default;
     NonCopyable(const NonCopyable&) = delete;
     NonCopyable& operator=(const NonCopyable&) = delete;
 };
 bool noncopyable() {
+    // 三个 is_... 类型特征分别检查能否默认构造、拷贝构造和拷贝赋值。
     static_assert(std::is_default_constructible<NonCopyable>::value, "可默认构造");
     return !std::is_copy_constructible<NonCopyable>::value && !std::is_copy_assignable<NonCopyable>::value;
 }

@@ -8,7 +8,10 @@
 #include "check.hpp"
 
 namespace reference17 {
+// 编译器根据传入的参数推导 T。这里只用它的类型，所以 const T& 参数可以不写名字。
 template<class T> std::string kind(const T&) {
+    // is_integral_v<T> 和 is_floating_point_v<T> 在编译期判断 T 是不是整数或浮点类型。
+    // if constexpr 按 T 选择要编译的分支。例如 kind(1) 的 T 是 int，会走第一个分支。
     if constexpr (std::is_integral_v<T>) return "integer";
     else if constexpr (std::is_floating_point_v<T>) return "floating";
     else return "other";

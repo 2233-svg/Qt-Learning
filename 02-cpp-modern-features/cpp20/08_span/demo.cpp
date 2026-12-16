@@ -10,7 +10,9 @@
 namespace reference20 {
 std::vector<int> span_middle(std::vector<int> values) {
     lab::require(values.size() >= 4, "至少需要四个元素");
+    // span<int> 借用一段连续的可写元素。subspan(1,3) 从下标 1 开始选三个，仍指向 values 内部。
     auto middle = std::span<int>(values).subspan(1,3); // vector 本身没有 subspan。
+    // value 是引用，通过它修改视图元素时，values 内对应的元素也会改变。
     for (int& value : middle) value *= 2;
     return values;
 }

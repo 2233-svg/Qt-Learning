@@ -11,9 +11,12 @@ namespace reference11 {
 int threaded_count() {
     int count = 0;
     std::mutex mutex;
+    // [&] 让两个线程借用同一个 count 和 mutex。互斥锁用来保护这里对共享计数的访问。
     auto work = [&] {
+        // lock_guard 构造时加锁，每轮循环结束时自动解锁，保证同一时刻只有一个线程执行 ++count。
         for (int i = 0; i < 1000; ++i) { std::lock_guard<std::mutex> lock(mutex); ++count; }
     };
+    // 构造 thread 会启动 work。join 等线程执行完再继续，读取 count 时两个线程都已结束。
     std::thread first(work), second(work);
     first.join(); second.join();
     return count;

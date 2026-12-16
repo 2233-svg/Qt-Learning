@@ -23,6 +23,9 @@ function(add_lesson standard topic)
     set(target cpp${standard}_${topic})
     set(directory ${CMAKE_CURRENT_SOURCE_DIR}/cpp${standard}/${topic})
     add_executable(${target} ${directory}/demo.cpp ${directory}/exercise.hpp ${directory}/check.hpp)
+    # Rebuild after exercise edits even when Ninja misses localized MSVC include output.
+    set_property(SOURCE "${directory}/demo.cpp" APPEND PROPERTY OBJECT_DEPENDS
+        "${directory}/exercise.hpp" "${directory}/check.hpp")
     set_target_properties(${target} PROPERTIES CXX_STANDARD ${standard} CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO FOLDER C++${standard})
     target_link_libraries(${target} PRIVATE Threads::Threads)
     if(MSVC)

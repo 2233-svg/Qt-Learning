@@ -7,10 +7,13 @@
 #include "check.hpp"
 
 namespace reference14 {
+// decltype(auto) 按 decltype 规则推导返回类型。这里 (value) 是左值，所以返回 int&。
 decltype(auto) access(int& value) { return (value); }
 int preserve_reference() {
     int value = 10;
+    // 按值的 auto 推导出 int，copy 得到独立副本。
     auto copy = access(value);
+    // decltype(auto) 保留 access 返回的 int&。给 ref 赋值会修改原变量。
     decltype(auto) ref = access(value);
     static_assert(std::is_same<decltype(ref), int&>::value, "保留引用");
     ref = 20;

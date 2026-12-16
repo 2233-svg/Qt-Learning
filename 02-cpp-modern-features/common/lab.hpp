@@ -6,9 +6,11 @@
 #include <vector>
 
 namespace lab {
+// exercise.hpp 的占位函数抛出 Pending，run 捕获后显示 PENDING，提醒你实现该题。
 struct Pending : std::logic_error {
     Pending() : std::logic_error("请完成同目录 exercise.hpp 中的 TODO。") {}
 };
+// 当前工具链不支持示例的特性时使用 Unsupported，run 会将结果标为 SKIP。
 struct Unsupported : std::runtime_error {
     explicit Unsupported(const char* reason) : std::runtime_error(reason) {}
 };
@@ -26,6 +28,7 @@ template<class T> void show(const std::vector<T>& values) {
     }
     std::cout << '}';
 }
+// equal 打印实际值和期望值。它用 == 检查结果，失败时抛出异常交给 run 报告。
 template<class A, class B> void equal(const A& actual, const B& expected, const char* message) {
     std::cout << "  实际="; show(actual);
     std::cout << "，期望="; show(expected);
@@ -34,6 +37,7 @@ template<class A, class B> void equal(const A& actual, const B& expected, const 
 }
 
 // 每个程序只包含当前题目，无需注册题目列表或输入编号。
+// Demo 和 Exercise 是两种可调用对象的类型。每题的 main 传入两个 lambda，分别检查参考实现和练习实现。
 template<class Demo, class Exercise>
 int run(int argc, char** argv, const char* id, const char* title,
         const char* goal, Demo demo, Exercise exercise) {
@@ -49,6 +53,7 @@ int run(int argc, char** argv, const char* id, const char* title,
     }
     std::cout << '[' << id << "] " << title << "\n目标：" << goal << '\n';
     try {
+        // 命令行传 --exercise 才执行练习，其余有效运行参数在这里执行参考示例。
         if (action == "--exercise") exercise();
         else demo();
         std::cout << "PASS\n";

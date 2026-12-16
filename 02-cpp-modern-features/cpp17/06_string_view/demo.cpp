@@ -8,6 +8,9 @@
 #include "check.hpp"
 
 namespace reference17 {
+// string_view 只记录字符的位置和长度，复制视图不会复制字符。原字符串必须在视图使用期间有效。
+// find(' ') 返回第一个空格的位置。substr 从 0 取这么多个字符，得到借用原数据的新视图。
+// 找不到空格时 find 返回 npos，substr 会取到末尾。
 std::string_view first_word(std::string_view text) { return text.substr(0, text.find(' ')); }
 }
 

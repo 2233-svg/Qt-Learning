@@ -9,8 +9,10 @@
 namespace reference11 {
 struct Basket {
     int sum;
+    // initializer_list<int> 接收花括号内的一组整数。: sum(0) 在执行构造函数体之前将成员初始化为 0。
     Basket(std::initializer_list<int> list) : sum(0) { for (int value : list) sum += value; }
 };
+// 这组数字作为一个 list 传给构造函数，循环逐项累加。构造结束时 b.sum 是 10。
 int initializer_total() { Basket b{1, 2, 3, 4}; return b.sum; }
 }
 

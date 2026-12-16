@@ -9,8 +9,12 @@
 #include "check.hpp"
 
 namespace reference17 {
+// variant 可以在 int 和 string 之间切换，同一时刻只存一种。const & 让函数借用原对象并只读访问。
 std::string visit_value(const std::variant<int,std::string>& v) {
+    // visit 把当前存的值传给 lambda。const auto& 会推导成 const int& 或 const std::string&。
     return std::visit([](const auto& value) -> std::string {
+        // decltype(value) 取参数的声明类型。这里 decay_t 去掉引用和 const，再用 is_same_v 比较类型。
+        // if constexpr 只编译当前类型适用的分支。字符串直接返回，整数用 to_string 转成文本。
         if constexpr (std::is_same_v<std::decay_t<decltype(value)>,std::string>) return value;
         else return std::to_string(value);
     }, v);

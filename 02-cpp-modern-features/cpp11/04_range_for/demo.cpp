@@ -7,7 +7,9 @@
 #include "check.hpp"
 
 namespace reference11 {
+// values 按值接收，示例修改的是函数自己的容器。
 std::vector<int> double_values(std::vector<int> values) {
+    // 每次迭代让 value 成为当前元素的引用。乘以 2 会写回容器，去掉 & 则只会改每次循环的副本。
     for (auto& value : values) value *= 2;
     return values;
 }

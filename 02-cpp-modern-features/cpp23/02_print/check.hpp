@@ -17,9 +17,11 @@ void run(Function f) {
 #else
             temporary = std::tmpfile();
 #endif
+            // decltype(&std::fclose) 得到关闭函数的指针类型。unique_ptr 析构时用它关闭流。
             std::unique_ptr<std::FILE,decltype(&std::fclose)> file(temporary, &std::fclose);
             lab::require(static_cast<bool>(file), "无法创建临时流");
             f(file.get());
+            // get() 借出 FILE*。fflush 写完缓冲区，rewind 将位置移回开头，方便下面读回输出。
             lab::require(std::fflush(file.get()) == 0, "flush 失败");
             std::rewind(file.get());
             char buffer[128]{};

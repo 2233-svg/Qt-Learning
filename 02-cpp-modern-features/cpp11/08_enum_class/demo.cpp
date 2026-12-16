@@ -7,8 +7,10 @@
 #include "check.hpp"
 
 namespace reference11 {
+// enum class 的枚举项在自己的作用域里。要写 Status::running，默认编号从 0 开始递增。
 enum class Status { idle, running };
 int enum_value() {
+    // is_convertible 查询能否隐式转换。这里必须写 static_cast<int> 才能取出枚举项的整数值。
     static_assert(!std::is_convertible<Status, int>::value, "不允许隐式转整数");
     return static_cast<int>(Status::running);
 }

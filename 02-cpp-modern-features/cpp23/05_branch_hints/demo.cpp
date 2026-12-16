@@ -7,6 +7,7 @@
 
 namespace reference23 {
 int branch_hint(int value) {
+    // [[unlikely]] 提示编译器该分支较少发生，[[likely]] 提示另一分支较常发生。条件本身仍决定执行哪一支。
     if (value < 0) [[unlikely]] { return 0; }
     else [[likely]] { return value; }
 } // 提示不改变程序语义，也不保证一定加速。

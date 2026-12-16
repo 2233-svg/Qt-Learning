@@ -8,6 +8,7 @@
 
 namespace reference17 {
 bool inline_variable() {
+    // 左边在本 .cpp 取变量地址，右边通过 config.cpp 取地址。相等说明两处访问的是同一个变量。
     return &config17::max_connections == config17::address_from_other_file();
 }
 }

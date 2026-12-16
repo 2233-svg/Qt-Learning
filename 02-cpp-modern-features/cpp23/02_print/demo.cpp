@@ -12,8 +12,10 @@
 #include "check.hpp"
 
 namespace reference23 {
+// FILE* 指向已经打开的 C 文件流。调用者传入目标流，决定打印到屏幕还是文件。
 void print_message(std::FILE* stream) {
 #if defined(__cpp_lib_print) && __cpp_lib_print >= 202207L
+    // print 直接把格式化结果写入 stream。{} 替换成 C++23，{:04} 把 42 补零成 0042。
     std::print(stream, "Hello, {}! {:04}\n", "C++23", 42);
 #else
     (void)stream;

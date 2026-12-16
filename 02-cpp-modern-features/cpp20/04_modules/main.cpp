@@ -1,3 +1,4 @@
+// import 后可以直接调用模块公开的 add 和 square。构建目标决定导入演示版还是练习版。
 import practice.math;
 #include "../../common/lab.hpp"
 

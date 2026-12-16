@@ -6,8 +6,10 @@
 #include "check.hpp"
 
 namespace reference11 {
+// constexpr 允许函数参与编译期求值。C++11 的写法使用单个 return，用递归完成 5 × 4 × 3 × 2 × 1。
 constexpr int factorial(int n) { return n <= 1 ? 1 : n * factorial(n - 1); }
 int factorial_value() {
+    // static_assert 要求编译期常量，因此这里编译器必须算出 factorial(5)。
     static_assert(factorial(5) == 120, "编译期验证");
     return factorial(6);
 }

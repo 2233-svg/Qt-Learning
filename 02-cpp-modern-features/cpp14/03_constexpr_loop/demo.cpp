@@ -6,12 +6,14 @@
 #include "check.hpp"
 
 namespace reference14 {
+// C++14 起 constexpr 函数可以定义局部变量和使用循环。这里逐次相乘算阶乘。
 constexpr int factorial(int n) {
     int result = 1;
     for (int i = 2; i <= n; ++i) result *= i;
     return result;
 }
 int constexpr_loop() {
+    // static_assert 要求在编译期求值，所以 factorial(0) 和 factorial(5) 都在编译时执行。
     static_assert(factorial(0) == 1 && factorial(5) == 120, "编译期循环");
     return factorial(6);
 }

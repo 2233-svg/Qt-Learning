@@ -9,6 +9,7 @@
 namespace reference11 {
 std::string select(int) { return "integer"; }
 std::string select(const char*) { return "pointer"; }
+// nullptr 是空指针字面量，可以转换成 const char*。这里选中指针重载，返回 pointer。
 std::string nullptr_overload() { return select(nullptr); }
 }
 
