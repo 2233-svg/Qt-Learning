@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(QtLearningStudio
     VERSION 0.1.0
-    DESCRIPTION "A Qt learning workspace built around a modern AI chat interface"
+    DESCRIPTION "A from-scratch Qt Widgets learning project"
     LANGUAGES CXX
 )
 
@@ -19,10 +19,14 @@ endif()
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 
-add_executable(qt_learning_studio
-    src/main.cpp
-    src/mainwindow.cpp
-    src/mainwindow.h
+add_executable(qt_learning_studio WIN32
+    src/app/main.cpp
+    src/presentation/shell/main_window.cpp
+    src/presentation/shell/main_window.h
+)
+
+target_include_directories(qt_learning_studio PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
 
 target_link_libraries(qt_learning_studio PRIVATE Qt6::Widgets)
