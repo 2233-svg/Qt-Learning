@@ -18,7 +18,7 @@ if ($NinjaPath) {
     $ninjaBin = Split-Path -Parent $NinjaPath
     if (Test-Path -LiteralPath $ninjaBin) { $env:PATH = "$ninjaBin;$env:PATH" }
 }
-$projects = @('01-edge-observatory', '02-local-knowledge-vault', '03-agent-workbench')
+$projects = @('01-edge-observatory', '02-local-knowledge-vault', '03-agent-workbench', '04-price-monitor')
 foreach ($project in $projects) {
     $source = Join-Path $PSScriptRoot $project
     $build = Join-Path $BuildRoot $project
