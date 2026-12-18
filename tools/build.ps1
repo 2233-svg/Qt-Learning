@@ -3,7 +3,10 @@
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Release',
     [switch]$IncludeGTest,
     [switch]$IncludeQt,
-    [string]$QtPrefix = $env:QT_CMAKE_PREFIX,
+    [string]$QtPrefix = '',
+    [string]$BuildRoot = '',
+    [string]$CxxCompiler = '',
+    [string]$NinjaPath = '',
     [switch]$SkipCpp23,
     [switch]$WithModules,
     [string]$Generator = '',
@@ -11,6 +14,20 @@
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
+$buildRoot = if ($BuildRoot) {
+    if ([IO.Path]::IsPathRooted($BuildRoot)) { $BuildRoot } else { Join-Path $repoRoot $BuildRoot }
+} else {
+    Join-Path $repoRoot '.build/numbered'
+}
+$toolchainConfigPath = Join-Path $PSScriptRoot 'qt-toolchain.json'
+if (-not $QtPrefix -and (Test-Path -LiteralPath $toolchainConfigPath)) {
+    $toolchainConfig = Get-Content -LiteralPath $toolchainConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $QtPrefix = [string]$toolchainConfig.qtPrefix
+}
+if (-not $QtPrefix) { $QtPrefix = $env:QT_CMAKE_PREFIX }
+if ($QtPrefix -and -not [IO.Path]::IsPathRooted($QtPrefix)) {
+    $QtPrefix = [IO.Path]::GetFullPath((Join-Path $repoRoot $QtPrefix))
+}
 $projectsJson = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'projects.json') -Raw -Encoding UTF8
 $projects = ConvertFrom-Json -InputObject $projectsJson
 foreach ($tool in @('cmake', 'ctest')) {
@@ -28,26 +45,69 @@ if ($Project.Count -gt 0) {
     $selected = @($projects | Where-Object { -not $_.optional -or ($_.optional -eq 'gtest' -and $IncludeGTest) -or ($_.optional -eq 'qt' -and $IncludeQt) })
 }
 $hasQt = $false
-foreach ($item in $selected) { if ($item.key -eq 'qt') { $hasQt = $true } }
+foreach ($item in $selected) {
+    if ($item.key -eq 'qt' -or $item.requiresQt) { $hasQt = $true }
+}
 if ($hasQt -and -not $QtPrefix) {
-    throw 'Qt requires -QtPrefix pointing to the matching Qt kit (directory containing lib/cmake/Qt6).'
+    throw "Qt path is missing. Edit '$toolchainConfigPath' or pass -QtPrefix."
+}
+if ($hasQt) {
+    $qtConfig = Join-Path $QtPrefix 'lib/cmake/Qt6/Qt6Config.cmake'
+    if (-not (Test-Path -LiteralPath $qtConfig)) {
+        throw "Qt6Config.cmake was not found under '$QtPrefix'. Set qtPrefix to the Qt kit root directory."
+    }
+    $qtBin = Join-Path $QtPrefix 'bin'
+    $env:PATH = "$qtBin;$env:PATH"
+}
+$hasWebEngine = $false
+foreach ($item in $selected) {
+    if ($item.requiresWebEngine) { $hasWebEngine = $true }
+}
+if ($hasWebEngine) {
+    $webEngineConfig = Join-Path $QtPrefix 'lib/cmake/Qt6WebEngineWidgets/Qt6WebEngineWidgetsConfig.cmake'
+    if (-not (Test-Path -LiteralPath $webEngineConfig)) {
+        throw "Qt WebEngine Widgets is missing from '$QtPrefix'. Install the Qt WebEngine component for this Kit."
+    }
 }
 # Select the newest available MSVC installation; no fixed drive or user name.
+if (-not $Generator -and ($CxxCompiler -or $NinjaPath)) { $Generator = 'Ninja' }
 if ($env:OS -eq 'Windows_NT' -and -not $Generator) {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
     if (Test-Path -LiteralPath $vswhere) {
-        $vs = @(& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json | ConvertFrom-Json)
-        if ($vs.Count -gt 0) {
-            $major = [int]($vs[0].installationVersion.Split('.')[0])
-            if ($major -eq 17) { $Generator = 'Visual Studio 17 2022' }
-            elseif ($major -eq 18) { $Generator = 'Visual Studio 18 2026' }
+        $vsJson = & $vswhere -all -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json | Out-String
+        $vsInstallations = @(ConvertFrom-Json -InputObject $vsJson)
+        if ($vsInstallations.Count -gt 0) {
+            $availableGenerators = @(& cmake --help | ForEach-Object {
+                if ($_ -match '^\s*\*?\s*(Visual Studio \d+ \d{4})\s+=') { $Matches[1] }
+            })
+            $selectedMajor = 0
+            $selectedVisualStudio = $null
+            foreach ($vsInstallation in $vsInstallations) {
+                $major = [int]($vsInstallation.installationVersion.Split('.')[0])
+                if ($major -le $selectedMajor) { continue }
+                $generatorPrefix = "Visual Studio $major "
+                $matchingGenerator = $availableGenerators |
+                    Where-Object { $_.StartsWith($generatorPrefix, [StringComparison]::Ordinal) } |
+                    Select-Object -First 1
+                if ($matchingGenerator) {
+                    $Generator = $matchingGenerator
+                    $selectedMajor = $major
+                    $selectedVisualStudio = $vsInstallation
+                }
+            }
+            if ($selectedVisualStudio) {
+                $vcInstallDirectory = Join-Path $selectedVisualStudio.installationPath 'VC'
+                if (Test-Path -LiteralPath $vcInstallDirectory) {
+                    $env:VCINSTALLDIR = $vcInstallDirectory + [IO.Path]::DirectorySeparatorChar
+                }
+            }
         }
     }
 }
 $results = @()
 $failed = $false
 foreach ($p in $selected) {
-    $buildBase = Join-Path $repoRoot ".build/numbered/$($p.key)"
+    $buildBase = Join-Path $buildRoot $p.key
     $build = Join-Path $buildBase $Configuration
     $cacheFile = Join-Path $build 'CMakeCache.txt'
     if ($Generator -and (Test-Path -LiteralPath $cacheFile)) {
@@ -79,13 +139,18 @@ foreach ($p in $selected) {
     if ($Generator -notlike 'Visual Studio*' -and $Generator -ne 'Xcode') { $cmakeArgs += "-DCMAKE_BUILD_TYPE=$Configuration" }
     if ($Generator) { $cmakeArgs += @('-G', $Generator) }
     if ($Generator -like 'Visual Studio*') { $cmakeArgs += @('-A', 'x64') }
+    if ($CxxCompiler) { $cmakeArgs += "-DCMAKE_CXX_COMPILER=$CxxCompiler" }
+    if ($NinjaPath) { $cmakeArgs += "-DCMAKE_MAKE_PROGRAM=$NinjaPath" }
     if ($p.key -eq 'modern') {
         $cpp23 = if ($SkipCpp23) { 'OFF' } else { 'ON' }
         $modules = if ($WithModules) { 'ON' } else { 'OFF' }
         $cmakeArgs += @("-DBUILD_CPP23=$cpp23", "-DBUILD_MODULES=$modules")
     }
+    if ($p.key -eq 'qt' -or $p.requiresQt) {
+        $cmakeArgs += "-DQT_LEARNING_QT_PREFIX_OVERRIDE=$QtPrefix"
+    }
     if ($p.key -eq 'qt') {
-        $cmakeArgs += @("-DCMAKE_PREFIX_PATH=$QtPrefix", '-DBUILD_NETWORK_LAB=ON', '-DBUILD_SQL_LAB=ON', '-DBUILD_THREADS_LAB=ON', '-DBUILD_QUICK_LAB=ON')
+        $cmakeArgs += @('-DBUILD_NETWORK_LAB=ON', '-DBUILD_SQL_LAB=ON', '-DBUILD_THREADS_LAB=ON', '-DBUILD_QUICK_LAB=ON')
     }
     Write-Host "=== $($p.key): $Configuration ==="
     try {

@@ -1,0 +1,9 @@
+# Keep credentials, browser caches, and generated exports out of Git.
+/browser-profile/
+/QtWebEngine/
+/data/*.sqlite3-wal
+/data/*.sqlite3-shm
+/data/*.sqlite3-journal
+/data/*.csv
+/exports/
+/price-history-*.csv

@@ -7,6 +7,7 @@ project(QtLearningStudio
 )
 
 include("${CMAKE_CURRENT_LIST_DIR}/../common/Utf8.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/../cmake/QtLearningQt.cmake")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,3 +31,4 @@ target_include_directories(qt_learning_studio PRIVATE
 )
 
 target_link_libraries(qt_learning_studio PRIVATE Qt6::Widgets)
+qt_learning_deploy_runtime(qt_learning_studio)

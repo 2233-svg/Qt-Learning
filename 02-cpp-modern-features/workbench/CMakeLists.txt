@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 project(modern_cpp_workbench VERSION 1.0 LANGUAGES CXX)
 
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/QtLearningQt.cmake")
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 
 set(CMAKE_CXX_STANDARD 23)
@@ -16,15 +17,7 @@ add_executable(modern_cpp_workbench
     src/scenario_context.hpp
 )
 target_link_libraries(modern_cpp_workbench PRIVATE Qt6::Widgets)
-
-if(WIN32)
-    get_target_property(QT_QMAKE Qt6::qmake IMPORTED_LOCATION)
-    get_filename_component(QT_BIN_DIR "${QT_QMAKE}" DIRECTORY)
-    find_program(QT_WINDEPLOYQT windeployqt HINTS "${QT_BIN_DIR}" REQUIRED NO_DEFAULT_PATH)
-    add_custom_command(TARGET modern_cpp_workbench POST_BUILD
-        COMMAND "${QT_WINDEPLOYQT}" --no-translations "$<TARGET_FILE:modern_cpp_workbench>"
-        VERBATIM)
-endif()
+qt_learning_deploy_runtime(modern_cpp_workbench)
 
 get_filename_component(FEATURE_SOURCE_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 target_compile_definitions(modern_cpp_workbench PRIVATE

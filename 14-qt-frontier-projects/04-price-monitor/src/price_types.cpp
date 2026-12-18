@@ -13,6 +13,8 @@ auto platformName(Platform platform) -> QString
         return QStringLiteral("淘宝/天猫");
     case Platform::Douyin:
         return QStringLiteral("抖音");
+    case Platform::Pinduoduo:
+        return QStringLiteral("拼多多");
     case Platform::Unknown:
         return QStringLiteral("未知");
     }

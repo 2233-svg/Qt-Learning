@@ -18,7 +18,7 @@
 
 覆盖清单把本仓库的全部学习模块对应到后续功能与练习，包括基础笔记、C++11–23、算法、24 道文件 I/O 题、并发、网络、SOLID、任务管理器、GoogleTest、安全、工程化以及 Qt Widgets/Quick。图片、PDF、DOCX、XMind、源码和测试素材可从资料树访问；不同 C++ 标准或平台专属练习继续按独立工程构建和验收。
 
-在 Qt Creator 打开 `13-qt-learning-studio/CMakeLists.txt`，选择 ABI 匹配的 Desktop Kit，运行后选择本仓库根目录作为课程资料目录。该项目独立构建，未加入下面的统一 `tools/build.ps1`。Windows + Qt 6.11.1 MinGW / GCC 13.1 已完成构建、命令行版本检查和无界面启动检查；交互与部署验证范围见[验证记录](docs/验证记录.md)。
+在 Qt Creator 打开 `13-qt-learning-studio/CMakeLists.txt`，选择 ABI 匹配的 Desktop Kit，运行后选择本仓库根目录作为课程资料目录。该工作台可在 Qt Creator 中单独构建；Windows + Qt 6.11.1 MinGW / GCC 13.1 已完成构建、命令行版本检查和无界面启动检查；交互与部署验证范围见[验证记录](docs/验证记录.md)。
 
 ## 获取与快速验证
 
@@ -30,18 +30,25 @@ cd Qt-Learning
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build.ps1
 ```
 
-需要安装 Visual Studio C++ 工作负载、Windows SDK 和 CMake 3.24+。脚本从自身位置定位源码，在 `.build/numbered/<项目>/<配置>` 构建；发现源码目录改名时使用 `cmake --fresh` 刷新生成缓存，exe 路径保持稳定。ExecutionPolicy Bypass 只用于此 PowerShell 进程，不修改机器策略。如组织策略不允许脚本，可逐项目运行 CMake 命令。
+Windows 统一构建需要安装 Visual Studio C++ 工作负载、Windows SDK、CMake 3.24+ 和 Qt 部署工具。价格监控还需要同一 Qt Kit 的 WebEngine、WebChannel 和 Positioning 组件。Qt 路径集中保存在 [`tools/qt-toolchain.json`](tools/qt-toolchain.json) 的 `qtPrefix`。换电脑时只需把它改为对应 Qt Kit 根目录，例如 `D:/Qt/6.11.1/msvc2022_64`。统一脚本会检测本机 Visual Studio 和 CMake 支持的生成器，并为不同项目使用隔离构建目录。每个 Qt CMake 入口也会读取这份配置，所以命令行和 Qt Creator 共用同一个 Qt Kit 路径。脚本还会把 Qt DLL 和平台插件部署到程序旁边，生成物位于 `.build/numbered/<项目>/<配置>`。
 
 ```powershell
 # 指定几个项目，或切 Debug
 .\tools\build.ps1 -Project algorithms,tasks -Configuration Debug
 # 可选：GTest 首次配置需要网络
 .\tools\build.ps1 -Project gtest
-# 可选：把路径改成新电脑实际 Qt kit（MSVC x64）
+# 如果不想编辑统一配置，也可以临时覆盖 Qt Kit 路径
 .\tools\build.ps1 -Project qt -QtPrefix 'D:/Qt/6.11.1/msvc2022_64'
+# 构建价格监控项目，路径从 tools/qt-toolchain.json 读取
+.\tools\build.ps1 -Project price-monitor -Configuration Debug
+.\tools\build.ps1 -Project qt-learning-studio -Configuration Debug
+# 构建四个 Qt 前沿实战项目
+.\tools\build.ps1 -Project edge-observatory,local-knowledge-vault,agent-workbench,price-monitor -Configuration Debug
+# 或用 -IncludeQt 构建所有带 Qt 标记的项目
+.\tools\build.ps1 -IncludeQt -Configuration Debug
 ```
 
-`-Project` 可接收多个逗号分隔的 key：`basics`、`architecture`、`workplace`、`specialization`、`game`、`algorithms`、`solid`、`engineering`、`security`、`tasks`、`concurrency`、`networking`、`modern`、`io`、`gtest`、`qt`。默认跳过需要额外环境的 GTest 和 Qt；`specialization` 默认仅编译不依赖 Qt 的 04–06，`game` 默认验证核心游戏实验与规则，完整窗口路线使用对应模块的脚本。构建摘要及每个项目状态写入 `.build/verification-report.json`。VS 多配置生成器会把程序放在各自构建目录下的 `Release/` 或 `Debug/` 子目录。
+`-Project` 可接收多个逗号分隔的 key，包括 `qt-learning-studio`、`price-monitor`、`edge-observatory`、`local-knowledge-vault` 和 `agent-workbench`。默认跳过需要额外环境的 GTest 和 Qt；`specialization` 默认仅编译不依赖 Qt 的 04–06，`game` 默认验证核心游戏实验与规则。构建摘要及每个项目状态写入 `.build/verification-report.json`。VS 多配置生成器会把程序放在各自构建目录下的 `Release/` 或 `Debug/` 子目录。
 
 Linux/macOS 可按子项目 README 用 CMake 构建；部分题目仅适用于 Windows。跨平台边界和首次迁移的路径设置见[配置与迁移说明](docs/新电脑配置与迁移说明.md)。
 

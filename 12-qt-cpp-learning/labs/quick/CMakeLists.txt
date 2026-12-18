@@ -1,3 +1,4 @@
+include("${CMAKE_CURRENT_LIST_DIR}/../../../cmake/QtLearningQt.cmake")
 find_package(Qt6 6.5 REQUIRED COMPONENTS Quick Qml)
 qt_policy(SET QTP0001 NEW)
 

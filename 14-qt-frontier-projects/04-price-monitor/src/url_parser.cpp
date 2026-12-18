@@ -30,12 +30,19 @@ auto platformForHost(const QString& host) -> Platform
     {
         return Platform::Douyin;
     }
+    if (isHost(host, QStringLiteral("pinduoduo.com")) ||
+        isHost(host, QStringLiteral("yangkeduo.com")))
+    {
+        return Platform::Pinduoduo;
+    }
     return Platform::Unknown;
 }
 
 auto canonicalUrl(const QUrl& url, Platform platform) -> QString
 {
     QUrl result = url;
+    result.setUserInfo(QString{});
+    result.setFragment(QString{});
     QUrlQuery query(result);
     const auto items = query.queryItems(QUrl::FullyDecoded);
     query.clear();
@@ -50,7 +57,11 @@ auto canonicalUrl(const QUrl& url, Platform platform) -> QString
                           (platform == Platform::Douyin &&
                            (key == QStringLiteral("product_id") || key == QStringLiteral("id") ||
                             key == QStringLiteral("sku_id") || key == QStringLiteral("skuId")));
-        if (keep)
+        const bool keepPinduoduoIdentifier =
+            platform == Platform::Pinduoduo &&
+            (key == QStringLiteral("goods_id") || key == QStringLiteral("goodsId") ||
+             key == QStringLiteral("sku_id") || key == QStringLiteral("skuId"));
+        if (keep || keepPinduoduoIdentifier)
         {
             query.addQueryItem(item.first, item.second);
         }
@@ -84,8 +95,8 @@ auto parseProductUrl(const QString& text) -> UrlParseResult
     }
 
     ProductRecord product;
-    product.originalUrl = trimmed;
     product.canonicalUrl = canonicalUrl(url, platform);
+    product.originalUrl = product.canonicalUrl;
     product.platform = platform;
 
     if (platform == Platform::Jd)
@@ -119,6 +130,16 @@ auto parseProductUrl(const QString& text) -> UrlParseResult
         {
             product.productId = query.queryItemValue(QStringLiteral("id"));
         }
+        product.skuId = query.queryItemValue(QStringLiteral("sku_id"));
+        if (product.skuId.isEmpty())
+            product.skuId = query.queryItemValue(QStringLiteral("skuId"));
+    }
+    else if (platform == Platform::Pinduoduo)
+    {
+        const QUrlQuery query(url);
+        product.productId = query.queryItemValue(QStringLiteral("goods_id"));
+        if (product.productId.isEmpty())
+            product.productId = query.queryItemValue(QStringLiteral("goodsId"));
         product.skuId = query.queryItemValue(QStringLiteral("sku_id"));
         if (product.skuId.isEmpty())
             product.skuId = query.queryItemValue(QStringLiteral("skuId"));

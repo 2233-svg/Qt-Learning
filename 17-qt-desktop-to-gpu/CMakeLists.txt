@@ -59,6 +59,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64
 endif()
 
 if(COURSE_WITH_QT)
+    include("${CMAKE_CURRENT_LIST_DIR}/../cmake/QtLearningQt.cmake")
     find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Test Sql Network OpenGL OpenGLWidgets)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/course-qt-runtime-$<CONFIG>.txt"
         CONTENT "$<TARGET_FILE_NAME:Qt6::Core>\n")
@@ -84,6 +85,10 @@ if(COURSE_WITH_QT)
     course_test(path03_http path03_http --self-test)
     course_target(path07_opengl 07-opengl-triangle/main.cpp)
     target_link_libraries(path07_opengl PRIVATE Qt6::OpenGLWidgets Qt6::OpenGL)
+    qt_learning_deploy_runtime(path01_desktop)
+    qt_learning_deploy_runtime(path02_database)
+    qt_learning_deploy_runtime(path03_http)
+    qt_learning_deploy_runtime(path07_opengl)
     if(COURSE_GPU_TESTS)
         course_test(path07_gpu path07_opengl --smoke)
     endif()

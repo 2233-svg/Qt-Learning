@@ -14,5 +14,10 @@
   {"key":"modern", "path":"02-cpp-modern-features", "tests":true},
   {"key":"io", "path":"05-cpp-file-io-practice", "tests":false},
   {"key":"gtest", "path":"04-gtest-practice", "tests":true, "optional":"gtest"},
-  {"key":"qt", "path":"12-qt-cpp-learning", "tests":false, "optional":"qt"}
+  {"key":"qt", "path":"12-qt-cpp-learning", "tests":false, "optional":"qt", "requiresQt":true},
+  {"key":"qt-learning-studio", "path":"13-qt-learning-studio", "tests":false, "optional":"qt", "requiresQt":true},
+  {"key":"edge-observatory", "path":"14-qt-frontier-projects/01-edge-observatory", "tests":true, "optional":"qt", "requiresQt":true},
+  {"key":"local-knowledge-vault", "path":"14-qt-frontier-projects/02-local-knowledge-vault", "tests":true, "optional":"qt", "requiresQt":true},
+  {"key":"agent-workbench", "path":"14-qt-frontier-projects/03-agent-workbench", "tests":true, "optional":"qt", "requiresQt":true},
+  {"key":"price-monitor", "path":"14-qt-frontier-projects/04-price-monitor", "tests":true, "optional":"qt", "requiresQt":true, "requiresWebEngine":true}
 ]

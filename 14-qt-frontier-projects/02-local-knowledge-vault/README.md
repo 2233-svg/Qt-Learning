@@ -12,12 +12,10 @@
 
 ## 构建和运行
 
-    cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="D:/QTforGui/qt/6.11.1/mingw_64" -DCMAKE_BUILD_TYPE=Release
-    cmake --build build
-    ctest --test-dir build --output-on-failure
-    .\build\local_knowledge_vault.exe
+    cd C:\path\to\Qt-Learning
+    .\tools\build.ps1 -Project local-knowledge-vault -Configuration Debug
 
-替换为本机 Qt Kit 路径；Qt Creator 可打开 CMakeLists.txt；Qt 需带 SQLite driver。
+Qt Kit 路径统一配置在仓库根目录的 `tools/qt-toolchain.json`；Qt Creator 可打开本项目的 CMakeLists.txt；Qt 需带 SQLite driver。
 
 ## 练习阶段
 
