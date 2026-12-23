@@ -3,6 +3,7 @@
 #include "../../common/lab.hpp"
 #include <filesystem>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -17,7 +18,7 @@ std::string path_parts() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "17.07", "filesystem", "提取 file.txt:.txt（无需创建或删除文件）",
+    return lab::run(article::run, argc, argv, "17.07", "filesystem", "提取 file.txt:.txt（无需创建或删除文件）",
         [] { lesson_check::run(reference17::path_parts); },
         [] { lesson_check::run(practice17::path_parts); });
 }

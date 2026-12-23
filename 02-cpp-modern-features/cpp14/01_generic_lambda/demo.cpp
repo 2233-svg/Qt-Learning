@@ -3,6 +3,7 @@
 #include "../../common/lab.hpp"
 #include <string>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -16,7 +17,7 @@ std::string generic_add() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "14.01", "泛型 Lambda", "整数与字符串：3:ab",
+    return lab::run(article::run, argc, argv, "14.01", "泛型 Lambda", "整数与字符串：3:ab",
         [] { lesson_check::run(reference14::generic_add); },
         [] { lesson_check::run(practice14::generic_add); });
 }

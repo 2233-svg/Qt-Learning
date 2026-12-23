@@ -3,6 +3,7 @@
 #include "../../common/lab.hpp"
 #include <sstream>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -24,7 +25,7 @@ std::string variadic_text() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "11.12", "变参模板", "递归展开输出 1 hello 3",
+    return lab::run(article::run, argc, argv, "11.12", "变参模板", "递归展开输出 1 hello 3",
         [] { lesson_check::run(reference11::variadic_text); },
         [] { lesson_check::run(practice11::variadic_text); });
 }

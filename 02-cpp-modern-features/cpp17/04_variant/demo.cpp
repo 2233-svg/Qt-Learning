@@ -5,6 +5,7 @@
 #include <type_traits>
 #include <string>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -22,7 +23,7 @@ std::string visit_value(const std::variant<int,std::string>& v) {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "17.04", "variant / visit", "int 42 -> 42，string hello -> hello",
+    return lab::run(article::run, argc, argv, "17.04", "variant / visit", "int 42 -> 42，string hello -> hello",
         [] { lesson_check::run(reference17::visit_value); },
         [] { lesson_check::run(practice17::visit_value); });
 }

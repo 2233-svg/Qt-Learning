@@ -2,6 +2,7 @@
 // 本文件只演示当前特性；自己的答案写在同目录 exercise.hpp。
 #include "../../common/lab.hpp"
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -16,7 +17,7 @@ int factorial_value() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "11.09", "constexpr", "编译期阶乘 5!=120，6!=720",
+    return lab::run(article::run, argc, argv, "11.09", "constexpr", "编译期阶乘 5!=120，6!=720",
         [] { lesson_check::run(reference11::factorial_value); },
         [] { lesson_check::run(practice11::factorial_value); });
 }

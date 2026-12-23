@@ -4,6 +4,7 @@
 #include <span>
 #include <vector>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -19,7 +20,7 @@ std::vector<int> span_middle(std::vector<int> values) {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "20.08", "span", "修改视图，原容器变为 {1,4,6,8,5}",
+    return lab::run(article::run, argc, argv, "20.08", "span", "修改视图，原容器变为 {1,4,6,8,5}",
         [] { lesson_check::run(reference20::span_middle); },
         [] { lesson_check::run(practice20::span_middle); });
 }

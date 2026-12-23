@@ -3,6 +3,7 @@
 #include "../../common/lab.hpp"
 #include <type_traits>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -21,7 +22,7 @@ bool noncopyable() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "11.11", "default / delete", "默认可构造，禁止复制构造和赋值",
+    return lab::run(article::run, argc, argv, "11.11", "default / delete", "默认可构造，禁止复制构造和赋值",
         [] { lesson_check::run(reference11::noncopyable); },
         [] { lesson_check::run(practice11::noncopyable); });
 }

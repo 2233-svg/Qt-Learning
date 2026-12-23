@@ -5,6 +5,7 @@
 #include <ranges>
 #include <vector>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -23,7 +24,7 @@ std::vector<int> ranges_pipeline(const std::vector<int>& source) {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "20.02", "Ranges", "筛选奇数、翻倍、升序得到 {2,6,10,18}",
+    return lab::run(article::run, argc, argv, "20.02", "Ranges", "筛选奇数、翻倍、升序得到 {2,6,10,18}",
         [] { lesson_check::run(reference20::ranges_pipeline); },
         [] { lesson_check::run(practice20::ranges_pipeline); });
 }

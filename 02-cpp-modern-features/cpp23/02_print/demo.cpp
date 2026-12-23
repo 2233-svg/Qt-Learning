@@ -8,6 +8,7 @@
 #include <print>
 #endif
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -25,7 +26,7 @@ void print_message(std::FILE* stream) {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "23.02", "print", "向 FILE* 输出 Hello, C++23! 0042（自动读取验证）",
+    return lab::run(article::run, argc, argv, "23.02", "print", "向 FILE* 输出 Hello, C++23! 0042（自动读取验证）",
         [] { lesson_check::run(reference23::print_message); },
         [] { lesson_check::run(practice23::print_message); });
 }

@@ -1,12 +1,12 @@
 # 现代 C++ 练习 Demo
 
-依据 [《C++ 新特性总结：从 C++11 到 C++23》](https://www.cnblogs.com/zhiliye/p/19879062) 编写，共 46 道题。
-**每个特性一个目录，每道题一个可执行程序。**
+按原文章节编排，共 46 个特性，其中 44 个对应原文，另有线程与互斥锁、移动捕获两项补充。每个特性有一个可运行的短示例和一道独立练习。[知离叶《C++ 新特性总结：从 C++11 到 C++23》](https://www.cnblogs.com/zhiliye/p/19879062)
 
 ```text
 cpp11/
   01_auto_decltype/
-    demo.cpp        本题演示和 main
+    article_demo.hpp 本题特性示例，含中文注释
+    demo.cpp         可执行入口与练习验收的参考实现
     exercise.hpp    本题 TODO，自己在这里写
     check.hpp       本题输入和结果检查
   02_smart_pointers/
@@ -30,7 +30,7 @@ cpp23/
 
 ## 练一道题
 
-1. 打开 `cpp11/01_auto_decltype/demo.cpp`，看这一个特性的演示。
+1. 打开 `cpp11/01_auto_decltype/article_demo.hpp`，看这一个特性的演示。
 2. 在同目录 `exercise.hpp` 中完成 TODO，可在命名空间中添加辅助类或模板。
 3. 重新构建这道题，带 `--exercise` 运行。
 4. 需要查看验收输入时打开同目录 `check.hpp`。

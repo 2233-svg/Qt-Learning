@@ -4,6 +4,7 @@
 #include <vector>
 #include "generator.hpp"
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -29,7 +30,7 @@ std::vector<int> fibonacci(int n) {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "20.03", "Coroutines", "斐波那契前十项 0,1,1,2,3,5,8,13,21,34",
+    return lab::run(article::run, argc, argv, "20.03", "Coroutines", "斐波那契前十项 0,1,1,2,3,5,8,13,21,34",
         [] { lesson_check::run(reference20::fibonacci); },
         [] { lesson_check::run(practice20::fibonacci); });
 }

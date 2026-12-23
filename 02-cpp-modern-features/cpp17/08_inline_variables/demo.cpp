@@ -3,6 +3,7 @@
 #include "../../common/lab.hpp"
 #include "config.hpp"
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -14,7 +15,7 @@ bool inline_variable() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "17.08", "inline 变量", "跨两个 .cpp 获取的地址相同",
+    return lab::run(article::run, argc, argv, "17.08", "inline 变量", "跨两个 .cpp 获取的地址相同",
         [] { lesson_check::run(reference17::inline_variable); },
         [] { lesson_check::run(practice17::inline_variable); });
 }

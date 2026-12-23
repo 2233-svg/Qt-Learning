@@ -10,6 +10,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
 
 add_executable(modern_cpp_workbench
+    src/code_editor.cpp
+    src/code_editor.hpp
+    src/feature_canvas.cpp
+    src/feature_canvas.hpp
     src/main.cpp
     src/mainwindow.cpp
     src/mainwindow.hpp

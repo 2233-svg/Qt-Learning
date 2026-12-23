@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <vector>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -20,7 +21,7 @@ std::vector<int> filter_sort(std::vector<int> values, int threshold) {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "11.05", "Lambda", "筛选 >3 并降序：{9,5,4}",
+    return lab::run(article::run, argc, argv, "11.05", "Lambda", "筛选 >3 并降序：{9,5,4}",
         [] { lesson_check::run(reference11::filter_sort); },
         [] { lesson_check::run(practice11::filter_sort); });
 }

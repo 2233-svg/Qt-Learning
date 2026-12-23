@@ -4,6 +4,7 @@
 #include <mutex>
 #include <thread>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -24,7 +25,7 @@ int threaded_count() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "11.13", "线程与互斥锁", "两个线程计数，最终固定为 2000",
+    return lab::run(article::run, argc, argv, "11.13", "线程与互斥锁", "两个线程计数，最终固定为 2000",
         [] { lesson_check::run(reference11::threaded_count); },
         [] { lesson_check::run(practice11::threaded_count); });
 }

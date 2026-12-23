@@ -11,6 +11,6 @@
   <PropertyGroup><OutDir>$(ProjectDir)..\build-direct-vs\$(Configuration)\</OutDir><IntDir>$(ProjectDir)..\build-direct-vs\obj\cpp20_05_spaceship\$(Configuration)\</IntDir></PropertyGroup>
   <ItemDefinitionGroup><ClCompile><WarningLevel>Level4</WarningLevel><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp20</LanguageStandard><AdditionalOptions>/utf-8 /Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions><ExceptionHandling>Sync</ExceptionHandling></ClCompile><Link><SubSystem>Console</SubSystem></Link></ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'"><ClCompile><Optimization>Disabled</Optimization><DebugInformationFormat>ProgramDatabase</DebugInformationFormat></ClCompile><Link><GenerateDebugInformation>true</GenerateDebugInformation></Link></ItemDefinitionGroup>
-  <ItemGroup><ClInclude Include="..\cpp20\05_spaceship\check.hpp" /><ClCompile Include="..\cpp20\05_spaceship\demo.cpp" /><ClInclude Include="..\cpp20\05_spaceship\exercise.hpp" /><ClInclude Include="..\common\lab.hpp" /></ItemGroup>
+  <ItemGroup><ClInclude Include="..\cpp20\05_spaceship\article_demo.hpp" /><ClInclude Include="..\cpp20\05_spaceship\check.hpp" /><ClCompile Include="..\cpp20\05_spaceship\demo.cpp" /><ClInclude Include="..\cpp20\05_spaceship\exercise.hpp" /><ClInclude Include="..\common\lab.hpp" /></ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

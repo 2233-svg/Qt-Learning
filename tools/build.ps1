@@ -8,6 +8,7 @@
     [string]$CxxCompiler = '',
     [string]$NinjaPath = '',
     [switch]$SkipCpp23,
+    [switch]$EnableSanitizers,
     [switch]$WithModules,
     [string]$Generator = '',
     [ValidateRange(1,64)][int]$Jobs = 2
@@ -151,6 +152,11 @@ foreach ($p in $selected) {
     }
     if ($p.key -eq 'qt') {
         $cmakeArgs += @('-DBUILD_NETWORK_LAB=ON', '-DBUILD_SQL_LAB=ON', '-DBUILD_THREADS_LAB=ON', '-DBUILD_QUICK_LAB=ON')
+    }
+    if ($p.key -eq 'algorithms') {
+        $dsaGTest = if ($IncludeGTest) { 'ON' } else { 'OFF' }
+        $dsaSanitizers = if ($EnableSanitizers) { 'ON' } else { 'OFF' }
+        $cmakeArgs += @("-DBUILD_DSA_GTEST_TESTS=$dsaGTest", "-DENABLE_DSA_SANITIZERS=$dsaSanitizers")
     }
     Write-Host "=== $($p.key): $Configuration ==="
     try {

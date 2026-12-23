@@ -3,6 +3,7 @@
 #include "../../common/lab.hpp"
 #include <vector>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -16,7 +17,7 @@ std::vector<int> double_values(std::vector<int> values) {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "11.04", "范围 for", "{1,-2,3} -> {2,-4,6}",
+    return lab::run(article::run, argc, argv, "11.04", "范围 for", "{1,-2,3} -> {2,-4,6}",
         [] { lesson_check::run(reference11::double_values); },
         [] { lesson_check::run(practice11::double_values); });
 }

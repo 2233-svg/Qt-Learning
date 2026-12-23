@@ -4,6 +4,7 @@
 #include <vector>
 #include <numeric>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -19,7 +20,7 @@ int constexpr_vector() { static_assert(vector_sum() == 10); return vector_sum();
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "20.06", "constexpr 动态分配", "在常量求值内创建并销毁 vector，返回 sum=10",
+    return lab::run(article::run, argc, argv, "20.06", "constexpr 动态分配", "在常量求值内创建并销毁 vector，返回 sum=10",
         [] { lesson_check::run(reference20::constexpr_vector); },
         [] { lesson_check::run(practice20::constexpr_vector); });
 }

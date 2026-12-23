@@ -3,6 +3,7 @@
 #include "../../common/lab.hpp"
 #include <version>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -27,7 +28,7 @@ int evaluation_branch(int value) {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "23.03", "if consteval", "编译期 5->25；运行时 5->10、3->6",
+    return lab::run(article::run, argc, argv, "23.03", "if consteval", "编译期 5->25；运行时 5->10、3->6",
         [] { lesson_check::run(reference23::evaluation_branch); },
         [] { lesson_check::run(practice23::evaluation_branch); });
 }

@@ -5,6 +5,7 @@
 #include <memory>
 #include <utility>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -46,7 +47,7 @@ bool ownership() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "11.02", "智能指针", "观察独占转移、共享计数和弱引用过期",
+    return lab::run(article::run, argc, argv, "11.02", "智能指针", "观察独占转移、共享计数和弱引用过期",
         [] { lesson_check::run(reference11::ownership); },
         [] { lesson_check::run(practice11::ownership); });
 }

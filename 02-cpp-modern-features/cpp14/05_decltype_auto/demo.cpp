@@ -3,6 +3,7 @@
 #include "../../common/lab.hpp"
 #include <type_traits>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -23,7 +24,7 @@ int preserve_reference() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "14.05", "decltype(auto)", "引用修改原值为 20，auto 副本仍为 10",
+    return lab::run(article::run, argc, argv, "14.05", "decltype(auto)", "引用修改原值为 20，auto 副本仍为 10",
         [] { lesson_check::run(reference14::preserve_reference); },
         [] { lesson_check::run(practice14::preserve_reference); });
 }

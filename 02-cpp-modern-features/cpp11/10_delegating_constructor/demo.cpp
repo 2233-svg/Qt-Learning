@@ -4,6 +4,7 @@
 #include <string>
 #include <utility>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -25,7 +26,7 @@ std::string default_person() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "11.10", "委托构造", "默认人物 Unknown:0:Beijing",
+    return lab::run(article::run, argc, argv, "11.10", "委托构造", "默认人物 Unknown:0:Beijing",
         [] { lesson_check::run(reference11::default_person); },
         [] { lesson_check::run(practice11::default_person); });
 }

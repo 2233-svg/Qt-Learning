@@ -3,6 +3,7 @@
 #include "../../common/lab.hpp"
 #include <optional>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -13,7 +14,7 @@ std::optional<int> find_id(int id) { if (id == 1) return 100; return std::nullop
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "17.03", "optional", "命中返回 100，未命中返回空，可提供默认值",
+    return lab::run(article::run, argc, argv, "17.03", "optional", "命中返回 100，未命中返回空，可提供默认值",
         [] { lesson_check::run(reference17::find_id); },
         [] { lesson_check::run(practice17::find_id); });
 }

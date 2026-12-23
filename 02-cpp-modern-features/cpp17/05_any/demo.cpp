@@ -4,6 +4,7 @@
 #include <any>
 #include <string>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -20,7 +21,7 @@ int safe_any(const std::any& value) {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "17.05", "any", "安全读取整数，错误类型和空值返回 -1",
+    return lab::run(article::run, argc, argv, "17.05", "any", "安全读取整数，错误类型和空值返回 -1",
         [] { lesson_check::run(reference17::safe_any); },
         [] { lesson_check::run(practice17::safe_any); });
 }

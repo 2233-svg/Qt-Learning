@@ -7,6 +7,7 @@
 #include <mdspan>
 #endif
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -26,7 +27,7 @@ std::vector<int> matrix_column() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "23.06", "mdspan", "2x3 矩阵第三列为 {3,6}",
+    return lab::run(article::run, argc, argv, "23.06", "mdspan", "2x3 矩阵第三列为 {3,6}",
         [] { lesson_check::run(reference23::matrix_column); },
         [] { lesson_check::run(practice23::matrix_column); });
 }

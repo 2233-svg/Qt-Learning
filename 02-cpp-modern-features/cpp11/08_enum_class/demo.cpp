@@ -3,6 +3,7 @@
 #include "../../common/lab.hpp"
 #include <type_traits>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -17,7 +18,7 @@ int enum_value() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "11.08", "enum class", "显式转换 running 得到 1",
+    return lab::run(article::run, argc, argv, "11.08", "enum class", "显式转换 running 得到 1",
         [] { lesson_check::run(reference11::enum_value); },
         [] { lesson_check::run(practice11::enum_value); });
 }

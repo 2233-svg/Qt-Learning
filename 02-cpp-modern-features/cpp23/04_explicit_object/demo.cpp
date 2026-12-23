@@ -3,6 +3,7 @@
 #include "../../common/lab.hpp"
 #include "../../common/features23.hpp"
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -23,7 +24,7 @@ int explicit_object() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "23.04", "显式对象参数", "this const Box& self 读取 42",
+    return lab::run(article::run, argc, argv, "23.04", "显式对象参数", "this const Box& self 读取 42",
         [] { lesson_check::run(reference23::explicit_object); },
         [] { lesson_check::run(practice23::explicit_object); });
 }

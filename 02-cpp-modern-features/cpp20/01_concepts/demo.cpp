@@ -4,6 +4,7 @@
 #include <concepts>
 #include <string>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -22,7 +23,7 @@ bool constrained_add() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "20.01", "Concepts / requires", "Numeric 接受整数和浮点，拒绝 string",
+    return lab::run(article::run, argc, argv, "20.01", "Concepts / requires", "Numeric 接受整数和浮点，拒绝 string",
         [] { lesson_check::run(reference20::constrained_add); },
         [] { lesson_check::run(practice20::constrained_add); });
 }

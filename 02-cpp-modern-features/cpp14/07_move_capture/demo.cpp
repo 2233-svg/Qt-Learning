@@ -4,6 +4,7 @@
 #include <memory>
 #include <utility>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -19,7 +20,7 @@ int move_capture() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "14.07", "make_unique 与初始化捕获", "把独占所有权移入 lambda，读出 7",
+    return lab::run(article::run, argc, argv, "14.07", "make_unique 与初始化捕获", "把独占所有权移入 lambda，读出 7",
         [] { lesson_check::run(reference14::move_capture); },
         [] { lesson_check::run(practice14::move_capture); });
 }

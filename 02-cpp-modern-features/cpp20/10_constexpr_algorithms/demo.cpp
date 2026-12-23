@@ -5,6 +5,7 @@
 #include <array>
 #include <numeric>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -28,7 +29,7 @@ std::string constexpr_algorithms() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "20.10", "constexpr 算法", "编译期排序 1,1,3,4,5,9，求和 23",
+    return lab::run(article::run, argc, argv, "20.10", "constexpr 算法", "编译期排序 1,1,3,4,5,9，求和 23",
         [] { lesson_check::run(reference20::constexpr_algorithms); },
         [] { lesson_check::run(practice20::constexpr_algorithms); });
 }

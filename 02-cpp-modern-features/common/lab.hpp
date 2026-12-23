@@ -37,10 +37,10 @@ template<class A, class B> void equal(const A& actual, const B& expected, const 
 }
 
 // 每个程序只包含当前题目，无需注册题目列表或输入编号。
-// Demo 和 Exercise 是两种可调用对象的类型。每题的 main 传入两个 lambda，分别检查参考实现和练习实现。
-template<class Demo, class Exercise>
-int run(int argc, char** argv, const char* id, const char* title,
-        const char* goal, Demo demo, Exercise exercise) {
+// 默认运行特性示例，--check 和 --exercise 分别验收参考实现与练习实现。
+template<class Example, class Check, class Exercise>
+int run(Example example, int argc, char** argv, const char* id, const char* title,
+        const char* goal, Check check, Exercise exercise) {
     console_utf8::configure();
     const std::string action = argc > 1 ? argv[1] : "--demo";
     if (argc == 2 && action == "--help") {
@@ -51,11 +51,12 @@ int run(int argc, char** argv, const char* id, const char* title,
         std::cerr << "用法：本程序 [--demo | --exercise | --check | --help]\n";
         return 1;
     }
-    std::cout << '[' << id << "] " << title << "\n目标：" << goal << '\n';
+    std::cout << '[' << id << "] " << title << '\n';
     try {
-        // 命令行传 --exercise 才执行练习，其余有效运行参数在这里执行参考示例。
+        if (action == "--demo") return example();
+        std::cout << "目标：" << goal << '\n';
         if (action == "--exercise") exercise();
-        else demo();
+        else check();
         std::cout << "PASS\n";
         return 0;
     } catch (const Pending& e) {

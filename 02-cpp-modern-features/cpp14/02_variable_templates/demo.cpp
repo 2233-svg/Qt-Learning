@@ -3,6 +3,7 @@
 #include "../../common/lab.hpp"
 #include <cmath>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -14,7 +15,7 @@ double circle_area(double r) { return pi<double> * r * r; }
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "14.02", "变量模板", "半径 0 的面积为 0，半径 2 约为 12.56637",
+    return lab::run(article::run, argc, argv, "14.02", "变量模板", "半径 0 的面积为 0，半径 2 约为 12.56637",
         [] { lesson_check::run(reference14::circle_area); },
         [] { lesson_check::run(practice14::circle_area); });
 }

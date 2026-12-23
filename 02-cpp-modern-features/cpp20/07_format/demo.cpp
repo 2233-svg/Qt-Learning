@@ -7,6 +7,7 @@
 #include <format>
 #endif
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -22,7 +23,7 @@ std::string format_text() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "20.07", "format", "格式化 Pi=3.14; id=00042",
+    return lab::run(article::run, argc, argv, "20.07", "format", "格式化 Pi=3.14; id=00042",
         [] { lesson_check::run(reference20::format_text); },
         [] { lesson_check::run(practice20::format_text); });
 }

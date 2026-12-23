@@ -3,6 +3,7 @@
 #include "../../common/lab.hpp"
 #include <compare>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -18,7 +19,7 @@ bool compare_points() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "20.05", "三路比较", "默认 <=> 提供字典序与相等比较",
+    return lab::run(article::run, argc, argv, "20.05", "三路比较", "默认 <=> 提供字典序与相等比较",
         [] { lesson_check::run(reference20::compare_points); },
         [] { lesson_check::run(practice20::compare_points); });
 }

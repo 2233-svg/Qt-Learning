@@ -7,6 +7,7 @@
 #include <expected>
 #endif
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -25,7 +26,7 @@ int divide(int, int) { throw lab::Unsupported("标准库未实现 expected。");
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "23.01", "expected", "10/2=5，除零返回带错误文本的 unexpected",
+    return lab::run(article::run, argc, argv, "23.01", "expected", "10/2=5，除零返回带错误文本的 unexpected",
         [] { lesson_check::run(reference23::divide); },
         [] { lesson_check::run(practice23::divide); });
 }

@@ -3,6 +3,7 @@
 #include "../../common/lab.hpp"
 #include <string>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -14,7 +15,7 @@ std::string nullptr_overload() { return select(nullptr); }
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "11.07", "nullptr", "指针重载返回 pointer",
+    return lab::run(article::run, argc, argv, "11.07", "nullptr", "指针重载返回 pointer",
         [] { lesson_check::run(reference11::nullptr_overload); },
         [] { lesson_check::run(practice11::nullptr_overload); });
 }

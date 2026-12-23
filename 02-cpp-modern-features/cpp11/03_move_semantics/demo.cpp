@@ -5,6 +5,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -35,7 +36,7 @@ bool move_resource() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "11.03", "移动语义", "转移资源 42，源对象失去所有权",
+    return lab::run(article::run, argc, argv, "11.03", "移动语义", "转移资源 42，源对象失去所有权",
         [] { lesson_check::run(reference11::move_resource); },
         [] { lesson_check::run(practice11::move_resource); });
 }

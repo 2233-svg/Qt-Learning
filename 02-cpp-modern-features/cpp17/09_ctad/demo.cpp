@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -25,7 +26,7 @@ int deduced_container() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "17.09", "类模板参数推导", "vector{1,2,3} 推导成 vector<int>",
+    return lab::run(article::run, argc, argv, "17.09", "类模板参数推导", "vector{1,2,3} 推导成 vector<int>",
         [] { lesson_check::run(reference17::deduced_container); },
         [] { lesson_check::run(practice17::deduced_container); });
 }

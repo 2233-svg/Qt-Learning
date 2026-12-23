@@ -3,6 +3,7 @@
 #include "../../common/lab.hpp"
 #include <vector>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -19,7 +20,7 @@ int deduce_sum(const std::vector<int>& values) {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "11.01", "auto / decltype", "累加 {1,2,3}=6，空输入=0",
+    return lab::run(article::run, argc, argv, "11.01", "auto / decltype", "累加 {1,2,3}=6，空输入=0",
         [] { lesson_check::run(reference11::deduce_sum); },
         [] { lesson_check::run(practice11::deduce_sum); });
 }

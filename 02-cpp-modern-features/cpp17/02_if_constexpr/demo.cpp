@@ -4,6 +4,7 @@
 #include <type_traits>
 #include <string>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -20,7 +21,7 @@ std::string classify() { return kind(1) + ":" + kind(2.5) + ":" + kind(std::stri
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "17.02", "if constexpr", "分类 integer:floating:other",
+    return lab::run(article::run, argc, argv, "17.02", "if constexpr", "分类 integer:floating:other",
         [] { lesson_check::run(reference17::classify); },
         [] { lesson_check::run(practice17::classify); });
 }

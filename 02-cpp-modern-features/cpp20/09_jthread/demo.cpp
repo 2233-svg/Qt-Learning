@@ -6,6 +6,7 @@
 #include <mutex>
 #include <thread>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -32,7 +33,7 @@ bool cooperative_stop() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "20.09", "jthread / stop_token", "请求停止并自动 join",
+    return lab::run(article::run, argc, argv, "20.09", "jthread / stop_token", "请求停止并自动 join",
         [] { lesson_check::run(reference20::cooperative_stop); },
         [] { lesson_check::run(practice20::cooperative_stop); });
 }

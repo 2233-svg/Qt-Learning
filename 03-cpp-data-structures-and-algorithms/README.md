@@ -16,6 +16,23 @@ ctest --test-dir build -C Release --output-on-failure
 
 单独运行主题：`dsa_practice array|sort|linear|tree|graph|dp`。单配置生成器（如 Ninja）会把程序放在 `build/dsa_practice.exe`。
 
+### 可视化练习工作台
+
+从仓库根目录运行 `.\tools\build.ps1 -Project algorithms -Configuration Debug`，然后打开 `.build/numbered/algorithms/Debug/Debug/dsa_workbench.exe`（Visual Studio 生成器）。工作台的选择器覆盖下表中的练习，左侧代码可修改并编译运行，右侧画布和时间线展示实际执行中的比较、状态变化与结果。线性查找、二分查找和 BST 示例使用顶部输入框作为目标值，其余主题使用固定的小型输入数据。
+
+选择器现有 26 个案例，包含主学习路线和下方扩展练习。每个案例会编译编辑器里的 C++ 源码并捕获动态快照；普通示例文件位于 `workbench/exercises`，编辑器里的个人改动按案例分别保存。
+
+| 工作台主题 | 画布展示 |
+|---|---|
+| 数组线性查找、二分查找、重复范围与整数边界 | 当前检查元素、半开区间、重复项位置 |
+| 插入排序、归并排序、稳定记录排序与比较统计 | 数组/记录顺序、比较位置、比较次数与稳定性 |
+| 栈、环形队列、队列接口与异常 | 栈顶、队头、队尾、槽位、满/空状态 |
+| BST 插入/查找/删除、AVL 插入和高度对比 | 父子关系、搜索路径、删除结果、树高和旋转 |
+| BFS、DFS 连通分量、拓扑排序、Dijkstra、Bellman–Ford | 图结构、访问/入度/距离状态、队列、调用栈与路径 |
+| LCS 长度和序列恢复、0/1 背包和方案恢复、硬币找零 | 动态规划表格、回溯格子、选中物品与贪心反例 |
+| 开放寻址哈希表、最小堆 | 哈希槽位/冲突探测、堆层级和上浮下沉 |
+| 随机小输入与参考结果对拍 | 每个固定种子用例的输入、排序结果和通过步骤 |
+
 ## 学习路线
 
 | 顺序 | 命令 | 主题 | 重点与复杂度 |
@@ -30,16 +47,20 @@ ctest --test-dir build -C Release --output-on-failure
 | 8 | `heap_avl` | 最小堆、AVL 插入 | 堆序性质、旋转、树高平衡、O(log n) |
 | 9 | `graph_advanced` | 拓扑排序、Dijkstra | 入度与环检测；非负权最短路 O((V+E)log V) |
 
-## 建议亲手扩展
+## 已加入工作台的扩展练习
 
-1. 查找：实现递归二分、返回所有重复位置、处理空向量和极端索引。
-2. 排序：加入比较器和稳定记录类型；统计比较次数，与 `std::sort` 比较随机/有序/逆序输入。
-3. 线性结构：给环形队列加 `front()`、异常/空状态接口，并支持移动不可默认构造的类型。
-4. 树：实现删除（叶子、单子、双子三类），然后比较普通 BST 与 AVL/红黑树的复杂度。
-5. 图：实现 DFS、连通分量、拓扑排序，再比较 Dijkstra 与 Bellman-Ford；明确负权边为何不适用。
-6. 动态规划：恢复 LCS 字符串和背包选取方案；加入硬币兑换，并构造贪心失败的反例。
-7. 用 GTest 重写断言，加入随机小输入与暴力参考解对拍；用 sanitizers 检查未定义行为。
+扩展练习代码与主路线一起显示在选择器中。新增内容涵盖重复值二分、稳定记录排序、环形队列的 `front()` 和异常、不可默认构造的 move-only 类型、BST 叶子/单子/双子删除、BST/AVL 高度对比、DFS 连通分量、Bellman–Ford 负边、LCS/背包方案恢复、硬币找零贪心反例以及确定性随机对拍。
+
+### GoogleTest 与 sanitizers
+
+从仓库根目录运行以下命令可配置 GoogleTest 属性测试并启用 MSVC AddressSanitizer，其他 MSVC 项目不受影响：
+
+```powershell
+.\tools\build.ps1 -Project algorithms -Configuration Debug -IncludeGTest -EnableSanitizers
+```
+
+GoogleTest 首次构建通过 CMake FetchContent 获取 v1.14.0，需可访问 GitHub。属性测试覆盖空输入、整数极值、重复值、固定种子的随机查找和排序对拍，以及相同键记录的稳定顺序。GCC/Clang 构建会同时启用 AddressSanitizer 与 UndefinedBehaviorSanitizer。若只要 sanitizers，可省略 `-IncludeGTest`；若只要 GoogleTest，可省略 `-EnableSanitizers`。
 
 ## 当前边界
 
-这是短小的教学实现，不是通用容器库：二叉搜索树不平衡且忽略重复键；图的输入假定顶点编号合法；动态规划未做超大输入溢出保护。请先读实现、跑边界用例，再完成扩展题。可将这里的算法测试接入旁边的 `04-gtest-practice`，而非把 `assert` 当成完整测试框架。
+这些实现用于学习和小规模可视化。原有命令行练习的图输入仍假定顶点编号合法，动态规划也没有针对超大输入做溢出保护。工作台里的独立示例使用有限规模的输入；随机对拍固定种子，便于复现。

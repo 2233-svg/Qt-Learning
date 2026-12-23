@@ -2,6 +2,7 @@
 // 本文件只演示当前特性；自己的答案写在同目录 exercise.hpp。
 #include "../../common/lab.hpp"
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -20,7 +21,7 @@ int binding() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "17.01", "结构化绑定", "引用绑定把 x 改成 30，最终 x+y=50",
+    return lab::run(article::run, argc, argv, "17.01", "结构化绑定", "引用绑定把 x 改成 30，最终 x+y=50",
         [] { lesson_check::run(reference17::binding); },
         [] { lesson_check::run(practice17::binding); });
 }

@@ -4,6 +4,7 @@
 #include <string_view>
 #include <string>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -15,7 +16,7 @@ std::string_view first_word(std::string_view text) { return text.substr(0, text.
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "17.06", "string_view", "切出 hello，视图仍指向原字符串",
+    return lab::run(article::run, argc, argv, "17.06", "string_view", "切出 hello，视图仍指向原字符串",
         [] { lesson_check::run(reference17::first_word); },
         [] { lesson_check::run(practice17::first_word); });
 }

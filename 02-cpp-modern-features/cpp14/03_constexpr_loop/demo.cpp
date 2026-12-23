@@ -2,6 +2,7 @@
 // 本文件只演示当前特性；自己的答案写在同目录 exercise.hpp。
 #include "../../common/lab.hpp"
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -20,7 +21,7 @@ int constexpr_loop() {
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "14.03", "constexpr 循环", "循环计算 6!=720",
+    return lab::run(article::run, argc, argv, "14.03", "constexpr 循环", "循环计算 6!=720",
         [] { lesson_check::run(reference14::constexpr_loop); },
         [] { lesson_check::run(practice14::constexpr_loop); });
 }

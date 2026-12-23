@@ -3,6 +3,7 @@
 #include "../../common/lab.hpp"
 #include <tuple>
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -12,7 +13,7 @@ int apply_tuple() { return std::apply([](int a,int b,int c) { return a+b+c; }, s
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "17.10", "apply", "展开 tuple 并求和 = 60",
+    return lab::run(article::run, argc, argv, "17.10", "apply", "展开 tuple 并求和 = 60",
         [] { lesson_check::run(reference17::apply_tuple); },
         [] { lesson_check::run(practice17::apply_tuple); });
 }

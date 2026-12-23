@@ -2,6 +2,7 @@
 // 本文件只演示当前特性；自己的答案写在同目录 exercise.hpp。
 #include "../../common/lab.hpp"
 
+#include "article_demo.hpp"
 #include "exercise.hpp"
 #include "check.hpp"
 
@@ -11,7 +12,7 @@ int readable_literals() { return 0b1010'1100 + 1'000'000; }
 }
 
 int main(int argc, char** argv) {
-    return lab::run(argc, argv, "14.04", "二进制与数字分隔符", "172 + 1000000 = 1000172",
+    return lab::run(article::run, argc, argv, "14.04", "二进制与数字分隔符", "172 + 1000000 = 1000172",
         [] { lesson_check::run(reference14::readable_literals); },
         [] { lesson_check::run(practice14::readable_literals); });
 }
