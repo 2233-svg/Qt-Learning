@@ -13,6 +13,8 @@
 #include <windows.h>
 #endif
 
+// 这是工作台提供的可视化辅助接口。
+// trace::tree、trace::array 等函数把算法当前的数据快照发送到右侧画布。
 namespace trace {
 
 inline std::string escapeJson(const std::string& text)
@@ -68,6 +70,7 @@ inline void array(const std::vector<int>& values, int first, int second,
     emit(json + "]}");
 }
 
+// 二叉树节点。left 和 right 保存子节点在 nodes 向量中的下标，-1 表示没有子节点。
 struct TreeNode {
     int key = 0;
     int left = -1;

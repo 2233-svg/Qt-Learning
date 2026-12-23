@@ -1,4 +1,5 @@
 #include "trace_api.hpp"
+// trace_api.hpp 提供工作台的可视化辅助接口，trace:: 函数会把算法状态快照发送到右侧画布。
 
 #include <vector>
 

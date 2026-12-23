@@ -478,8 +478,27 @@ void MainWindow::loadExampleCode()
     if (file.open(QIODevice::ReadOnly)) {
         const QString savedCode = QString::fromUtf8(file.readAll());
         const QString legacySource = legacyExampleCode(loadedAlgorithm_);
-        source = !legacySource.isEmpty() && savedCode.trimmed() == legacySource.trimmed()
-            ? source : savedCode;
+        QString withoutExplanatoryComments = source;
+        static const QStringList explanatoryComments{
+            QStringLiteral("// trace_api.hpp 提供工作台的可视化辅助接口，trace:: 函数会把算法状态快照发送到右侧画布。"),
+            QStringLiteral("// trace_api.hpp 提供工作台的可视化辅助接口。"),
+            QStringLiteral("// TreeNode 表示一个树节点，left/right 保存子节点在 nodes 里的下标。"),
+            QStringLiteral("// 把当前树的快照发给工作台画布。root 是根节点下标，-1 表示暂时没有活动节点。"),
+            QStringLiteral("// current 是本轮正在比较的节点下标，画布会将它高亮显示。")
+        };
+        for (const QString& comment : explanatoryComments) {
+            const QRegularExpression commentLine(
+                QStringLiteral("(?m)^") + QRegularExpression::escape(comment)
+                + QStringLiteral("\\r?\\n"));
+            withoutExplanatoryComments.remove(commentLine);
+        }
+
+        const bool matchesOlderStarter = savedCode.trimmed()
+            == withoutExplanatoryComments.trimmed();
+        const bool matchesLegacyStarter = !legacySource.isEmpty()
+            && savedCode.trimmed() == legacySource.trimmed();
+        if (!matchesOlderStarter && !matchesLegacyStarter)
+            source = savedCode;
     }
     codeEditor_->setPlainText(source);
     resetView();
