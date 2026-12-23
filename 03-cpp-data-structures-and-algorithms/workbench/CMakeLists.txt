@@ -27,8 +27,10 @@ get_filename_component(_dsa_source_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 target_compile_definitions(dsa_workbench PRIVATE
     DSA_SOURCE_ROOT="${_dsa_source_root}"
     DSA_CMAKE_COMMAND="${CMAKE_COMMAND}"
+    DSA_CXX_COMPILER="${CMAKE_CXX_COMPILER}"
     DSA_GENERATOR="${CMAKE_GENERATOR}"
     DSA_GENERATOR_PLATFORM="${CMAKE_GENERATOR_PLATFORM}"
     DSA_GENERATOR_TOOLSET="${CMAKE_GENERATOR_TOOLSET}"
+    DSA_MAKE_PROGRAM="${CMAKE_MAKE_PROGRAM}"
 )
 qt_learning_deploy_runtime(dsa_workbench)
