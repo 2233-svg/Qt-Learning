@@ -55,19 +55,19 @@
   "lessons": [
     {
       "id": "expectations",
-      "title": "一次检查的三个量",
-      "goal": "分清测试输入、实际值和期望值。",
-      "exercise": "修改 expected 试出一次 FAIL，测试输出会给出具体差异。",
-      "expected": "正常示例为通过，修改期望后会明确显示实际值。",
+      "title": "运行真实断言 EXPECT_EQ",
+      "goal": "创建真实 GoogleTest 用例，检查函数返回值。",
+      "exercise": "先运行两个 TEST，再故意改错一个期望值，观察失败测试名和断言差异。",
+      "expected": "GoogleTest 实际运行两个测试，并在结果区显示每个测试的通过或失败。",
       "section": "断言对照",
       "source": "workbench/lessons/expectations.cpp"
     },
     {
       "id": "cases",
-      "title": "同一规则验证多组边界",
-      "goal": "用数据行组织参数化测试的输入与期望。",
-      "exercise": "改动一组边界的期望并观察是哪组用例失败。",
-      "expected": "每个输入独立产生一帧，正数、零、负数都运行。",
+      "title": "TEST_P 参数化边界测试",
+      "goal": "用同一份 TEST_P 逻辑运行多组真实参数。",
+      "exercise": "改动零或负数对应的期望，观察 GoogleTest 报出的参数化测试名。",
+      "expected": "GoogleTest 分别运行五组输入，每个参数都有独立的断言结果。",
       "section": "参数化输入",
       "source": "workbench/lessons/cases.cpp"
     }

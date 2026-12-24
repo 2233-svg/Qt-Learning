@@ -639,13 +639,21 @@ void Workspace::readOutput(bool flush)
         }
         if (lesson_ && lesson_->googleTest) {
             const auto text = decodeLog(line);
-            const bool failure = line.startsWith("[  FAILED  ]") || line.contains(": Failure");
+            const bool started = line.startsWith("[ RUN      ]");
+            const bool failure = line.startsWith("[  FAILED  ]");
             const bool passed = line.startsWith("[       OK ]");
-            const auto state = failure ? QStringLiteral("失败") : passed ? QStringLiteral("通过")
-                                                                       : QStringLiteral("GoogleTest");
-            addFrame({{"kind", "test"}, {"message", text},
-                      {"rows", QJsonArray{QJsonArray{QStringLiteral("阶段"), state},
-                                          QJsonArray{QStringLiteral("报告"), text}}}});
+            if (started || failure || passed) {
+                const auto state = failure ? QStringLiteral("失败")
+                    : passed ? QStringLiteral("通过") : QStringLiteral("运行中");
+                const auto testName = text.mid(text.indexOf(QLatin1Char(']')) + 1)
+                                          .trimmed().section(QLatin1Char('('), 0, 0).trimmed();
+                addFrame({{"kind", "test"},
+                          {"message", testName + QStringLiteral(" · ") + state},
+                          {"rows", QJsonArray{QJsonArray{QStringLiteral("测试名"), testName},
+                                              QJsonArray{QStringLiteral("结果"), state}}}});
+            } else {
+                log_->appendPlainText(text);
+            }
         } else {
             addFrame({{"kind", "stdout"}, {"message", QStringLiteral("程序输出")},
                        {"rows", QJsonArray{QJsonArray{QStringLiteral("这一行"), decodeLog(line)}}}});

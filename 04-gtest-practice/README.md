@@ -2,9 +2,9 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice gtest -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-gtest/Debug/Debug/gtest_practice.exe`。
 
-这一组先用输入、期望、实际值练断言和参数化思路。四道原题也能在工作台内编辑独立副本并运行实际 GoogleTest。首次运行原题需要可用的 GoogleTest 或联网获取其固定版本。
+工作台里的前两课直接编译和运行 GoogleTest。第一课用 `TEST` 与 `EXPECT_EQ` 检查加法，第二课用 `TEST_P` 验证多组边界输入。运行结果区按测试名显示运行、通过和失败状态，完整断言信息保留在日志中。
 
-这是一份纯练习题项目。`tests` 目录中的源文件目前只有中文任务说明，没有替你写好的被测函数、测试用例、Fixture、参数集或断言。请你从空文件开始完成全部 C++ 实现。
+四道原题可以在工作台里编辑独立副本，并用实际 GoogleTest 运行。`test_assertions.cpp` 保留已有的加法断言练习；Fixture、参数化、异常与跟踪三个文件保留逐步完成的任务说明。首次运行需要可用的 GoogleTest，或联网获取仓库固定的 GoogleTest 版本。
 
 ## 练习顺序
 
