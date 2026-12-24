@@ -1,0 +1,64 @@
+{
+  "id": "agent",
+  "title": "14.03 Agent Workbench",
+  "view": [
+    "依赖排序预览",
+    "节点 / 依赖",
+    "规划结果",
+    "diagram"
+  ],
+  "originals": [
+    {
+      "source": "tests/workflow_tests.cpp",
+      "title": "原工作流规划自检",
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/workflow.cpp"
+      ]
+    }
+  ],
+  "materials": [
+    "**/README.md",
+    "CMakeLists.txt",
+    "README.md",
+    "src/*.h",
+    "src/**/*.cpp",
+    "src/**/*.h",
+    "tests/*.cpp",
+    "tests/**/*.cpp"
+  ],
+  "lessons": [
+    {
+      "id": "plan",
+      "title": "按依赖预览工作流",
+      "goal": "只调用项目的工作流规划器，观察节点排序。",
+      "exercise": "交换优先级，检查依赖项依然先于使用它的节点。",
+      "expected": "准备节点先出现，依赖它的报告节点后出现。",
+      "section": "依赖顺序",
+      "extra": [
+        "src/workflow.cpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "source": "workbench/lessons/plan.cpp"
+    },
+    {
+      "id": "invalid-plan",
+      "title": "显示无法满足的依赖",
+      "goal": "区别规划成功与依赖缺失。",
+      "exercise": "把 missing 改为 prepare，并添加对应节点，再对比结果。",
+      "expected": "默认规划失败，并返回错误原因。",
+      "section": "计划校验",
+      "extra": [
+        "src/workflow.cpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "source": "workbench/lessons/invalid-plan.cpp"
+    }
+  ]
+}

@@ -1,5 +1,9 @@
 # C++ 基础：短例子 + 练习 TODO
 
+从仓库根目录运行 `.\tools\build.ps1 -Practice basics -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-basics/Debug/Debug/basics_practice.exe`。
+
+这一组从变量、结构体字段和值的变化入手，再进入原有 15 节 Demo。Demo 的实际输出可以逐条观察。
+
 每节只用小变量、小类型展示知识点；关键输出旁写了预期结果。先读代码预测输出，再运行，最后完成附近的 TODO。共 15 节，原始笔记不变。
 
 - 每个 dayXX 文件都能单独编译运行，只依赖 C++17 标准库。

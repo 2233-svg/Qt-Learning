@@ -11,6 +11,7 @@ set(CMAKE_AUTOMOC ON)
 add_executable(dsa_workbench
     src/code_editor.cpp
     src/code_editor.hpp
+    src/curriculum.hpp
     src/main.cpp
     src/mainwindow.cpp
     src/mainwindow.hpp

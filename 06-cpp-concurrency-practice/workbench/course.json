@@ -1,0 +1,131 @@
+{
+  "id": "concurrency",
+  "title": "06 并发与进程",
+  "view": [
+    "执行时间线",
+    "线程 / 任务",
+    "当前状态",
+    "timeline"
+  ],
+  "originals": [
+    {
+      "source": "src/main.cpp",
+      "title": "线程和 join",
+      "args": [
+        "thread"
+      ],
+      "extra": [
+        "src/thread_demos.cpp",
+        "src/process_demo.cpp"
+      ],
+      "include": [
+        "include",
+        "src"
+      ]
+    },
+    {
+      "source": "src/main.cpp",
+      "title": "同步共享状态",
+      "args": [
+        "sync"
+      ],
+      "extra": [
+        "src/thread_demos.cpp",
+        "src/process_demo.cpp"
+      ],
+      "include": [
+        "include",
+        "src"
+      ]
+    },
+    {
+      "source": "src/main.cpp",
+      "title": "条件变量",
+      "args": [
+        "cv"
+      ],
+      "extra": [
+        "src/thread_demos.cpp",
+        "src/process_demo.cpp"
+      ],
+      "include": [
+        "include",
+        "src"
+      ]
+    },
+    {
+      "source": "src/main.cpp",
+      "title": "异步结果",
+      "args": [
+        "future"
+      ],
+      "extra": [
+        "src/thread_demos.cpp",
+        "src/process_demo.cpp"
+      ],
+      "include": [
+        "include",
+        "src"
+      ]
+    },
+    {
+      "source": "src/main.cpp",
+      "title": "协作停止",
+      "args": [
+        "jthread"
+      ],
+      "extra": [
+        "src/thread_demos.cpp",
+        "src/process_demo.cpp"
+      ],
+      "include": [
+        "include",
+        "src"
+      ]
+    },
+    {
+      "source": "src/main.cpp",
+      "title": "固定线程池",
+      "args": [
+        "pool"
+      ],
+      "extra": [
+        "src/thread_demos.cpp",
+        "src/process_demo.cpp"
+      ],
+      "include": [
+        "include",
+        "src"
+      ]
+    }
+  ],
+  "materials": [
+    "**/README.md",
+    "CMakeLists.txt",
+    "include/*.hpp",
+    "include/**/*.hpp",
+    "README.md",
+    "src/*.cpp",
+    "src/**/*.cpp"
+  ],
+  "lessons": [
+    {
+      "id": "thread",
+      "title": "启动线程再等待结果",
+      "goal": "主线程在 join 之后读取工作线程写入的结果。",
+      "exercise": "把输入改成 6，先算结果再运行。",
+      "expected": "初始值为 0，join 后得到 25。",
+      "section": "线程完成通知",
+      "source": "workbench/lessons/thread.cpp"
+    },
+    {
+      "id": "future",
+      "title": "通过 future 接收结果",
+      "goal": "观察异步任务的输入与返回值。",
+      "exercise": "修改乘数，预测 get 的返回值。",
+      "expected": "get 等待工作完成，默认获得 21。",
+      "section": "异步结果传递",
+      "source": "workbench/lessons/future.cpp"
+    }
+  ]
+}

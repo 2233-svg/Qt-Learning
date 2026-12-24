@@ -16,6 +16,7 @@
   {"key":"gtest", "path":"04-gtest-practice", "tests":true, "optional":"gtest"},
   {"key":"qt", "path":"12-qt-cpp-learning", "tests":false, "optional":"qt", "requiresQt":true},
   {"key":"qt-learning-studio", "path":"13-qt-learning-studio", "tests":false, "optional":"qt", "requiresQt":true},
+  {"key":"practice-verification", "path":"tools/learning-workbench", "tests":true, "optional":"practice", "requiresQt":true},
   {"key":"edge-observatory", "path":"14-qt-frontier-projects/01-edge-observatory", "tests":true, "optional":"qt", "requiresQt":true},
   {"key":"local-knowledge-vault", "path":"14-qt-frontier-projects/02-local-knowledge-vault", "tests":true, "optional":"qt", "requiresQt":true},
   {"key":"agent-workbench", "path":"14-qt-frontier-projects/03-agent-workbench", "tests":true, "optional":"qt", "requiresQt":true},

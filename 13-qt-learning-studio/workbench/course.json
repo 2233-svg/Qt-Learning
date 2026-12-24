@@ -1,0 +1,55 @@
+{
+  "id": "studio",
+  "title": "13 Qt Learning Studio",
+  "view": [
+    "界面与会话状态",
+    "窗口 / 模型",
+    "当前值",
+    "diagram"
+  ],
+  "materials": [
+    "**/README.md",
+    "CMakeLists.txt",
+    "design/assets/**/*.json",
+    "design/specs/**/*.md",
+    "docs/*.md",
+    "docs/**/*.md",
+    "labs/**/*.cpp",
+    "labs/**/*.h",
+    "labs/**/*.qml",
+    "labs/**/CMakeLists.txt",
+    "labs/modern-cpp/README.md",
+    "labs/quick/README.md",
+    "README.md",
+    "src/**/*.cpp",
+    "src/**/*.h",
+    "tests/**/*.cpp",
+    "tests/**/*.md"
+  ],
+  "lessons": [
+    {
+      "id": "widget",
+      "title": "创建一个空窗口并设置标题",
+      "goal": "在隐藏状态观察真实 QMainWindow 属性。",
+      "exercise": "修改窗口尺寸，观察宽高字段。",
+      "expected": "属性反映实际窗口对象的状态。",
+      "section": "界面起步",
+      "qt": [
+        "Widgets"
+      ],
+      "source": "workbench/lessons/widget.cpp"
+    },
+    {
+      "id": "conversation",
+      "title": "把消息写进会话模型",
+      "goal": "观察输入到模型后如何被展示层读取。",
+      "exercise": "增加一条消息并检查返回的最后一行。",
+      "expected": "初始模型空，插入后能读取提交的文本。",
+      "section": "会话状态",
+      "qt": [
+        "Core"
+      ],
+      "source": "workbench/lessons/conversation.cpp"
+    }
+  ]
+}

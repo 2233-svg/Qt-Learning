@@ -1,5 +1,6 @@
 ﻿param(
     [string[]]$Project = @(),
+    [string[]]$Practice = @(),
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Release',
     [switch]$IncludeGTest,
     [switch]$IncludeQt,
@@ -31,6 +32,19 @@ if ($QtPrefix -and -not [IO.Path]::IsPathRooted($QtPrefix)) {
 }
 $projectsJson = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'projects.json') -Raw -Encoding UTF8
 $projects = ConvertFrom-Json -InputObject $projectsJson
+if ($Practice.Count -gt 0) {
+    $catalog = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'learning-workbench/catalog.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $practiceIds = @($Practice | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    foreach ($id in ($practiceIds | Select-Object -Unique)) {
+        $course = $catalog | Where-Object id -eq $id | Select-Object -First 1
+        if (-not $course) { throw "Unknown practice: $id. See tools/learning-workbench/catalog.json." }
+        $projectKey = "practice-$id"
+        $projects += [PSCustomObject]@{
+            key = $projectKey; path = "$($course.folder)/workbench"; tests = $false; requiresQt = $true
+        }
+        $Project += $projectKey
+    }
+}
 foreach ($tool in @('cmake', 'ctest')) {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "$tool missing. Install CMake and restart the terminal." }
 }

@@ -1,0 +1,40 @@
+{
+  "id": "basics",
+  "title": "01 C++ 基础",
+  "view": [
+    "变量观察",
+    "变量 / 成员",
+    "当前值",
+    "inspect"
+  ],
+  "materials": [
+    "**/README.md",
+    "c++day*/**/*.c",
+    "c++day*/**/*.md",
+    "demos/覆盖矩阵与查缺补漏.md",
+    "demos/include/**/*.hpp",
+    "demos/README.md",
+    "demos/src/main.cpp"
+  ],
+  "collection": "basics",
+  "lessons": [
+    {
+      "id": "variable",
+      "title": "创建并修改一个变量",
+      "goal": "区分变量名、类型和值。",
+      "exercise": "把初值改成 7，预测第二帧。",
+      "expected": "初值 3 加 2 后为 5。",
+      "section": "变量",
+      "source": "workbench/lessons/variable.cpp"
+    },
+    {
+      "id": "struct",
+      "title": "组成一条学生记录",
+      "goal": "看清结构体字段，以及修改其中一个字段的效果。",
+      "exercise": "只改 age，观察 name 是否随之改变。",
+      "expected": "名字保持原样，年龄由 18 变为 19。",
+      "section": "记录类型",
+      "source": "workbench/lessons/struct.cpp"
+    }
+  ]
+}

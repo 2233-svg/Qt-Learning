@@ -1,0 +1,31 @@
+#pragma once
+
+#include "lesson_trace.hpp"
+
+#include <QBuffer>
+#include <QImage>
+#include <QPainter>
+#include <QWidget>
+
+namespace lesson {
+// Render this lesson's widget into an image directly. The widget need not be shown.
+inline void widget(const std::string& description, QWidget& content)
+{
+    content.ensurePolished();
+    const auto size = content.size().boundedTo(QSize(480, 300));
+    QImage image(size, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.scale(qreal(size.width()) / content.width(), qreal(size.height()) / content.height());
+    content.render(&painter);
+    painter.end();
+
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    if (!image.save(&buffer, "PNG"))
+        return;
+    trace::writeFrame("{\"kind\":\"picture\",\"message\":\"" + trace::escapeJson(description)
+                + "\",\"png\":\"" + bytes.toBase64().toStdString() + "\"}");
+}
+} // namespace lesson

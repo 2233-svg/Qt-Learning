@@ -1,0 +1,46 @@
+{
+  "id": "io",
+  "title": "05 文件 I/O",
+  "view": [
+    "读写过程",
+    "文件 / 状态",
+    "内容 / 结果",
+    "timeline"
+  ],
+  "materials": [
+    "**/README.md",
+    "练习进度.md",
+    "CMakeLists.txt",
+    "data/**/*.cfg",
+    "data/**/*.csv",
+    "data/**/*.json",
+    "data/**/*.md",
+    "data/**/*.txt",
+    "docs/*.md",
+    "docs/**/*.md",
+    "exercises/*.cpp",
+    "README.md",
+    "tools/**/*.ps1"
+  ],
+  "collection": "io",
+  "lessons": [
+    {
+      "id": "write-read",
+      "title": "写入短文本再读回来",
+      "goal": "看到文件内容和流是否成功打开。",
+      "exercise": "把写入值改为 42，再看读回结果。",
+      "expected": "在本次运行目录写一个文件，再从中读回默认值 7。",
+      "section": "文件写入与读回",
+      "source": "workbench/lessons/write-read.cpp"
+    },
+    {
+      "id": "flow-state",
+      "title": "读到结尾还是遇到坏数据",
+      "goal": "对比成功读取和格式错误的状态。",
+      "exercise": "把 x 改成 8，观察最后一帧的 eof。",
+      "expected": "默认先读到 2 和 5，遇到 x 后失败而未抵达文件末尾。",
+      "section": "错误与流状态",
+      "source": "workbench/lessons/flow-state.cpp"
+    }
+  ]
+}

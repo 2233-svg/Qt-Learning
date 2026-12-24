@@ -1,0 +1,44 @@
+{
+  "id": "git",
+  "title": "00 Git 实战",
+  "view": [
+    "状态与提交图",
+    "记录",
+    "Git 输出",
+    "diagram"
+  ],
+  "materials": [
+    "**/README.md",
+    "docs/*.md",
+    "docs/**/*.md",
+    "README.md",
+    "seed/**/*.cpp",
+    "seed/**/*.md",
+    "seed/TODO.md",
+    "seed/tools/**/*.ps1",
+    "tools/**/*.ps1"
+  ],
+  "lessons": [
+    {
+      "id": "status",
+      "title": "从工作区到暂存区",
+      "goal": "读懂 Git 状态的两列。",
+      "exercise": "把 add 那行暂时注释，再比较两帧。",
+      "expected": "未跟踪的 ?? 会在暂存后变成 A。",
+      "section": "工作区与暂存",
+      "qt": [
+        "Core"
+      ],
+      "source": "workbench/lessons/status.cpp"
+    },
+    {
+      "id": "branches",
+      "title": "两条分支如何分叉",
+      "goal": "用一个小提交图读出父提交。",
+      "exercise": "将 feature 的父提交从 0 改成 1，比较分叉与线性历史。",
+      "expected": "默认两条分支各有一个提交，都来自共同祖先。",
+      "section": "分支与提交",
+      "source": "workbench/lessons/branches.cpp"
+    }
+  ]
+}

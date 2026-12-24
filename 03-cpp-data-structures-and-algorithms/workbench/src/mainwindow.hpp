@@ -27,6 +27,9 @@ private:
     enum class ProcessStep { None, Configure, Build, Execute };
 
     void buildUi();
+    void loadChapter(int chapterIndex, int lessonIndex = 0);
+    void moveLesson(int offset);
+    void updateLessonControls(bool busy);
     void resetView();
     void loadExampleCode();
     void startRun();
@@ -43,14 +46,16 @@ private:
     bool prepareRunner();
     bool writeTextFile(const QString& path, const QString& contents) const;
     void saveCode();
-    QString codePath(const QString& algorithm) const;
-    QString currentAlgorithm() const;
-    QString exampleCode(const QString& algorithm) const;
-    QString legacyExampleCode(const QString& algorithm) const;
-    QString packagedExercisePath(const QString& algorithm) const;
+    QString codePath(int lessonId) const;
+    QString exampleCode() const;
+    QString legacyExampleCode(int lessonId) const;
     QString runnerRoot() const;
 
-    QComboBox* algorithmPicker_ = nullptr;
+    QComboBox* chapterPicker_ = nullptr;
+    QComboBox* lessonPicker_ = nullptr;
+    QPushButton* previousLessonButton_ = nullptr;
+    QPushButton* nextLessonButton_ = nullptr;
+    QLabel* lessonGuide_ = nullptr;
     QSpinBox* valueInput_ = nullptr;
     QPushButton* runButton_ = nullptr;
     QPushButton* stepButton_ = nullptr;
@@ -71,6 +76,6 @@ private:
     QString activeBuildRoot_;
     QByteArray pendingOutput_;
     QByteArray pendingBuildOutput_;
-    QString loadedAlgorithm_;
+    int loadedLessonId_ = -1;
     std::vector<QJsonObject> frames_;
 };

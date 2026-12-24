@@ -1,0 +1,83 @@
+{
+  "id": "gpu",
+  "title": "17 Qt 桌面到 GPU",
+  "view": [
+    "顶点与资源状态",
+    "坐标 / 资源",
+    "当前值",
+    "diagram"
+  ],
+  "originals": [
+    {
+      "source": "04-input-security/main.cpp",
+      "title": "原输入边界实验",
+      "include": [
+        "include",
+        "04-input-security"
+      ]
+    },
+    {
+      "source": "05-performance-lab/main.cpp",
+      "title": "原性能实验 · 正确性检查",
+      "include": [
+        "include"
+      ],
+      "args": [
+        "--self-test"
+      ]
+    }
+  ],
+  "materials": [
+    "[0-9][0-9]-*/*.cpp",
+    "[0-9][0-9]-*/*.frag",
+    "[0-9][0-9]-*/*.vert",
+    "[0-9][0-9]-*/README.md",
+    "**/README.md",
+    "01-*/**/*.cpp",
+    "01-*/**/*.hpp",
+    "02-*/**/*.cpp",
+    "02-*/**/*.hpp",
+    "03-*/**/*.cpp",
+    "03-*/**/*.hpp",
+    "04-*/**/*.cpp",
+    "04-*/**/*.hpp",
+    "05-*/**/*.cpp",
+    "06-*/*.asm",
+    "06-*/*.S",
+    "06-*/**/*.cpp",
+    "07-*/**/*.cpp",
+    "08-*/**/*.cpp",
+    "08-*/**/*.frag",
+    "08-*/**/*.vert",
+    "CMakeLists.txt",
+    "docs/*.md",
+    "docs/**/*.md",
+    "include/**/*.hpp",
+    "lessons.json",
+    "README.md",
+    "tools/**/*.ps1"
+  ],
+  "lessons": [
+    {
+      "id": "render-input",
+      "title": "直观看到顶点坐标变换",
+      "goal": "用数组观察三点的横坐标平移。",
+      "exercise": "修改 offset，比较输入与变换后的坐标。",
+      "expected": "三个点都平移相同距离，点间距保持一致。",
+      "section": "顶点变换",
+      "source": "workbench/lessons/render-input.cpp"
+    },
+    {
+      "id": "transactions",
+      "title": "观察 SQLite 事务中的回滚",
+      "goal": "使用实际的内存 SQLite，观察两次查询的计数。",
+      "exercise": "把 rollback 改成 commit，看行是否保留。",
+      "expected": "事务里能读到新增行，回滚后行数回到 0。",
+      "section": "桌面数据事务",
+      "qt": [
+        "Sql"
+      ],
+      "source": "workbench/lessons/transactions.cpp"
+    }
+  ]
+}

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <iostream>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -42,7 +43,7 @@ inline std::string escapeJson(const std::string& text)
     return escaped;
 }
 
-inline void emit(const std::string& json)
+inline void writeFrame(const std::string& json)
 {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
@@ -52,7 +53,24 @@ inline void emit(const std::string& json)
 
 inline void emitMessage(const std::string& message)
 {
-    emit("{\"kind\":\"text\",\"message\":\"" + escapeJson(message) + "\"}");
+    writeFrame("{\"kind\":\"text\",\"message\":\"" + escapeJson(message) + "\"}");
+}
+
+// Read the same value and next fields that the linked-list exercises use.
+template <typename Node>
+void linkedList(const Node* head, const std::string& message)
+{
+    std::string json = "{\"kind\":\"list\",\"message\":\"" + escapeJson(message)
+        + "\",\"values\":[";
+    std::unordered_set<const Node*> seen;
+    const Node* node = head;
+    while (node != nullptr && seen.insert(node).second) {
+        if (node != head)
+            json += ',';
+        json += std::to_string(node->value);
+        node = node->next;
+    }
+    writeFrame(json + "],\"cycle\":" + (node == nullptr ? "false}" : "true}"));
 }
 
 inline void array(const std::vector<int>& values, int first, int second,
@@ -67,7 +85,7 @@ inline void array(const std::vector<int>& values, int first, int second,
             json += ',';
         json += std::to_string(values[index]);
     }
-    emit(json + "]}");
+    writeFrame(json + "]}");
 }
 
 // 二叉树节点。left 和 right 保存子节点在 nodes 向量中的下标，-1 表示没有子节点。
@@ -112,7 +130,7 @@ inline void tree(const std::vector<TreeNode>& nodes, int root, int active,
             + std::to_string(nodes[index].height) + "}";
     }
     json += "]}";
-    emit(json);
+    writeFrame(json);
 }
 
 struct Edge {
@@ -128,6 +146,7 @@ inline void graph(const std::vector<std::vector<Edge>>& adjacency, int active,
                   const std::string& pendingLabel = "队列")
 {
     std::string json = "{\"kind\":\"graph\",\"active\":" + std::to_string(active)
+        + ",\"vertexCount\":" + std::to_string(adjacency.size())
         + ",\"directed\":" + std::string(directed ? "true" : "false")
         + ",\"weighted\":" + std::string(weighted ? "true" : "false")
         + ",\"metric\":\"" + escapeJson(metric) + "\",\"pendingLabel\":\""
@@ -167,7 +186,7 @@ inline void graph(const std::vector<std::vector<Edge>>& adjacency, int active,
             firstEdge = false;
         }
     }
-    emit(json + "]}");
+    writeFrame(json + "]}");
 }
 
 inline void matrix(const std::vector<std::vector<int>>& values, int activeRow,
@@ -198,7 +217,7 @@ inline void matrix(const std::vector<std::vector<int>>& values, int activeRow,
         }
         json += ']';
     }
-    emit(json + "]}");
+    writeFrame(json + "]}");
 }
 
 struct Record {
@@ -219,7 +238,7 @@ inline void records(const std::vector<Record>& values, int first, int second,
         json += "{\"key\":" + std::to_string(values[index].key)
             + ",\"label\":\"" + escapeJson(values[index].label) + "\"}";
     }
-    emit(json + "]}");
+    writeFrame(json + "]}");
 }
 
 inline void hashTable(const std::vector<std::string>& slots, int active,
@@ -232,7 +251,7 @@ inline void hashTable(const std::vector<std::string>& slots, int active,
             json += ',';
         json += "\"" + escapeJson(slots[index]) + "\"";
     }
-    emit(json + "]}");
+    writeFrame(json + "]}");
 }
 
 inline void heap(const std::vector<int>& values, int active, const std::string& message)
@@ -244,7 +263,7 @@ inline void heap(const std::vector<int>& values, int active, const std::string& 
             json += ',';
         json += std::to_string(values[index]);
     }
-    emit(json + "]}");
+    writeFrame(json + "]}");
 }
 
 inline void stack(const std::vector<int>& values, const std::string& message)
@@ -256,7 +275,7 @@ inline void stack(const std::vector<int>& values, const std::string& message)
             json += ',';
         json += std::to_string(values[index]);
     }
-    emit(json + "]}");
+    writeFrame(json + "]}");
 }
 
 inline void ringQueue(const std::vector<int>& slots, int head, int size,
@@ -271,7 +290,7 @@ inline void ringQueue(const std::vector<int>& slots, int head, int size,
             json += ',';
         json += std::to_string(slots[index]);
     }
-    emit(json + "]}");
+    writeFrame(json + "]}");
 }
 
 // Compatibility helpers keep previously saved exercises runnable after updates.
@@ -348,7 +367,7 @@ private:
                 + ",\"parent\":" + std::to_string(parents[index])
                 + ",\"side\":\"" + sides[index] + "\"}";
         }
-        emit(json + "]}");
+        writeFrame(json + "]}");
     }
 
     std::vector<TreeNode> nodes_;
@@ -421,5 +440,13 @@ public:
 private:
     std::vector<std::vector<int>> edges_;
 };
+
+// Older standalone exercises can still call trace::emit. Qt defines emit as a macro.
+#ifndef emit
+inline void emit(const std::string& json)
+{
+    writeFrame(json);
+}
+#endif
 
 } // namespace trace

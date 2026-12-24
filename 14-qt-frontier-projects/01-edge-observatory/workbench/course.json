@@ -1,0 +1,64 @@
+{
+  "id": "edge",
+  "title": "14.01 Edge Observatory",
+  "view": [
+    "采样走势与帧状态",
+    "遥测字段",
+    "观测值",
+    "diagram"
+  ],
+  "originals": [
+    {
+      "source": "tests/telemetry_tests.cpp",
+      "title": "原遥测核心自检",
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/telemetry.cpp"
+      ],
+      "qt": [
+        "Core"
+      ]
+    }
+  ],
+  "materials": [
+    "**/README.md",
+    "CMakeLists.txt",
+    "README.md",
+    "src/*.h",
+    "src/**/*.cpp",
+    "src/**/*.h",
+    "tests/*.cpp",
+    "tests/**/*.cpp"
+  ],
+  "lessons": [
+    {
+      "id": "samples",
+      "title": "把读数变成一帧趋势",
+      "goal": "观察当前读数与历史之间的关系。",
+      "exercise": "修改最后一次读数并检查对应记录。",
+      "expected": "高亮会跟随本次追加的读数。",
+      "section": "实时样本",
+      "source": "workbench/lessons/samples.cpp"
+    },
+    {
+      "id": "split-frame",
+      "title": "把一条帧分成两段交给解码器",
+      "goal": "使用项目原有解码器检查完整帧才出结果。",
+      "exercise": "调整切分偏移，比较每次 feed 后的帧数。",
+      "expected": "前半段尚未输出完整帧，后半段到齐后得到一条。",
+      "section": "协议解析",
+      "qt": [
+        "Core"
+      ],
+      "extra": [
+        "src/telemetry.cpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "source": "workbench/lessons/split-frame.cpp"
+    }
+  ]
+}

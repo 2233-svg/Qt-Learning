@@ -1,5 +1,9 @@
 # C++ 安全与健壮性练习
 
+从仓库根目录运行 `.\tools\build.ps1 -Practice robustness -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-robustness/Debug/Debug/robustness_practice.exe`。
+
+这一组沿输入尺寸、接收与拒绝结果、原协议自检练习。每次只改变一个边界值，观察它是否仍可进入解析。
+
 默认练习是有界长度前缀协议：4 字节网络序长度、最大 1 MiB、拒绝截断/多余字节。解析器在分配 payload 前先验证长度，避免输入控制分配大小。编码器拒绝超长数据。
 
 ```powershell

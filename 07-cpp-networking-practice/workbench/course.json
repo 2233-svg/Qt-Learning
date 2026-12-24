@@ -1,0 +1,56 @@
+{
+  "id": "networking",
+  "title": "07 网络通讯",
+  "view": [
+    "数据收发",
+    "消息字段",
+    "字节 / 内容",
+    "timeline"
+  ],
+  "materials": [
+    "**/README.md",
+    "CMakeLists.txt",
+    "EXERCISES.md",
+    "include/*.hpp",
+    "include/**/*.hpp",
+    "README.md",
+    "src/*.cpp",
+    "src/**/*.cpp"
+  ],
+  "lessons": [
+    {
+      "id": "loopback",
+      "title": "在本机收一条 UDP 消息",
+      "goal": "实际观察发送端和接收端处理的字节。",
+      "exercise": "修改 payload，核对接收侧的内容和字节数。",
+      "expected": "在本机临时端口发送并收到同一消息。",
+      "section": "实际数据报",
+      "qt": [
+        "Network"
+      ],
+      "source": "workbench/lessons/loopback.cpp"
+    },
+    {
+      "id": "stream",
+      "title": "分块交给接收缓冲区",
+      "goal": "看到消息尚未完整和可以处理之间的边界。",
+      "exercise": "将第一块改成整条消息，观察在哪一帧判定完整。",
+      "expected": "先收到 2 字节，累计 4 字节后才完整。",
+      "section": "分块与边界",
+      "source": "workbench/lessons/stream.cpp"
+    },
+    {
+      "id": "framed-tcp",
+      "title": "进阶 · 真实 TCP 长度前缀分帧",
+      "goal": "通过 loopback socket 观察 TCP 字节流如何恢复消息边界。",
+      "exercise": "修改 payload 长度，观察 4 字节头与实际载荷长度的关系。",
+      "expected": "服务端读满长度头后再读载荷，响应返回相同消息。",
+      "section": "真实 TCP 协议实验",
+      "source": "workbench/lessons/framed-loopback.cpp",
+      "sockets": true,
+      "include": [
+        "include"
+      ]
+    }
+  ]
+}

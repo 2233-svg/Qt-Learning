@@ -1,0 +1,77 @@
+{
+  "id": "workplace",
+  "title": "16 工作实操",
+  "view": [
+    "复现与回归对照",
+    "用例 / 证据",
+    "观察结果",
+    "timeline"
+  ],
+  "originals": [
+    {
+      "source": "01-debugging-and-triage/main.cpp",
+      "title": "定位并比较边界",
+      "include": [
+        "include"
+      ]
+    },
+    {
+      "source": "02-regression-tests/main.cpp",
+      "title": "运行回归用例",
+      "include": [
+        "include"
+      ]
+    },
+    {
+      "source": "03-structured-logging/main.cpp",
+      "title": "查看结构化日志",
+      "include": [
+        "include"
+      ]
+    },
+    {
+      "source": "04-retry-and-idempotency/main.cpp",
+      "title": "验证重试与幂等",
+      "include": [
+        "include"
+      ]
+    }
+  ],
+  "materials": [
+    "[0-9][0-9]-*/*.cpp",
+    "[0-9][0-9]-*/*.py",
+    "[0-9][0-9]-*/README.md",
+    "**/*.cpp",
+    "**/*.md",
+    "**/*.py",
+    "**/README.md",
+    "checks/**/*",
+    "CMakeLists.txt",
+    "docs/*.md",
+    "docs/**/*.md",
+    "include/**/*.hpp",
+    "README.md",
+    "templates/**/*.md",
+    "tools/**/*.ps1"
+  ],
+  "lessons": [
+    {
+      "id": "triage",
+      "title": "用一个失败用例锁定边界",
+      "goal": "把输入、期望和实际值放在同一帧。",
+      "exercise": "把 upperBound 从 9 改成 10，再观察边界用例。",
+      "expected": "默认 10 触发可复现的差异，其他用例有各自结果。",
+      "section": "最小复现",
+      "source": "workbench/lessons/triage.cpp"
+    },
+    {
+      "id": "idempotent",
+      "title": "观察重试时不要重复记账",
+      "goal": "用请求 ID 识别同一次业务操作。",
+      "exercise": "让第三次请求使用新 ID，再对比余额。",
+      "expected": "默认重复 ID 只有第一次更新余额。",
+      "section": "失败与重试",
+      "source": "workbench/lessons/idempotent.cpp"
+    }
+  ]
+}

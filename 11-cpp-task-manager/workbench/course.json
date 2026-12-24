@@ -1,0 +1,50 @@
+{
+  "id": "tasks",
+  "title": "11 任务管理器",
+  "view": [
+    "任务状态",
+    "任务字段",
+    "当前值",
+    "inspect"
+  ],
+  "originals": [
+    {
+      "source": "src/main.cpp",
+      "title": "原任务管理器 · 自检",
+      "include": [
+        "src"
+      ],
+      "args": [
+        "--self-test"
+      ],
+      "expected": "在本次运行目录执行任务管理器自检，不读写你的任务数据库。"
+    }
+  ],
+  "materials": [
+    "**/README.md",
+    "CMakeLists.txt",
+    "README.md",
+    "src/*.cpp",
+    "src/**/*.cpp"
+  ],
+  "lessons": [
+    {
+      "id": "new-task",
+      "title": "添加一条任务",
+      "goal": "观察 ID、标题和完成状态如何保存。",
+      "exercise": "改任务标题，检查由哪个成员决定展示。",
+      "expected": "先空列表，再显示已添加的任务。",
+      "section": "创建任务",
+      "source": "workbench/lessons/new-task.cpp"
+    },
+    {
+      "id": "complete",
+      "title": "修改任务的状态",
+      "goal": "根据 ID 找到目标并更新状态。",
+      "exercise": "把 target 改为不存在的 99，看看哪个任务被更新。",
+      "expected": "默认只把 ID 为 2 的任务标记为已完成。",
+      "section": "状态变更",
+      "source": "workbench/lessons/complete.cpp"
+    }
+  ]
+}

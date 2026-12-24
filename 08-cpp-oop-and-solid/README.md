@@ -1,5 +1,9 @@
 # C++ 面向对象设计与 SOLID 练习
 
+从仓库根目录运行 `.\tools\build.ps1 -Practice solid -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-solid/Debug/Debug/solid_practice.exe`。
+
+这一组比较接口调用与实现的对应关系，从一个职责和两个可替换实现开始，再读原组合示例。
+
 场景：结账流程使用可替换的折扣策略、支付接口和收据接口。样例可直接运行，并覆盖成功、拒付和无效订单。
 
 | 原则 | 本例位置/观察点 | 扩展练习 |

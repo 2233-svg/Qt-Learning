@@ -1,5 +1,9 @@
 # C++ 线程与进程练习：从入门到进阶
 
+从仓库根目录运行 `.\tools\build.ps1 -Practice concurrency -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-concurrency/Debug/Debug/concurrency_practice.exe`。
+
+这一组先观察 join 和 future 的结果，再分别运行原来的线程、同步、条件变量和线程池课，按输出顺序回看。
+
 这是一套可以逐步运行、阅读和改造的 C++20 小项目。示例先讲线程，再讲同步、任务抽象和线程池；进程部分演示创建子进程、管道通信和等待退出。Windows 使用 Win32 `CreateProcessW`，Linux/macOS 使用 `fork`、`exec`、`pipe`、`waitpid`。
 
 ## 目录

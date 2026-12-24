@@ -469,8 +469,10 @@ void WorkbenchWindow::buildInterface()
 
     auto* exerciseTabs = new QTabWidget;
     exerciseTabs->setObjectName(QStringLiteral("editorTabs"));
-    exerciseCode_ = new CodeEditor;
-    exerciseCode_->setPlaceholderText(QStringLiteral("在这里完成场景练习…"));
+    auto* exerciseEditor = new CodeEditor;
+    exerciseEditor->setTraceCompletionsEnabled(false);
+    exerciseCode_ = exerciseEditor;
+    exerciseCode_->setPlaceholderText(QStringLiteral("在这里完成场景练习。Ctrl+空格可打开补全。"));
     exerciseTabs->addTab(exerciseCode_, QStringLiteral("我的代码"));
 
     editors->addWidget(referenceTabs_);

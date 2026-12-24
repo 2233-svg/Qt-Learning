@@ -1,0 +1,107 @@
+{
+  "id": "game",
+  "title": "18 游戏开发",
+  "view": [
+    "帧推进与游戏状态",
+    "实体 / 逻辑帧",
+    "当前值",
+    "diagram"
+  ],
+  "originals": [
+    {
+      "source": "01-game-math/main.cpp",
+      "title": "数学模块",
+      "include": [
+        "include"
+      ]
+    },
+    {
+      "source": "02-fixed-step/main.cpp",
+      "title": "固定步长",
+      "include": [
+        "include"
+      ]
+    },
+    {
+      "source": "03-combat-inventory/main.cpp",
+      "title": "战斗与库存",
+      "include": [
+        "include"
+      ]
+    },
+    {
+      "source": "04-grid-pathfinding/main.cpp",
+      "title": "网格寻路",
+      "include": [
+        "include"
+      ]
+    },
+    {
+      "source": "05-snapshot-sync/main.cpp",
+      "title": "快照同步",
+      "include": [
+        "include"
+      ]
+    },
+    {
+      "source": "06-object-pool/main.cpp",
+      "title": "对象池",
+      "include": [
+        "include"
+      ]
+    },
+    {
+      "source": "07-qt-arena/rules_test.cpp",
+      "title": "竞技场规则",
+      "include": [
+        "include"
+      ]
+    }
+  ],
+  "materials": [
+    "[0-9][0-9]-*/*.cpp",
+    "[0-9][0-9]-*/README.md",
+    "**/README.md",
+    "01-*/**/*.cpp",
+    "02-*/**/*.cpp",
+    "03-*/**/*.cpp",
+    "04-*/**/*.cpp",
+    "05-*/**/*.cpp",
+    "06-*/**/*.cpp",
+    "07-*/**/*.cpp",
+    "08-*/README.md",
+    "学习进度.md",
+    "CMakeLists.txt",
+    "docs/*.md",
+    "docs/**/*.md",
+    "include/**/*.hpp",
+    "README.md",
+    "tools/**/*.ps1"
+  ],
+  "lessons": [
+    {
+      "id": "vector",
+      "title": "移动物体的二维位置",
+      "goal": "使用原项目的 Vec2 观察位移结果。",
+      "exercise": "把 move 的 y 改正，核对角色在哪个方向移动。",
+      "expected": "默认 x 增加 3，y 减少 1。",
+      "section": "位置更新",
+      "include": [
+        "include"
+      ],
+      "source": "workbench/lessons/vector.cpp"
+    },
+    {
+      "id": "timestep",
+      "title": "用固定时间步推进游戏",
+      "goal": "实际调用已有固定步长更新器。",
+      "exercise": "对比一帧 0.01 秒和一帧 0.04 秒触发的更新次数。",
+      "expected": "各次渲染间隔不同，但逻辑每次更新都用同一个 dt。",
+      "section": "逻辑时间步",
+      "include": [
+        "include"
+      ],
+      "source": "workbench/lessons/timestep.cpp"
+    }
+  ]
+}

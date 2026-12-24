@@ -1,6 +1,8 @@
 #include "mainwindow.hpp"
 #include "code_editor.hpp"
+#include "curriculum.hpp"
 #include "visual_canvas.hpp"
+#include "../../../common/qt_msvc_environment.hpp"
 
 #include <QComboBox>
 #include <QDir>
@@ -21,10 +23,6 @@
 #include <QStandardPaths>
 #include <QTabWidget>
 #include <QVBoxLayout>
-#include <QVersionNumber>
-
-#include <algorithm>
-#include <optional>
 
 #ifndef DSA_SOURCE_ROOT
 #define DSA_SOURCE_ROOT "."
@@ -47,130 +45,6 @@
 #ifndef DSA_MAKE_PROGRAM
 #define DSA_MAKE_PROGRAM ""
 #endif
-
-namespace {
-struct MsvcToolchainEnvironment {
-    QProcessEnvironment environment;
-    QString resourceCompiler;
-    QString manifestTool;
-};
-
-void prependEnvironmentPaths(QProcessEnvironment& environment,
-                             const QString& variable,
-                             const QStringList& paths)
-{
-    QStringList values;
-    for (const QString& path : paths) {
-        if (!path.isEmpty() && !values.contains(path, Qt::CaseInsensitive))
-            values.append(path);
-    }
-    const QString existing = environment.value(variable);
-    if (!existing.isEmpty())
-        values.append(existing);
-    if (!values.isEmpty())
-        environment.insert(variable, values.join(QLatin1Char(';')));
-}
-
-QString windowsKitRoot()
-{
-    const QString configured = qEnvironmentVariable("WindowsSdkDir");
-    if (!configured.isEmpty() && QDir(configured).exists())
-        return QDir(configured).absolutePath();
-
-    const QString programFilesX86 = qEnvironmentVariable("ProgramFiles(x86)");
-    if (!programFilesX86.isEmpty()) {
-        const QString candidate = QDir(programFilesX86).filePath(QStringLiteral("Windows Kits/10"));
-        if (QDir(candidate).exists())
-            return QDir(candidate).absolutePath();
-    }
-
-    const QString programFiles = qEnvironmentVariable("ProgramFiles");
-    if (!programFiles.isEmpty()) {
-        const QString candidate = QDir(programFiles).filePath(QStringLiteral("Windows Kits/10"));
-        if (QDir(candidate).exists())
-            return QDir(candidate).absolutePath();
-    }
-    return {};
-}
-
-QString newestWindowsKitVersion(const QString& sdkRoot)
-{
-    const QString configured = qEnvironmentVariable("WindowsSDKVersion")
-                                   .trimmed()
-                                   .remove(QLatin1Char('/'))
-                                   .remove(QLatin1Char('\\'));
-    const QDir includeRoot(QDir(sdkRoot).filePath(QStringLiteral("Include")));
-    if (!configured.isEmpty() && QDir(includeRoot.filePath(configured)).exists())
-        return configured;
-
-    QStringList versions = includeRoot.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
-    std::sort(versions.begin(), versions.end(), [](const QString& left, const QString& right) {
-        return QVersionNumber::fromString(left) > QVersionNumber::fromString(right);
-    });
-    for (const QString& version : versions) {
-        const QDir versionDirectory(includeRoot.filePath(version));
-        if (versionDirectory.exists(QStringLiteral("ucrt"))
-            && versionDirectory.exists(QStringLiteral("shared"))
-            && versionDirectory.exists(QStringLiteral("um"))) {
-            return version;
-        }
-    }
-    return {};
-}
-
-std::optional<MsvcToolchainEnvironment> discoverMsvcToolchain(const QString& compiler)
-{
-    if (compiler.isEmpty()
-        || !compiler.endsWith(QStringLiteral("cl.exe"), Qt::CaseInsensitive)) {
-        return std::nullopt;
-    }
-
-    QDir msvcVersionDirectory(QFileInfo(compiler).absolutePath());
-    if (!msvcVersionDirectory.cdUp() || !msvcVersionDirectory.cdUp()
-        || !msvcVersionDirectory.cdUp()) {
-        return std::nullopt;
-    }
-    const QString msvcInclude = msvcVersionDirectory.filePath(QStringLiteral("include"));
-    const QString msvcLibrary = msvcVersionDirectory.filePath(QStringLiteral("lib/x64"));
-    if (!QDir(msvcInclude).exists() || !QDir(msvcLibrary).exists())
-        return std::nullopt;
-
-    MsvcToolchainEnvironment result{QProcessEnvironment::systemEnvironment(), {}, {}};
-    const QString sdkRoot = windowsKitRoot();
-    if (sdkRoot.isEmpty())
-        return result;
-    const QString sdkVersion = newestWindowsKitVersion(sdkRoot);
-    if (sdkVersion.isEmpty())
-        return result;
-
-    const QDir sdk(sdkRoot);
-    const QString sdkInclude = sdk.filePath(QStringLiteral("Include/%1").arg(sdkVersion));
-    const QString sdkLibrary = sdk.filePath(QStringLiteral("Lib/%1").arg(sdkVersion));
-    const QString sdkBin = sdk.filePath(QStringLiteral("bin/%1/x64").arg(sdkVersion));
-    prependEnvironmentPaths(result.environment, QStringLiteral("PATH"),
-                            {QFileInfo(compiler).absolutePath(), sdkBin});
-    prependEnvironmentPaths(result.environment, QStringLiteral("INCLUDE"), {
-        msvcInclude,
-        QDir(sdkInclude).filePath(QStringLiteral("ucrt")),
-        QDir(sdkInclude).filePath(QStringLiteral("shared")),
-        QDir(sdkInclude).filePath(QStringLiteral("um")),
-        QDir(sdkInclude).filePath(QStringLiteral("winrt"))
-    });
-    prependEnvironmentPaths(result.environment, QStringLiteral("LIB"), {
-        msvcLibrary,
-        QDir(sdkLibrary).filePath(QStringLiteral("ucrt/x64")),
-        QDir(sdkLibrary).filePath(QStringLiteral("um/x64"))
-    });
-
-    const QString rc = QDir(sdkBin).filePath(QStringLiteral("rc.exe"));
-    const QString mt = QDir(sdkBin).filePath(QStringLiteral("mt.exe"));
-    if (QFile::exists(rc))
-        result.resourceCompiler = rc;
-    if (QFile::exists(mt))
-        result.manifestTool = mt;
-    return result;
-}
-} // namespace
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 {
@@ -198,7 +72,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         }
     });
     connect(&playbackTimer_, &QTimer::timeout, this, &MainWindow::stepFrame);
-    loadExampleCode();
+    loadChapter(0);
 }
 
 MainWindow::~MainWindow()
@@ -218,38 +92,40 @@ void MainWindow::buildUi()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
+    auto* navigation = new QWidget(root);
+    navigation->setObjectName(QStringLiteral("lessonNavigation"));
+    auto* navigationLayout = new QHBoxLayout(navigation);
+    navigationLayout->setContentsMargins(12, 8, 12, 8);
+    chapterPicker_ = new QComboBox;
+    chapterPicker_->setObjectName(QStringLiteral("chapterPicker"));
+    chapterPicker_->setAccessibleName(QStringLiteral("章节"));
+    for (qsizetype index = 0; index < curriculum::chapters.size(); ++index) {
+        chapterPicker_->addItem(QStringLiteral("%1 · %2").arg(index + 1)
+                                    .arg(QString::fromUtf8(curriculum::chapters.at(index).title)));
+    }
+    lessonPicker_ = new QComboBox;
+    lessonPicker_->setObjectName(QStringLiteral("lessonPicker"));
+    lessonPicker_->setAccessibleName(QStringLiteral("本章课时"));
+    lessonPicker_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    lessonPicker_->setMinimumContentsLength(18);
+    previousLessonButton_ = new QPushButton(QStringLiteral("上一课"));
+    nextLessonButton_ = new QPushButton(QStringLiteral("下一课"));
+    navigationLayout->addWidget(chapterPicker_);
+    navigationLayout->addWidget(lessonPicker_, 1);
+    navigationLayout->addWidget(previousLessonButton_);
+    navigationLayout->addWidget(nextLessonButton_);
+    layout->addWidget(navigation);
+
+    lessonGuide_ = new QLabel;
+    lessonGuide_->setObjectName(QStringLiteral("lessonGuide"));
+    lessonGuide_->setTextFormat(Qt::RichText);
+    lessonGuide_->setWordWrap(true);
+    layout->addWidget(lessonGuide_);
+
     auto* toolbar = new QWidget(root);
     toolbar->setObjectName(QStringLiteral("toolbar"));
     auto* controls = new QHBoxLayout(toolbar);
     controls->setContentsMargins(12, 8, 12, 8);
-    algorithmPicker_ = new QComboBox;
-    algorithmPicker_->addItems({QStringLiteral("二叉搜索树 · 插入节点"),
-                                QStringLiteral("二叉搜索树 · 查找路径"),
-                                QStringLiteral("插入排序 · 比较交换"),
-                                QStringLiteral("图 · BFS 队列"),
-                                QStringLiteral("数组 · 线性查找"),
-                                QStringLiteral("数组 · 二分查找"),
-                                QStringLiteral("排序 · 自底向上归并"),
-                                QStringLiteral("线性结构 · 括号栈"),
-                                QStringLiteral("线性结构 · 环形队列"),
-                                QStringLiteral("动态规划 · LCS"),
-                                QStringLiteral("动态规划 · 0/1 背包"),
-                                QStringLiteral("哈希表 · 开放寻址"),
-                                QStringLiteral("堆 · 最小堆"),
-                                QStringLiteral("树 · AVL 插入与旋转"),
-                                QStringLiteral("图 · 拓扑排序"),
-                                QStringLiteral("图 · Dijkstra 最短路"),
-                                QStringLiteral("查找 · 二分重复值与边界"),
-                                QStringLiteral("排序 · 稳定记录与比较次数"),
-                                QStringLiteral("线性结构 · 队列接口与异常"),
-                                QStringLiteral("树 · BST 删除与 AVL 高度对比"),
-                                QStringLiteral("图 · DFS 与连通分量"),
-                                QStringLiteral("图 · Bellman-Ford 负权边"),
-                                QStringLiteral("动态规划 · LCS 恢复序列"),
-                                QStringLiteral("动态规划 · 背包恢复方案"),
-                                QStringLiteral("动态规划 · 找零贪心反例"),
-                                QStringLiteral("测试 · 随机对拍与边界用例")});
-    algorithmPicker_->setMinimumWidth(240);
     valueInput_ = new QSpinBox;
     valueInput_->setRange(-999, 999);
     valueInput_->setValue(5);
@@ -257,16 +133,16 @@ void MainWindow::buildUi()
     runButton_ = new QPushButton(QStringLiteral("编译并运行"));
     stepButton_ = new QPushButton(QStringLiteral("单步"));
     playButton_ = new QPushButton(QStringLiteral("播放"));
-    resetButton_ = new QPushButton(QStringLiteral("重置示例"));
+    resetButton_ = new QPushButton(QStringLiteral("重置本课代码"));
     auto* speed = new QSpinBox;
     speed->setRange(100, 2000);
     speed->setSingleStep(100);
     speed->setValue(650);
     speed->setSuffix(QStringLiteral(" ms/步"));
 
-    controls->addWidget(new QLabel(QStringLiteral("算法")));
-    controls->addWidget(algorithmPicker_);
-    controls->addWidget(new QLabel(QStringLiteral("节点 / 查找值")));
+    auto* inputLabel = new QLabel(QStringLiteral("练习输入值"));
+    inputLabel->setBuddy(valueInput_);
+    controls->addWidget(inputLabel);
     controls->addWidget(valueInput_);
     controls->addWidget(runButton_);
     controls->addWidget(stepButton_);
@@ -281,7 +157,7 @@ void MainWindow::buildUi()
     auto* codePanel = new QWidget(workspace);
     auto* codeLayout = new QVBoxLayout(codePanel);
     codeLayout->setContentsMargins(10, 10, 6, 10);
-    auto* codeTitle = new QLabel(QStringLiteral("算法代码 · 可以直接修改"));
+    auto* codeTitle = new QLabel(QStringLiteral("本课代码 · Ctrl+空格补全"));
     codeTitle->setObjectName(QStringLiteral("panelTitle"));
     codeEditor_ = new CodeEditor;
     codeEditor_->setObjectName(QStringLiteral("codeEditor"));
@@ -324,7 +200,8 @@ void MainWindow::buildUi()
 
     setStyleSheet(QStringLiteral(R"css(
         QMainWindow, QWidget { background: #252526; color: #e7e7ed; font-family: "Segoe UI", "Microsoft YaHei UI"; }
-        #toolbar { background: #2d2d30; border-bottom: 1px solid #414146; }
+        #toolbar, #lessonNavigation { background: #2d2d30; border-bottom: 1px solid #414146; }
+        #lessonGuide { background: #302942; border-bottom: 1px solid #564768; padding: 9px 14px; }
         #panelTitle { color: #f1f1f5; font-weight: 600; padding: 3px; }
         #statusLabel { background: #302942; border: 1px solid #564768; border-radius: 3px; padding: 9px; }
         QComboBox, QSpinBox, QPushButton { background: #333337; border: 1px solid #505057; border-radius: 3px; padding: 5px 9px; }
@@ -336,9 +213,17 @@ void MainWindow::buildUi()
         QSlider::handle:horizontal { background: #b59ae8; width: 12px; margin: -5px 0; border-radius: 6px; }
     )css"));
 
-    connect(algorithmPicker_, &QComboBox::currentTextChanged, this, [this] {
+    connect(chapterPicker_, &QComboBox::currentIndexChanged, this, [this](int index) {
+        loadChapter(index);
+    });
+    connect(lessonPicker_, &QComboBox::currentIndexChanged, this, [this] {
         loadExampleCode();
     });
+    connect(codeEditor_, &QPlainTextEdit::textChanged, this, [this] {
+        updateLessonControls(!runButton_->isEnabled());
+    });
+    connect(previousLessonButton_, &QPushButton::clicked, this, [this] { moveLesson(-1); });
+    connect(nextLessonButton_, &QPushButton::clicked, this, [this] { moveLesson(1); });
     connect(runButton_, &QPushButton::clicked, this, &MainWindow::startRun);
     connect(stepButton_, &QPushButton::clicked, this, [this] {
         stopPlayback();
@@ -346,7 +231,8 @@ void MainWindow::buildUi()
     });
     connect(playButton_, &QPushButton::clicked, this, &MainWindow::togglePlayback);
     connect(resetButton_, &QPushButton::clicked, this, [this] {
-        codeEditor_->setPlainText(exampleCode(currentAlgorithm()));
+        codeEditor_->setPlainText(exampleCode());
+        codeEditor_->document()->setModified(true);
         saveCode();
         resetView();
     });
@@ -363,21 +249,61 @@ void MainWindow::buildUi()
     });
 }
 
-QString MainWindow::currentAlgorithm() const
+void MainWindow::loadChapter(int chapterIndex, int lessonIndex)
 {
-    return algorithmPicker_->currentText();
+    const QSignalBlocker blockLessonSignals(lessonPicker_);
+    lessonPicker_->clear();
+    const auto& lessons = curriculum::chapters.at(chapterIndex).lessons;
+    for (qsizetype index = 0; index < lessons.size(); ++index) {
+        lessonPicker_->addItem(QStringLiteral("%1/%2 · %3").arg(index + 1).arg(lessons.size())
+                                   .arg(QString::fromUtf8(lessons.at(index).title)));
+    }
+    lessonPicker_->setCurrentIndex(lessonIndex);
+    loadExampleCode();
 }
 
-QString MainWindow::exampleCode(const QString& algorithm) const
+void MainWindow::moveLesson(int offset)
 {
-    QFile file(packagedExercisePath(algorithm));
+    const int lessonIndex = lessonPicker_->currentIndex() + offset;
+    if (lessonIndex >= 0 && lessonIndex < lessonPicker_->count()) {
+        lessonPicker_->setCurrentIndex(lessonIndex);
+        return;
+    }
+
+    const int chapterIndex = chapterPicker_->currentIndex() + offset;
+    if (chapterIndex < 0 || chapterIndex >= chapterPicker_->count())
+        return;
+    const QSignalBlocker blockChapterSignals(chapterPicker_);
+    chapterPicker_->setCurrentIndex(chapterIndex);
+    const auto nextLesson = offset > 0 ? 0 : curriculum::chapters.at(chapterIndex).lessons.size() - 1;
+    loadChapter(chapterIndex, static_cast<int>(nextLesson));
+}
+
+void MainWindow::updateLessonControls(bool busy)
+{
+    const int chapterIndex = chapterPicker_->currentIndex();
+    const int lessonIndex = lessonPicker_->currentIndex();
+    chapterPicker_->setEnabled(!busy);
+    lessonPicker_->setEnabled(!busy);
+    previousLessonButton_->setEnabled(!busy && (chapterIndex > 0 || lessonIndex > 0));
+    nextLessonButton_->setEnabled(!busy && (chapterIndex + 1 < chapterPicker_->count()
+                                            || lessonIndex + 1 < lessonPicker_->count()));
+    valueInput_->setEnabled(!busy && !codeEditor_->document()
+        ->find(QStringLiteral("@NODE_VALUE@"), 0, QTextDocument::FindCaseSensitively).isNull());
+}
+
+QString MainWindow::exampleCode() const
+{
+    const auto& lesson = curriculum::chapters.at(chapterPicker_->currentIndex())
+                             .lessons.at(lessonPicker_->currentIndex());
+    QFile file(QDir(QStringLiteral(DSA_SOURCE_ROOT)).filePath(
+        QStringLiteral("workbench/exercises/") + QString::fromLatin1(lesson.fileName)));
     return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString{};
 }
 
-QString MainWindow::legacyExampleCode(const QString& algorithm) const
+QString MainWindow::legacyExampleCode(int lessonId) const
 {
-    const int index = algorithmPicker_->findText(algorithm);
-    if (index == 0) {
+    if (lessonId == 0) {
         return QStringLiteral(R"cpp(#include "trace_api.hpp"
 
 int main()
@@ -393,7 +319,7 @@ int main()
 }
 )cpp");
     }
-    if (index == 1) {
+    if (lessonId == 1) {
         return QStringLiteral(R"cpp(#include "trace_api.hpp"
 
 int main()
@@ -407,7 +333,7 @@ int main()
 }
 )cpp");
     }
-    if (index == 2) {
+    if (lessonId == 2) {
         return QStringLiteral(R"cpp(#include "trace_api.hpp"
 
 int main()
@@ -418,7 +344,7 @@ int main()
 }
 )cpp");
     }
-    if (index == 3) {
+    if (lessonId == 3) {
         return QStringLiteral(R"cpp(#include "trace_api.hpp"
 
 int main()
@@ -432,52 +358,21 @@ int main()
     return {};
 }
 
-QString MainWindow::packagedExercisePath(const QString& algorithm) const
-{
-    static const QStringList files{
-        QStringLiteral("00_bst_insert.cpp"),
-        QStringLiteral("01_bst_search.cpp"),
-        QStringLiteral("02_insertion_sort.cpp"),
-        QStringLiteral("03_bfs.cpp"),
-        QStringLiteral("04_linear_search.cpp"),
-        QStringLiteral("05_binary_search.cpp"),
-        QStringLiteral("06_merge_sort.cpp"),
-        QStringLiteral("07_bracket_stack.cpp"),
-        QStringLiteral("08_ring_queue.cpp"),
-        QStringLiteral("09_lcs.cpp"),
-        QStringLiteral("10_knapsack.cpp"),
-        QStringLiteral("11_open_addressing_hash.cpp"),
-        QStringLiteral("12_min_heap.cpp"),
-        QStringLiteral("13_avl_insert.cpp"),
-        QStringLiteral("14_topological_sort.cpp"),
-        QStringLiteral("15_dijkstra.cpp"),
-        QStringLiteral("16_binary_search_duplicates.cpp"),
-        QStringLiteral("17_stable_records.cpp"),
-        QStringLiteral("18_ring_queue_full.cpp"),
-        QStringLiteral("19_bst_delete_and_height.cpp"),
-        QStringLiteral("20_dfs_components.cpp"),
-        QStringLiteral("21_bellman_ford.cpp"),
-        QStringLiteral("22_lcs_reconstruct.cpp"),
-        QStringLiteral("23_knapsack_reconstruct.cpp"),
-        QStringLiteral("24_coin_change.cpp"),
-        QStringLiteral("25_randomized_checks.cpp")};
-    const int index = algorithmPicker_->findText(algorithm);
-    if (index < 0 || index >= files.size())
-        return {};
-    return QDir(QStringLiteral(DSA_SOURCE_ROOT)).filePath(
-        QStringLiteral("workbench/exercises/") + files.at(index));
-}
-
 void MainWindow::loadExampleCode()
 {
-    if (!loadedAlgorithm_.isEmpty())
-        saveCode();
-    loadedAlgorithm_ = currentAlgorithm();
-    QFile file(codePath(loadedAlgorithm_));
-    QString source = exampleCode(loadedAlgorithm_);
+    saveCode();
+    const auto& lesson = curriculum::chapters.at(chapterPicker_->currentIndex())
+                             .lessons.at(lessonPicker_->currentIndex());
+    loadedLessonId_ = lesson.id();
+    lessonGuide_->setText(QStringLiteral("<b>本课目标</b>　%1<br><b>动手试试</b>　%2<br><b>画布观察</b>　%3")
+                              .arg(QString::fromUtf8(lesson.goal).toHtmlEscaped(),
+                                   QString::fromUtf8(lesson.exercise).toHtmlEscaped(),
+                                   QString::fromUtf8(lesson.observation).toHtmlEscaped()));
+    QFile file(codePath(loadedLessonId_));
+    QString source = exampleCode();
     if (file.open(QIODevice::ReadOnly)) {
         const QString savedCode = QString::fromUtf8(file.readAll());
-        const QString legacySource = legacyExampleCode(loadedAlgorithm_);
+        const QString legacySource = legacyExampleCode(loadedLessonId_);
         QString withoutExplanatoryComments = source;
         static const QStringList explanatoryComments{
             QStringLiteral("// trace_api.hpp 提供工作台的可视化辅助接口，trace:: 函数会把算法状态快照发送到右侧画布。"),
@@ -501,27 +396,28 @@ void MainWindow::loadExampleCode()
             source = savedCode;
     }
     codeEditor_->setPlainText(source);
+    updateLessonControls(false);
     resetView();
 }
 
-QString MainWindow::codePath(const QString& algorithm) const
+QString MainWindow::codePath(int lessonId) const
 {
     return QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
-        .filePath(QStringLiteral("exercises/algorithm_%1.cpp")
-                      .arg(algorithmPicker_->findText(algorithm)));
+        .filePath(QStringLiteral("exercises/algorithm_%1.cpp").arg(lessonId));
 }
 
 void MainWindow::saveCode()
 {
-    if (loadedAlgorithm_.isEmpty())
+    if (loadedLessonId_ < 0 || !codeEditor_->document()->isModified())
         return;
-    writeTextFile(codePath(loadedAlgorithm_), codeEditor_->toPlainText());
+    if (writeTextFile(codePath(loadedLessonId_), codeEditor_->toPlainText()))
+        codeEditor_->document()->setModified(false);
 }
 
 QString MainWindow::runnerRoot() const
 {
     return QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
-        .filePath(QStringLiteral("runner/algorithm_%1").arg(algorithmPicker_->currentIndex()));
+        .filePath(QStringLiteral("runner/algorithm_%1").arg(loadedLessonId_));
 }
 
 bool MainWindow::writeTextFile(const QString& path, const QString& contents) const
@@ -618,7 +514,7 @@ void MainWindow::startRun()
         arguments << QStringLiteral("-DCMAKE_MAKE_PROGRAM=") + makeProgram;
 
     QProcessEnvironment processEnvironment = QProcessEnvironment::systemEnvironment();
-    if (const auto msvc = discoverMsvcToolchain(compiler)) {
+    if (const auto msvc = qt_msvc::discoverMsvcToolchain(compiler)) {
         processEnvironment = msvc->environment;
         if (!msvc->resourceCompiler.isEmpty())
             arguments << QStringLiteral("-DCMAKE_RC_COMPILER=") + msvc->resourceCompiler;
@@ -628,7 +524,6 @@ void MainWindow::startRun()
     process_.setProcessEnvironment(processEnvironment);
 
     setBusy(true);
-    buildLog_->clear();
     outputTabs_->setCurrentWidget(buildLog_);
     appendLog(QStringLiteral("CMake 配置中…"));
     startProcess(ProcessStep::Configure, arguments);
@@ -726,7 +621,10 @@ void MainWindow::handleProcessFinished(int exitCode, QProcess::ExitStatus status
     if (processStep_ == ProcessStep::Execute && status == QProcess::NormalExit && exitCode == 0) {
         appendLog(QStringLiteral("算法执行完成。可用单步或播放回看全部帧。"));
         outputTabs_->setCurrentWidget(eventLog_);
-        statusLabel_->setText(QStringLiteral("共捕获 %1 个执行步骤").arg(frames_.size()));
+        if (frames_.empty())
+            statusLabel_->setText(QStringLiteral("执行完成。调用 trace:: 函数可将步骤发送到画布。"));
+        else
+            showFrame(0);
     } else {
         appendLog(QStringLiteral("运行失败，退出码 %1。请查看构建与运行日志。")
             .arg(exitCode));
@@ -760,7 +658,6 @@ void MainWindow::togglePlayback()
             showFrame(0);
         playButton_->setText(QStringLiteral("暂停"));
         playbackTimer_.start();
-        stepFrame();
     }
 }
 
@@ -794,9 +691,8 @@ void MainWindow::appendLog(const QString& message)
 
 void MainWindow::setBusy(bool busy)
 {
-    algorithmPicker_->setEnabled(!busy);
-    valueInput_->setEnabled(!busy);
     runButton_->setEnabled(!busy);
+    updateLessonControls(busy);
     stepButton_->setEnabled(!busy);
     resetButton_->setEnabled(!busy);
     if (busy)
@@ -811,6 +707,8 @@ void MainWindow::resetView()
     pendingOutput_.clear();
     pendingBuildOutput_.clear();
     eventLog_->clear();
+    buildLog_->clear();
+    outputTabs_->setCurrentWidget(eventLog_);
     canvas_->clear();
     const QSignalBlocker timelineBlocker(timeline_);
     timeline_->setRange(0, 0);

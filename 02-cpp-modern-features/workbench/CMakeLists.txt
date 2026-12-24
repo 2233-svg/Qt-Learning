@@ -9,9 +9,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
 
+set(editor "${CMAKE_CURRENT_LIST_DIR}/../../03-cpp-data-structures-and-algorithms/workbench/src")
 add_executable(modern_cpp_workbench
-    src/code_editor.cpp
-    src/code_editor.hpp
+    "${editor}/code_editor.cpp"
+    "${editor}/code_editor.hpp"
     src/feature_canvas.cpp
     src/feature_canvas.hpp
     src/main.cpp
@@ -20,6 +21,7 @@ add_executable(modern_cpp_workbench
     src/scenario_catalog.hpp
     src/scenario_context.hpp
 )
+target_include_directories(modern_cpp_workbench PRIVATE "${editor}")
 target_link_libraries(modern_cpp_workbench PRIVATE Qt6::Widgets)
 qt_learning_deploy_runtime(modern_cpp_workbench)
 

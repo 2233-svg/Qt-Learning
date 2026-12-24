@@ -1,5 +1,9 @@
 # C++ 工程构建与依赖管理练习
 
+从仓库根目录运行 `.\tools\build.ps1 -Practice engineering -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-engineering/Debug/Debug/engineering_practice.exe`。
+
+这一组把库调用结果和源码、库、消费者的依赖关系放在编译流程旁，用小改动比对组件边界。
+
 本项目将一个小型库 `practice_core` 拆成 public header + implementation，提供 alias target、安装导出、版本兼容 package config、consumer、Preset、CI 和可选 sanitizer。
 
 ```powershell

@@ -4,6 +4,7 @@
 #include <QPainter>
 #include <QPolygonF>
 #include <QStringList>
+#include <QVector>
 
 #include <algorithm>
 #include <cmath>
@@ -191,6 +192,87 @@ void drawSequence(QPainter& painter, const QRectF& area, const QJsonObject& fram
     }
 }
 
+void drawLinkedList(QPainter& painter, const QRectF& area, const QJsonObject& frame)
+{
+    const QJsonArray values = frame.value(QStringLiteral("values")).toArray();
+    const auto count = values.size();
+    const qreal pitch = qMin(120.0, area.width() / (count + 1));
+    const qreal width = pitch * 0.68;
+    const qreal firstX = area.center().x() - (pitch * count + width) / 2;
+    const qreal y = area.center().y();
+    for (qsizetype index = 0; index <= count; ++index) {
+        const qreal x = firstX + index * pitch;
+        const QRectF box(x, y - 23, width, 46);
+        if (index == 0) {
+            painter.setPen(muted);
+            painter.drawText(QRectF(x, y - 50, width, 22), Qt::AlignCenter, QStringLiteral("head"));
+        }
+        if (index == count) {
+            const QString end = frame.value(QStringLiteral("cycle")).toBool()
+                ? QStringLiteral("成环") : QStringLiteral("nullptr");
+            cell(painter, box, end, false, false, true);
+            break;
+        }
+        cell(painter, box, QString::number(values.at(index).toInt()), index == 0);
+        painter.setPen(QPen(edgeColor, 1.5));
+        const QPointF arrow(x + pitch - 3, y);
+        const qreal tip = qMin(5.0, pitch * 0.1);
+        painter.drawLine(QPointF(box.right() + 2, y), arrow);
+        painter.drawLine(arrow, arrow - QPointF(tip, tip));
+        painter.drawLine(arrow, arrow - QPointF(tip, -tip));
+    }
+}
+
+void drawPlot(QPainter& painter, const QRectF& area, const QJsonObject& frame)
+{
+    const auto data = frame.value("points").toArray();
+    if (data.isEmpty())
+        return;
+
+    QVector<QPointF> points;
+    for (const auto& item : data) {
+        const auto pair = item.toArray();
+        points.push_back(QPointF(pair.at(0).toDouble(), pair.at(1).toDouble()));
+    }
+
+    const auto [minX, maxX] = std::minmax_element(points.begin(), points.end(),
+        [](const QPointF& a, const QPointF& b) { return a.x() < b.x(); });
+    const auto [minY, maxY] = std::minmax_element(points.begin(), points.end(),
+        [](const QPointF& a, const QPointF& b) { return a.y() < b.y(); });
+    const auto bounds = frame.value("bounds").toArray();
+    const auto xMin = bounds.size() == 4 ? bounds.at(0).toDouble() : minX->x();
+    const auto xMax = bounds.size() == 4 ? bounds.at(1).toDouble() : maxX->x();
+    const auto yMin = bounds.size() == 4 ? bounds.at(2).toDouble() : minY->y();
+    const auto yMax = bounds.size() == 4 ? bounds.at(3).toDouble() : maxY->y();
+    const auto xRange = xMax > xMin ? xMax - xMin : 1.0;
+    const auto yRange = yMax > yMin ? yMax - yMin : 1.0;
+    const QRectF graph = area.adjusted(36, 18, -18, -26);
+    const auto x = [&](qreal value) {
+        return graph.left() + (value - xMin) / xRange * graph.width();
+    };
+    const auto y = [&](qreal value) {
+        return graph.bottom() - (value - yMin) / yRange * graph.height();
+    };
+
+    painter.setPen(edgeColor);
+    painter.drawLine(graph.topLeft(), graph.bottomLeft());
+    painter.drawLine(graph.bottomLeft(), graph.bottomRight());
+    painter.setPen(muted);
+    painter.drawText(QPointF(area.left(), graph.top()), QString::number(yMax, 'g', 5));
+    painter.drawText(QPointF(area.left(), graph.bottom()), QString::number(yMin, 'g', 5));
+    painter.drawText(QPointF(graph.left(), graph.bottom() + 18), QString::number(xMin, 'g', 5));
+    painter.drawText(QPointF(graph.right() - 26, graph.bottom() + 18), QString::number(xMax, 'g', 5));
+
+    QPolygonF line;
+    for (const QPointF& point : points)
+        line << QPointF(x(point.x()), y(point.y()));
+    painter.setClipRect(graph.adjusted(-5, -5, 5, 5));
+    painter.setPen(QPen(accent, 2));
+    painter.drawPolyline(line);
+    painter.setBrush(accent);
+    painter.drawEllipse(line.last(), 5, 5);
+}
+
 void drawRecords(QPainter& painter, const QRectF& area, const QJsonObject& frame)
 {
     const QJsonArray items = frame.value("items").toArray();
@@ -274,7 +356,7 @@ void drawGraph(QPainter& painter, QRectF area, const QJsonObject& frame)
     const auto path = frame.value("path").toArray();
     const bool directed = frame.value("directed").toBool();
     const int active = frame.value("active").toInt(-1);
-    const int count = static_cast<int>(visited.size());
+    const int count = frame.value("vertexCount").toInt(static_cast<int>(visited.size()));
     if (count == 0)
         return;
 
@@ -331,8 +413,9 @@ void drawGraph(QPainter& painter, QRectF area, const QJsonObject& frame)
 
     const QString metric = frame.value("metric").toString();
     for (int index = 0; index < count; ++index) {
+        const bool wasVisited = index < visited.size() && visited[index].toBool();
         circle(painter, points[index], nodeRadius, QString::number(index),
-               index == active, index != active && visited[index].toBool());
+               index == active, index != active && wasVisited);
         if (index < distances.size()) {
             const int distance = distances[index].toInt();
             const QString value = distance < 0 ? QStringLiteral("∞") : QString::number(distance);
@@ -397,6 +480,10 @@ void VisualCanvas::paintEvent(QPaintEvent*)
         drawMatrix(painter, area, frame_);
     else if (kind == QStringLiteral("records"))
         drawRecords(painter, area, frame_);
+    else if (kind == QStringLiteral("plot"))
+        drawPlot(painter, area, frame_);
+    else if (kind == QStringLiteral("list"))
+        drawLinkedList(painter, area, frame_);
     else if (kind == QStringLiteral("array") || kind == QStringLiteral("stack")
              || kind == QStringLiteral("ring") || kind == QStringLiteral("hash"))
         drawSequence(painter, area, frame_, kind);

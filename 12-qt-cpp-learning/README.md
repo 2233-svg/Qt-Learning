@@ -1,5 +1,9 @@
 # Qt C++ 从入门到精通：官方文档路线与练习
 
+从仓库根目录运行 `.\tools\build.ps1 -Practice qt -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-qt/Debug/Debug/qt_practice.exe`。
+
+这一组用真实按钮的 clicked 信号和 Qt 模型做短实验。按钮由程序离屏渲染，便于对照动作前后的控件状态。
+
 这是一个循序渐进的 **Qt 6.5+ / C++17** 学习工程。主程序只依赖 Qt Widgets；网络、SQL、线程和 Qt Quick 实验分别通过 CMake 开关启用。代码按 Qt 官方文档推荐的 API 用法编写，官方文档是规范来源；每章的链接指向 Qt 6 文档。
 
 ## 环境与启动

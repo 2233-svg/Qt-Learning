@@ -1,0 +1,105 @@
+[
+  {
+    "id": "git",
+    "folder": "00-git-practice",
+    "workbench": "00-git-practice/workbench"
+  },
+  {
+    "id": "basics",
+    "folder": "01-cpp-basics-notes",
+    "workbench": "01-cpp-basics-notes/workbench"
+  },
+  {
+    "id": "modern",
+    "folder": "02-cpp-modern-features"
+  },
+  {
+    "id": "algorithms",
+    "folder": "03-cpp-data-structures-and-algorithms"
+  },
+  {
+    "id": "gtest",
+    "folder": "04-gtest-practice",
+    "workbench": "04-gtest-practice/workbench"
+  },
+  {
+    "id": "io",
+    "folder": "05-cpp-file-io-practice",
+    "workbench": "05-cpp-file-io-practice/workbench"
+  },
+  {
+    "id": "concurrency",
+    "folder": "06-cpp-concurrency-practice",
+    "workbench": "06-cpp-concurrency-practice/workbench"
+  },
+  {
+    "id": "networking",
+    "folder": "07-cpp-networking-practice",
+    "workbench": "07-cpp-networking-practice/workbench"
+  },
+  {
+    "id": "solid",
+    "folder": "08-cpp-oop-and-solid",
+    "workbench": "08-cpp-oop-and-solid/workbench"
+  },
+  {
+    "id": "engineering",
+    "folder": "09-cpp-engineering-and-dependencies",
+    "workbench": "09-cpp-engineering-and-dependencies/workbench"
+  },
+  {
+    "id": "robustness",
+    "folder": "10-cpp-security-and-robustness",
+    "workbench": "10-cpp-security-and-robustness/workbench"
+  },
+  {
+    "id": "tasks",
+    "folder": "11-cpp-task-manager",
+    "workbench": "11-cpp-task-manager/workbench"
+  },
+  {
+    "id": "qt",
+    "folder": "12-qt-cpp-learning",
+    "workbench": "12-qt-cpp-learning/workbench"
+  },
+  {
+    "id": "studio",
+    "folder": "13-qt-learning-studio",
+    "workbench": "13-qt-learning-studio/workbench"
+  },
+  {
+    "id": "edge",
+    "folder": "14-qt-frontier-projects/01-edge-observatory",
+    "workbench": "14-qt-frontier-projects/01-edge-observatory/workbench"
+  },
+  {
+    "id": "vault",
+    "folder": "14-qt-frontier-projects/02-local-knowledge-vault",
+    "workbench": "14-qt-frontier-projects/02-local-knowledge-vault/workbench"
+  },
+  {
+    "id": "agent",
+    "folder": "14-qt-frontier-projects/03-agent-workbench",
+    "workbench": "14-qt-frontier-projects/03-agent-workbench/workbench"
+  },
+  {
+    "id": "architecture",
+    "folder": "15-computer-architecture-and-assembly",
+    "workbench": "15-computer-architecture-and-assembly/workbench"
+  },
+  {
+    "id": "workplace",
+    "folder": "16-workplace-cpp-practice",
+    "workbench": "16-workplace-cpp-practice/workbench"
+  },
+  {
+    "id": "gpu",
+    "folder": "17-qt-desktop-to-gpu",
+    "workbench": "17-qt-desktop-to-gpu/workbench"
+  },
+  {
+    "id": "game",
+    "folder": "18-game-development",
+    "workbench": "18-game-development/workbench"
+  }
+]

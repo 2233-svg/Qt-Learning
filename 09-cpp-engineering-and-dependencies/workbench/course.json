@@ -1,0 +1,86 @@
+{
+  "id": "engineering",
+  "title": "09 工程化与依赖",
+  "view": [
+    "构建与依赖",
+    "阶段 / 接口",
+    "观察结果",
+    "diagram"
+  ],
+  "originals": [
+    {
+      "source": "examples/consumer.cpp",
+      "title": "原库消费者",
+      "extra": [
+        "src/math.cpp"
+      ],
+      "include": [
+        "include"
+      ]
+    },
+    {
+      "source": "tests/core_tests.cpp",
+      "title": "原库边界自检",
+      "extra": [
+        "src/math.cpp"
+      ],
+      "include": [
+        "include"
+      ],
+      "expected": "自检正常退出表示断言均满足，失败会显示在构建与运行日志。"
+    },
+    {
+      "source": "examples/algorithm_benchmark.cpp",
+      "title": "原算法 · 比较复杂度和实际耗时",
+      "args": [],
+      "extra": [],
+      "include": [
+        "include"
+      ]
+    }
+  ],
+  "materials": [
+    "**/README.md",
+    "cmake/**/*.cmake",
+    "CMakeLists.txt",
+    "CMakePresets.json",
+    "docs/*.md",
+    "docs/**/*.md",
+    "examples/*.cpp",
+    "examples/**/*.cpp",
+    "include/**/*.hpp",
+    "package-smoke/**/*.cpp",
+    "package-smoke/CMakeLists.txt",
+    "README.md",
+    "src/**/*.cpp",
+    "tests/*.cpp",
+    "tests/**/*.cpp",
+    "vcpkg.json"
+  ],
+  "lessons": [
+    {
+      "id": "library",
+      "title": "通过头文件调用库函数",
+      "goal": "用仓库库函数观察解析的成功与失败。",
+      "exercise": "将 99 改成仓库规则不接受的输入。",
+      "expected": "两个输入各出一帧，不能把失败值当成有效分数。",
+      "section": "库接口",
+      "extra": [
+        "src/math.cpp"
+      ],
+      "include": [
+        "include"
+      ],
+      "source": "workbench/lessons/library.cpp"
+    },
+    {
+      "id": "dependencies",
+      "title": "读取一条构建依赖链",
+      "goal": "用有向边表示源文件、库和消费者。",
+      "exercise": "先判断如果库变了，最终消费者为什么要重新链接。",
+      "expected": "依次显示源文件到库、库到消费者的关系。",
+      "section": "构建依赖图",
+      "source": "workbench/lessons/dependencies.cpp"
+    }
+  ]
+}

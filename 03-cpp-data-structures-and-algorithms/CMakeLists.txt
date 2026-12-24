@@ -104,6 +104,7 @@ if(BUILD_DSA_WORKBENCH)
         workbench/src/main.cpp
         workbench/src/code_editor.cpp
         workbench/src/code_editor.hpp
+        workbench/src/curriculum.hpp
         workbench/src/mainwindow.cpp
         workbench/src/mainwindow.hpp
         workbench/src/visual_canvas.cpp

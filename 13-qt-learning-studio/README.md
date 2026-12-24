@@ -1,5 +1,9 @@
 # Qt Learning Studio：从零手敲课程
 
+从仓库根目录运行 `.\tools\build.ps1 -Practice studio -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-studio/Debug/Debug/studio_practice.exe`。
+
+这个练习入口提供空窗口和会话模型观察，原课程的界面设计、手敲顺序和主工程保持自己的节奏。
+
 这是一个学习工程，不是交付给你直接运行的成品。`src/` 只保留能编译的空窗口骨架和待完成文件；第 01–16 课的完整实现代码按阶段写在 `docs/` 中。请先看设计参考，再逐课阅读、理解并亲手输入，不要把整段代码一次性复制进工程。
 
 ## 学习顺序

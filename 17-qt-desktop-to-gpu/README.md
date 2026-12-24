@@ -1,5 +1,9 @@
 # 从 Qt 桌面到 GPU：按用途安排的 8 节进阶练习
 
+从仓库根目录运行 `.\tools\build.ps1 -Practice gpu -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-gpu/Debug/Debug/gpu_practice.exe`。
+
+这一组先观察二维顶点变换，再看 SQLite 事务结果和原 CPU 侧的实验。真实 GPU 渲染与着色器实践从原工程运行。
+
 这套课接在基础 C++、Qt Widgets 和第 16 模块之后。先把一个桌面应用的数据、异步和错误处理做完整，再研究它为什么快、机器怎样执行，最后进入图形编程。
 
 学习顺序按依赖和实用程度排，不按方向名称排。每个编号目录都有能运行的参考代码，以及你需要自己完成的练习。它们是独立实验，尚未合成一个完整产品。

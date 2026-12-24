@@ -1,5 +1,9 @@
 # C++ / Qt 工作实践补充
 
+从仓库根目录运行 `.\tools\build.ps1 -Practice workplace -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-workplace/Debug/Debug/workplace_practice.exe`。
+
+这一组把预期、实际和可重复证据并排展示，后续练回归、日志和重试结果。
+
 这部分接在基础课旁边练，不需要等学完所有语法才开始。目标是把“能运行 Demo”逐步变成“能接手一个小功能、定位失败、证明修复、交付给别人”。建议先做 01、02、06，再按当前项目需要进入其余章节。
 
 课程盘点依据当前源码：现代 C++ 还有 43 份 exercise 保留 Pending；GTest 目前有一个实际 TEST，夹具、参数化等仍待完成；I/O 的 24 份题目没有 main；并发 CTest 仅运行 list，网络无注册联调测试。这是仓库实现状态，不是对你个人掌握程度的判定，也不需要因此跳过已有题目去追更多工具。
