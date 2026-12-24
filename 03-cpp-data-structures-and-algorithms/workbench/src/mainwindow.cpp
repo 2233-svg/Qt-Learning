@@ -666,7 +666,17 @@ void MainWindow::showFrame(int index)
     if (index < 0 || index >= static_cast<int>(frames_.size()))
         return;
     const auto& frame = frames_[static_cast<std::size_t>(index)];
-    canvas_->setFrame(frame);
+    QJsonObject visualFrame = frame;
+    if (frame.value(QStringLiteral("kind")).toString() == QStringLiteral("text")) {
+        for (int previous = index - 1; previous >= 0; --previous) {
+            const auto& candidate = frames_[static_cast<std::size_t>(previous)];
+            if (candidate.value(QStringLiteral("kind")).toString() != QStringLiteral("text")) {
+                visualFrame = candidate;
+                break;
+            }
+        }
+    }
+    canvas_->setFrame(visualFrame);
     statusLabel_->setText(QStringLiteral("第 %1 / %2 步 · %3")
         .arg(index + 1).arg(frames_.size())
         .arg(frame.value(QStringLiteral("message")).toString()));
