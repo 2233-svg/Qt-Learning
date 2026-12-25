@@ -59,6 +59,7 @@
       "prediction": "增加策略后必须给结账函数再加 if 吗？",
       "expected": "默认金额 900；无折扣时 1000。",
       "source": "workbench/lessons/policy.cpp",
+      "supersededStarterHashes": ["b5ef528092431cb175921923abcf13f72cd1cb278c17ab262456baceb134be92"],
       "practice": [
         "src/main.cpp"
       ]

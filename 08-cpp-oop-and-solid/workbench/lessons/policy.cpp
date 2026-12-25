@@ -12,5 +12,7 @@ int checkout(const Policy& policy,int cents){return policy.price(cents);}
 int main(){
     Full full;Discount discount;const bool useDiscount=true;
     const Policy& chosen=useDiscount?static_cast<const Policy&>(discount):full;
-    lesson::step("同一个结账入口",{{"金额",lesson::number(checkout(chosen,1000))}});
+    lesson::step("同一个结账入口", {{"调用方", "checkout"}, {"接口", "Policy::price"},
+        {"实际对象", useDiscount ? "Discount" : "Full"}, {"原金额", "1000"},
+        {"金额", lesson::number(checkout(chosen,1000))}});
 }
