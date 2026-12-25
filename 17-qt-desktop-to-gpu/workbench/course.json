@@ -63,6 +63,7 @@
       "title": "直观看到顶点坐标变换",
       "goal": "用数组观察三点的横坐标平移。",
       "exercise": "修改 offset，比较输入与变换后的坐标。",
+      "prediction": "横向平移后，三角形每个顶点的 y 和边长会改变吗？",
       "expected": "三个点都平移相同距离，点间距保持一致。",
       "section": "顶点变换",
       "source": "workbench/lessons/render-input.cpp"
@@ -71,7 +72,8 @@
       "id": "transactions",
       "title": "观察 SQLite 事务中的回滚",
       "goal": "使用实际的内存 SQLite，观察两次查询的计数。",
-      "exercise": "把 rollback 改成 commit，看行是否保留。",
+      "exercise": "把 commit 改为 true，比较事务结束后查询到的行数。",
+      "prediction": "事务内部读到的这一行，回滚以后还存在吗？",
       "expected": "事务里能读到新增行，回滚后行数回到 0。",
       "section": "桌面数据事务",
       "qt": [

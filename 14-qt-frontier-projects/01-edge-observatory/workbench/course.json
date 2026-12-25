@@ -38,6 +38,7 @@
       "title": "把读数变成一帧趋势",
       "goal": "观察当前读数与历史之间的关系。",
       "exercise": "修改最后一次读数并检查对应记录。",
+      "prediction": "如果最后一个读数增大，前面的采样点会移动吗？",
       "expected": "高亮会跟随本次追加的读数。",
       "section": "实时样本",
       "source": "workbench/lessons/samples.cpp"
@@ -46,7 +47,8 @@
       "id": "split-frame",
       "title": "把一条帧分成两段交给解码器",
       "goal": "使用项目原有解码器检查完整帧才出结果。",
-      "exercise": "调整切分偏移，比较每次 feed 后的帧数。",
+      "exercise": "把 split 从 2 改成 4，比较每次 feed 后的字节数、完整帧数和载荷。",
+      "prediction": "有长度头但载荷还未到齐时，解码器能交付几条记录？",
       "expected": "前半段尚未输出完整帧，后半段到齐后得到一条。",
       "section": "协议解析",
       "qt": [

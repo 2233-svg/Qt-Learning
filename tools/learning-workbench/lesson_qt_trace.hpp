@@ -9,7 +9,8 @@
 
 namespace lesson {
 // Render this lesson's widget into an image directly. The widget need not be shown.
-inline void widget(const std::string& description, QWidget& content)
+inline void widget(const std::string& description, QWidget& content,
+                   std::source_location source = std::source_location::current())
 {
     content.ensurePolished();
     const auto size = content.size().boundedTo(QSize(480, 300));
@@ -26,6 +27,7 @@ inline void widget(const std::string& description, QWidget& content)
     if (!image.save(&buffer, "PNG"))
         return;
     trace::writeFrame("{\"kind\":\"picture\",\"message\":\"" + trace::escapeJson(description)
-                + "\",\"png\":\"" + bytes.toBase64().toStdString() + "\"}");
+                + "\",\"line\":" + std::to_string(source.line())
+                + ",\"png\":\"" + bytes.toBase64().toStdString() + "\"}");
 }
 } // namespace lesson

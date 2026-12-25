@@ -51,6 +51,7 @@
       "title": "看一段文字如何切成搜索词",
       "goal": "直观看到检索器真实生成的词项。",
       "exercise": "增加重复词，观察产生的词项数量。",
+      "prediction": "重复单词 `signal`，分词会保留它两次吗？",
       "expected": "画布中的每行来自实际 tokenize 结果。",
       "section": "分词",
       "qt": [
@@ -69,6 +70,7 @@
       "title": "对本地文档打分排序",
       "goal": "观察同一查询下每个命中文档的实际得分。",
       "exercise": "将查询改为 thread，比较首个结果。",
+      "prediction": "当查询从 `signal` 改成 `thread`，哪个标题应该排在第一？",
       "expected": "默认查询 signal 会命中标题和正文含该词的文档。",
       "section": "排序",
       "qt": [

@@ -36,8 +36,10 @@ INSTANTIATE_TEST_SUITE_P(
         std::pair{-1, false},
         std::pair{-2, false}),
     [](const ::testing::TestParamInfo<std::pair<int, bool>>& info) {
-        const int input = info.param.first;
-        return input < 0 ? "Negative_" + std::to_string(-input)
-                         : "Input_" + std::to_string(input);
+        // 加上序号后，相同输入也可以作为不同用例运行。
+        std::string input = std::to_string(info.param.first);
+        if (input.starts_with('-'))
+            input.replace(0, 1, "Negative_");
+        return "Input_" + input + "_Case_" + std::to_string(info.index + 1);
     });
 } // namespace

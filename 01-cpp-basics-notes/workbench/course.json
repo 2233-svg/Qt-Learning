@@ -22,7 +22,8 @@
       "id": "variable",
       "title": "创建并修改一个变量",
       "goal": "区分变量名、类型和值。",
-      "exercise": "把初值改成 7，预测第二帧。",
+      "exercise": "把 `int score = 3` 末尾的 3 改成 7，再查看两个观测点的值。",
+      "prediction": "初值改成 7 时，第二帧的 score 是多少？类型会一起变吗？",
       "expected": "初值 3 加 2 后为 5。",
       "section": "变量",
       "source": "workbench/lessons/variable.cpp"
@@ -32,6 +33,7 @@
       "title": "组成一条学生记录",
       "goal": "看清结构体字段，以及修改其中一个字段的效果。",
       "exercise": "只改 age，观察 name 是否随之改变。",
+      "prediction": "只改变 `age`，另一个成员 `name` 会发生什么？",
       "expected": "名字保持原样，年龄由 18 变为 19。",
       "section": "记录类型",
       "source": "workbench/lessons/struct.cpp"

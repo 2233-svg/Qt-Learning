@@ -2,9 +2,11 @@
 
 int main()
 {
+    // 这里画的是构建关系示意。上一课实际调用了库函数。
     std::vector<std::vector<trace::Edge>> dependencies(3);
+    const std::vector<std::string> targets{"math.cpp", "practice_core 库", "调用方"};
     dependencies[0].push_back({1});
-    trace::graph(dependencies, 1, {}, {}, {}, "0 源码 → 1 库", {}, true);
+    lesson::diagram("math.cpp 编译后的目标文件被打包进库", targets, dependencies, 1);
     dependencies[1].push_back({2});
-    trace::graph(dependencies, 2, {}, {}, {}, "1 库 → 2 消费者", {}, true);
+    lesson::diagram("调用方链接 practice_core 库", targets, dependencies, 2);
 }

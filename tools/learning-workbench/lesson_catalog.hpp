@@ -10,11 +10,15 @@ struct LessonEntry {
     QString goal;
     QString exercise;
     QString expected;
+    QString prediction;
+    QString inputLabel;
+    int inputDefault = 5;
     QString source;
     QStringList modules;
     QStringList extraSources;
     QStringList includes;
     QStringList arguments;
+    QStringList supersededStarterHashes;
     int standard = 20;
     bool googleTest = false;
     bool sockets = false;

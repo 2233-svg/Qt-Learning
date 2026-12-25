@@ -33,6 +33,7 @@
       "title": "添加一条任务",
       "goal": "观察 ID、标题和完成状态如何保存。",
       "exercise": "改任务标题，检查由哪个成员决定展示。",
+      "prediction": "列表为空时就已经有一条任务的 ID 了吗？",
       "expected": "先空列表，再显示已添加的任务。",
       "section": "创建任务",
       "source": "workbench/lessons/new-task.cpp"
@@ -41,7 +42,10 @@
       "id": "complete",
       "title": "修改任务的状态",
       "goal": "根据 ID 找到目标并更新状态。",
-      "exercise": "把 target 改为不存在的 99，看看哪个任务被更新。",
+      "exercise": "把顶部的目标 ID 从 2 改成不存在的 99，对照两条任务的完成状态和修改数。",
+      "inputLabel": "目标 ID",
+      "inputDefault": 2,
+      "prediction": "将 `target` 改为不存在的 ID 后，哪条任务会变化？",
       "expected": "默认只把 ID 为 2 的任务标记为已完成。",
       "section": "状态变更",
       "source": "workbench/lessons/complete.cpp"

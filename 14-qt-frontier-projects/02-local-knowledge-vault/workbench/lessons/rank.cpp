@@ -6,9 +6,13 @@ int main()
     const QVector<vault::Document> documents{
         {"qt", "signal", "", "signal slot widgets"},
         {"cpp", "thread", "", "thread future"}};
-    const auto results = vault::rankDocuments(documents, "signal");
-    for (const auto& result : results)
-        lesson::step("查询命中", {{"文档", documents.at(result.documentIndex).title.toStdString()},
-            {"得分", std::to_string(result.score)}});
-    return results.isEmpty() ? 1 : 0;
+    const QString query = "signal";
+    const auto results = vault::rankDocuments(documents, query);
+    lesson::step("查询完成", {{"搜索词", query.toStdString()}, {"命中数", lesson::number(results.size())}});
+    qsizetype position = 0;
+    for (const auto& result : results) {
+        lesson::step("排名 " + std::to_string(++position),
+            {{"搜索词", query.toStdString()}, {"文档", documents.at(result.documentIndex).title.toStdString()},
+             {"得分", std::to_string(result.score)}});
+    }
 }

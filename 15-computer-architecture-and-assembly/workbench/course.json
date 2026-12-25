@@ -46,7 +46,9 @@
       "id": "bits",
       "title": "把一个数拆成 8 个位",
       "goal": "由位移和掩码得到每个二进制位。",
-      "exercise": "把输入改成 13，先手算再看八帧。",
+      "exercise": "把顶部的输入改成 13，再对照每一步的移位和掩码。",
+      "prediction": "十进制 13 写成二进制时，哪几个下标对应 1？",
+      "inputLabel": "待拆分的数",
       "expected": "默认 5 的第 0、2 位为 1。",
       "section": "数字表示",
       "source": "workbench/lessons/bits.cpp"
@@ -56,6 +58,7 @@
       "title": "观察整数在内存里的字节",
       "goal": "用 memcpy 读取真实对象表示。",
       "exercise": "修改十六进制常量，预测哪几个字节变化。",
+      "prediction": "多字节整数的最低有效字节，在本机最先看到还是最后看到？",
       "expected": "画布展示本机内存顺序，常见 x64 从最低有效字节开始。",
       "section": "内存字节",
       "source": "workbench/lessons/memory.cpp"

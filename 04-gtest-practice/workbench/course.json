@@ -55,21 +55,55 @@
   "lessons": [
     {
       "id": "expectations",
-      "title": "运行真实断言 EXPECT_EQ",
-      "goal": "创建真实 GoogleTest 用例，检查函数返回值。",
-      "exercise": "先运行两个 TEST，再故意改错一个期望值，观察失败测试名和断言差异。",
-      "expected": "GoogleTest 实际运行两个测试，并在结果区显示每个测试的通过或失败。",
-      "section": "断言对照",
+      "title": "第一条单元测试：TEST 与 EXPECT_EQ",
+      "goal": "用 TEST 定义用例，用 EXPECT_EQ 检查 add 的实际返回值是否符合事先写好的期望值。lesson::step 只负责显示数据。",
+      "exercise": "先运行原代码。再只把 add 中的 + 改成 -，保持期望值不变。查看第一个用例的期望值、实际值和断言位置，最后改回 +。",
+      "prediction": "加法写成减法后，add(3, 4) 实际返回多少？右侧记录的期望值会跟着变吗？",
+      "expected": "原代码的两个用例都通过。改成减法后，正数用例期望 7、实际 -1。两个用例都会运行，结果分别记录。",
+      "section": "基础断言",
+      "supersededStarterHashes": [
+        "21a958974964e5a97621be82e38a31e1c683f3b3d0dc150497fac9df20234c8d",
+        "6463f35d12e8fb973f0b2404c24a8e12a30677f6d4f42327a6913bcc9a4de3c2"
+      ],
+      "gtest": true,
       "source": "workbench/lessons/expectations.cpp"
+    },
+    {
+      "id": "fixture",
+      "title": "用 TEST_F 准备独立的初始数据",
+      "goal": "看清 SetUp 什么时候执行，以及两个测试为什么互不影响。",
+      "exercise": "在第一个用例中改变队列，观察第二个用例的初始元素数。",
+      "prediction": "第一个测试已经弹出了队头，第二个测试的队头还会是 10 吗？",
+      "expected": "每个 TEST_F 获得自己的队列，第二个用例仍从 10、20 两个元素开始。",
+      "section": "夹具与隔离",
+      "gtest": true,
+      "source": "workbench/lessons/fixture.cpp"
     },
     {
       "id": "cases",
       "title": "TEST_P 参数化边界测试",
       "goal": "用同一份 TEST_P 逻辑运行多组真实参数。",
       "exercise": "改动零或负数对应的期望，观察 GoogleTest 报出的参数化测试名。",
+      "prediction": "只改 `0` 这一组的期望，其他组会受影响吗？",
       "expected": "GoogleTest 分别运行五组输入，每个参数都有独立的断言结果。",
       "section": "参数化输入",
+      "supersededStarterHashes": [
+        "166ffbce9962006b285e40912470109a4e85cad59c9aca53955d644bc299eeae",
+        "8e713eaf425b891daeb3392f9b196f00b2456e38fb1c73859d2fb445111a43f6"
+      ],
+      "gtest": true,
       "source": "workbench/lessons/cases.cpp"
+    },
+    {
+      "id": "exceptions",
+      "title": "用异常和容差验证行为",
+      "goal": "练习 EXPECT_THROW、EXPECT_NEAR 和失败上下文。",
+      "exercise": "把第一个用例的输入改成 0，打开失败用例并找出 SCOPED_TRACE 写入的输入值。",
+      "prediction": "函数抛出了期望类型的异常时，测试会通过还是失败？",
+      "expected": "初始两个用例通过。输入变为 0 后函数不抛异常，只有异常用例失败。",
+      "section": "异常与失败线索",
+      "gtest": true,
+      "source": "workbench/lessons/exceptions.cpp"
     }
   ]
 }

@@ -22,6 +22,8 @@ int main()
     };
     lesson::step("事务内", {{"行数", lesson::number(count())}});
     query.finish();
-    if (!db.rollback()) return 3;
-    lesson::step("回滚后", {{"行数", lesson::number(count())}});
+    const bool commit = false;
+    if (commit ? !db.commit() : !db.rollback())
+        return 3;
+    lesson::step(commit ? "提交后" : "回滚后", {{"行数", lesson::number(count())}});
 }

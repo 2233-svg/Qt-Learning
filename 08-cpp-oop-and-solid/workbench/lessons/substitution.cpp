@@ -7,9 +7,10 @@ int main()
     struct Pickup : Delivery { int cost() const override { return 0; } };
     Courier courier;
     Pickup pickup;
-    const auto show = [](const Delivery& delivery) {
-        lesson::step("调用统一接口", {{"cost", lesson::number(delivery.cost())}});
+    const auto show = [](const char* name, const Delivery& delivery) {
+        // 两次都通过 Delivery& 调用，其具体实现由对象的实际类型决定。
+        lesson::step("调用 Delivery::cost()", {{"实际对象", name}, {"费用", lesson::number(delivery.cost())}});
     };
-    show(courier);
-    show(pickup);
+    show("Courier 配送", courier);
+    show("Pickup 自提", pickup);
 }

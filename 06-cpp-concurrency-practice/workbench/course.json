@@ -113,7 +113,9 @@
       "id": "thread",
       "title": "启动线程再等待结果",
       "goal": "主线程在 join 之后读取工作线程写入的结果。",
-      "exercise": "把输入改成 6，先算结果再运行。",
+      "exercise": "把顶部的待平方数改成 6，对照主线程、工作线程和 join 三步。",
+      "inputLabel": "待平方数",
+      "prediction": "输入为 6 时，主线程启动前和 `join` 之后各能看到什么值？",
       "expected": "初始值为 0，join 后得到 25。",
       "section": "线程完成通知",
       "source": "workbench/lessons/thread.cpp"
@@ -123,6 +125,7 @@
       "title": "通过 future 接收结果",
       "goal": "观察异步任务的输入与返回值。",
       "exercise": "修改乘数，预测 get 的返回值。",
+      "prediction": "如果工作稍晚结束，`get()` 能提前给出中间值吗？",
       "expected": "get 等待工作完成，默认获得 21。",
       "section": "异步结果传递",
       "source": "workbench/lessons/future.cpp"

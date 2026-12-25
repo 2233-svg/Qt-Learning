@@ -152,14 +152,17 @@ int main()
 
         if (!node->left) {
             const int removed = node->key;
-            node = std::move(node->right);
+            // 先把孩子移出来，才可以销毁旧节点及其成员。
+            auto replacement = std::move(node->right);
+            node = std::move(replacement);
             showTree(root.get(), node.get(), "删除 " + std::to_string(removed)
-                     + "，由右子树接上原位置");
+                     + (node ? "，由右子树接上原位置" : "，断开叶子与父节点的连接"));
             return true;
         }
         if (!node->right) {
             const int removed = node->key;
-            node = std::move(node->left);
+            auto replacement = std::move(node->left);
+            node = std::move(replacement);
             showTree(root.get(), node.get(), "删除 " + std::to_string(removed)
                      + "，由左子树接上原位置");
             return true;
@@ -179,8 +182,8 @@ int main()
     for (int key : {50, 30, 70, 20, 25, 40, 60, 65, 80})
         insert(key);
 
-    showTree(root.get(), root.get(), "删除 20：叶子节点");
-    erase(erase, root, 20);
+    showTree(root.get(), root.get(), "删除 25：叶子节点");
+    erase(erase, root, 25);
     showTree(root.get(), root.get(), "叶子节点删除完成");
     showTree(root.get(), root.get(), "删除 60：只有一个右子节点");
     erase(erase, root, 60);

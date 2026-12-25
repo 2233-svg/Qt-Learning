@@ -4,16 +4,20 @@
 
 #include <array>
 #include <initializer_list>
+#include <source_location>
 #include <string>
 #include <utility>
 
 namespace lesson {
 // Each call publishes the values that the running code has actually computed.
 inline void step(const std::string& description,
-                 std::initializer_list<std::pair<std::string, std::string>> values)
+                 std::initializer_list<std::pair<std::string, std::string>> values,
+                 std::source_location source = std::source_location::current(),
+                 bool failed = false)
 {
     std::string json = "{\"kind\":\"values\",\"message\":\""
-        + trace::escapeJson(description) + "\",\"rows\":[";
+        + trace::escapeJson(description) + "\",\"line\":"
+        + std::to_string(source.line()) + ",\"failed\":" + (failed ? "true" : "false") + ",\"rows\":[";
     bool first = true;
     for (const auto& [name, value] : values) {
         if (!first)
@@ -22,6 +26,13 @@ inline void step(const std::string& description,
         json += "[\"" + trace::escapeJson(name) + "\",\"" + trace::escapeJson(value) + "\"]";
     }
     trace::writeFrame(json + "]}");
+}
+
+inline void check(bool passed, const std::string& description,
+                  std::initializer_list<std::pair<std::string, std::string>> values,
+                  std::source_location source = std::source_location::current())
+{
+    step(description, values, source, !passed);
 }
 
 inline std::string number(long long value)
@@ -34,11 +45,21 @@ inline std::string yes(bool value)
     return value ? "是" : "否";
 }
 
+// Each row lists the nodes reached by arrows from that row's node.
+inline void diagram(const std::string& description, const std::vector<std::string>& labels,
+                    const std::vector<std::vector<trace::Edge>>& arrows,
+                    int activeNode, const std::vector<bool>& complete = {},
+                    std::source_location source = std::source_location::current())
+{
+    trace::graph(arrows, activeNode, complete, {}, {}, description, {}, true, {}, false, {}, labels, source);
+}
+
 inline void plot(const std::string& description, const std::vector<std::pair<double, double>>& points,
-                 const std::array<double, 4>& bounds = {})
+                 const std::array<double, 4>& bounds = {},
+                 std::source_location source = std::source_location::current())
 {
     std::string json = "{\"kind\":\"plot\",\"message\":\"" + trace::escapeJson(description)
-                       + "\",\"points\":[";
+                       + "\",\"line\":" + std::to_string(source.line()) + ",\"points\":[";
     bool first = true;
     for (const auto& [x, y] : points) {
         if (!first)

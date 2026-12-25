@@ -45,6 +45,7 @@ private:
     void startProcess(ProcessStep step, const QStringList& arguments);
     void handleProcessFinished(int exitCode, QProcess::ExitStatus status);
     void finishRun(int exitCode, bool success);
+    void updateComparison();
     void updateFeatureCanvas(const QTableWidget* resultTable, bool success,
                              const QString& status);
     void appendOutput(const QString& text);
@@ -80,6 +81,7 @@ private:
     QTableWidget* referenceResultTable_ = nullptr;
     QTableWidget* exerciseResultTable_ = nullptr;
     QTableWidget* exerciseTable_ = nullptr;
+    QTableWidget* comparison_ = nullptr;
     QPushButton* runReferenceButton_ = nullptr;
     QPushButton* runExerciseButton_ = nullptr;
     QTabWidget* outputTabs_ = nullptr;

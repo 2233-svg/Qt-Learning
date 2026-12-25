@@ -4,9 +4,13 @@
 int main()
 {
     int result = 0;
-    const int input = 5;
-    lesson::step("线程启动前", {{"result", lesson::number(result)}});
-    std::thread worker([&] { result = input * input; });
+    const int input = @NODE_VALUE@;
+    lesson::step("主线程 · 启动 worker 前", {{"输入", lesson::number(input)}, {"result", lesson::number(result)}});
+    std::thread worker([&] {
+        result = input * input;
+        lesson::step("工作线程 · 写入平方", {{"result", lesson::number(result)}});
+    });
     worker.join();
-    lesson::step("join 完成后", {{"result", lesson::number(result)}});
+    // join 返回后，主线程才能安全读取 worker 写入的 result。
+    lesson::step("主线程 · join 返回后读取", {{"result", lesson::number(result)}});
 }

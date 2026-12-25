@@ -26,6 +26,7 @@
       "title": "把计算和展示分开",
       "goal": "业务函数返回金额，调用方组织界面。",
       "exercise": "把折扣率改为 90%，只改计算部分。",
+      "prediction": "若折扣改为九折，负责展示的代码也要跟着改吗？",
       "expected": "修改折扣率改变金额，输出字段保持一致。",
       "section": "单一职责",
       "source": "workbench/lessons/responsibility.cpp"
@@ -35,6 +36,7 @@
       "title": "从一个接口调用两个实现",
       "goal": "观察调用方式一致时实现如何替换。",
       "exercise": "修改 Pickup 的 cost，再看配送结果是否受影响。",
+      "prediction": "改自提价格后，调用点怎样知道该执行哪个 `cost()`？",
       "expected": "两个对象使用同一方法，返回不同费用。",
       "section": "接口替换",
       "source": "workbench/lessons/substitution.cpp"

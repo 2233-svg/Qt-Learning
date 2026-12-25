@@ -5,8 +5,13 @@ int main()
 {
     QStringListModel messages;
     lesson::step("新会话", {{"消息数", lesson::number(messages.rowCount())}});
-    const int row = messages.rowCount();
-    if (!messages.insertRow(row) || !messages.setData(messages.index(row), "你好")) return 1;
-    lesson::step("提交消息", {{"消息数", lesson::number(messages.rowCount())},
-        {"最后一条", messages.data(messages.index(row), Qt::DisplayRole).toString().toStdString()}});
+    const QStringList transcript{"你好", "你好"};
+    for (const auto& text : transcript) {
+        const int row = messages.rowCount();
+        if (!messages.insertRow(row) || !messages.setData(messages.index(row), text))
+            return 1;
+        lesson::step("提交一条消息", {{"消息数", lesson::number(messages.rowCount())},
+            {"写入的行索引", lesson::number(row)},
+            {"展示层读取的内容", messages.data(messages.index(row), Qt::DisplayRole).toString().toStdString()}});
+    }
 }

@@ -60,6 +60,7 @@
       "title": "用一个失败用例锁定边界",
       "goal": "把输入、期望和实际值放在同一帧。",
       "exercise": "把 upperBound 从 9 改成 10，再观察边界用例。",
+      "prediction": "上限是 9 和 10 的两种实现，用哪个输入才能区分？",
       "expected": "默认 10 触发可复现的差异，其他用例有各自结果。",
       "section": "最小复现",
       "source": "workbench/lessons/triage.cpp"
@@ -69,6 +70,7 @@
       "title": "观察重试时不要重复记账",
       "goal": "用请求 ID 识别同一次业务操作。",
       "exercise": "让第三次请求使用新 ID，再对比余额。",
+      "prediction": "同一个请求 ID 第三次出现，余额应再次增加吗？",
       "expected": "默认重复 ID 只有第一次更新余额。",
       "section": "失败与重试",
       "source": "workbench/lessons/idempotent.cpp"

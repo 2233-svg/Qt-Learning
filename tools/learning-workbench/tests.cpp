@@ -2,8 +2,10 @@
 #include "lesson_catalog.hpp"
 
 #include <QApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QFile>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -13,6 +15,7 @@
 #include <QStandardPaths>
 #include <QTableWidget>
 #include <QThread>
+#include <QTextBlock>
 #include <QTreeWidget>
 #include <cstdio>
 
@@ -90,8 +93,18 @@ int main(int argc, char** argv)
     auto* timeline = window.findChild<QListWidget*>("runTimeline");
     auto* values = window.findChild<QTableWidget*>("frameValues");
     auto* log = window.findChild<QPlainTextEdit*>("runLog");
-    if (!run || !status || !timeline || !values || !log || !run->isEnabled())
+    auto* locate = window.findChild<QPushButton*>("frameSource");
+    auto* source = window.findChild<QPlainTextEdit*>("codeEditor");
+    auto* reveal = window.findChild<QPushButton*>("revealExpected");
+    auto* guide = window.findChild<QLabel*>("lessonGuide");
+    if (!run || !status || !timeline || !values || !log || !run->isEnabled()
+        || !locate || !source || !reveal || !guide)
         return fail(6, __LINE__);
+    if (guide->text().contains(QStringLiteral("对照结果")) || reveal->isChecked())
+        return fail(18, __LINE__);
+    reveal->click();
+    if (!guide->text().contains(QStringLiteral("对照结果")))
+        return fail(19, __LINE__);
 
     const auto runQuietly = [&app](QPushButton* action) {
         action->click();
@@ -112,6 +125,11 @@ int main(int argc, char** argv)
     timeline->setCurrentRow(1);
     if (!values->item(0, 1)->text().startsWith("A "))
         return fail(8, __LINE__);
+    if (!locate->isEnabled())
+        return fail(20, __LINE__);
+    locate->click();
+    if (!source->textCursor().block().text().contains(QStringLiteral("加入暂存区")))
+        return fail(21, __LINE__);
 
     Workspace io(QStringLiteral("io"));
     io.setAttribute(Qt::WA_DontShowOnScreen);
@@ -168,6 +186,68 @@ int main(int argc, char** argv)
     auto* resumedTree = resume.findChild<QTreeWidget*>("courseTree");
     if (!resumedTree || resumedTree->currentItem() != resumedTree->topLevelItem(1)->child(0))
         return fail(15, __LINE__);
+
+    const QDir drafts(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    if (!drafts.mkpath("exercises/gtest"))
+        return fail(24, __LINE__);
+    QFile saved(drafts.filePath("exercises/gtest/expectations.cpp"));
+    const QByteArray oldStarter = R"cpp(#include "lesson_trace.hpp"
+
+int main()
+{
+    const int expected = 7;
+    const int actual = 3 + 4;
+    lesson::step("检查加法结果", {{"期望", lesson::number(expected)}, {"实际", lesson::number(actual)},
+        {"相等", lesson::yes(actual == expected)}});
+    return actual == expected ? 0 : 1;
+}
+)cpp";
+    if (!saved.open(QIODevice::WriteOnly) || saved.write(oldStarter) != oldStarter.size())
+        return fail(25, __LINE__);
+    saved.close();
+    {
+        Workspace gtest(QStringLiteral("gtest"));
+        gtest.setAttribute(Qt::WA_DontShowOnScreen);
+        gtest.show();
+        auto* testCode = gtest.findChild<QPlainTextEdit*>("codeEditor");
+        auto* testRun = gtest.findChild<QPushButton*>("runLesson");
+        auto* testCases = gtest.findChild<QListWidget*>("runTimeline");
+        auto* testStatus = gtest.findChild<QLabel*>("runStatus");
+        auto* testValues = gtest.findChild<QTableWidget*>("frameValues");
+        if (!testCode || !testRun || !testCases || !testStatus || !testValues)
+            return fail(22, __LINE__);
+        const auto starter = testCode->toPlainText();
+        if (!starter.contains("TEST(AdditionTest") || !starter.contains("EXPECT_EQ(expected, actual)"))
+            return fail(26, __LINE__);
+
+        // 用已下载的 GoogleTest 验证课堂要求的修改确实能在结果表中看见。
+        if (!qEnvironmentVariableIsEmpty("QT_LEARNING_GOOGLETEST_SOURCE")) {
+            auto code = starter;
+            code.replace("return left + right;", "return left - right;");
+            testCode->setPlainText(code);
+            runQuietly(testRun);
+            if (testCases->count() != 2 || testCases->currentRow() != 0
+                || !testStatus->text().contains(QStringLiteral("失败 2"))
+                || !testCases->item(0)->text().contains("AddsPositiveNumbers")
+                || testValues->rowCount() < 6 || testValues->item(3, 1)->text() != "7"
+                || testValues->item(4, 1)->text() != "-1"
+                || !testValues->item(5, 1)->text().contains("Expected equality")) {
+                const auto* testLog = gtest.findChild<QPlainTextEdit*>("runLog");
+                if (testLog)
+                    std::fprintf(stderr, "%s\n", testLog->toPlainText().toUtf8().constData());
+                return fail(23, __LINE__);
+            }
+        }
+    }
+    const auto editedStarter = oldStarter + "\n// My notes.\n";
+    if (!saved.open(QIODevice::WriteOnly | QIODevice::Truncate)
+        || saved.write(editedStarter) != editedStarter.size())
+        return fail(27, __LINE__);
+    saved.close();
+    Workspace editedGtest(QStringLiteral("gtest"));
+    const auto* preserved = editedGtest.findChild<QPlainTextEdit*>("codeEditor");
+    if (!preserved || preserved->toPlainText() != QString::fromUtf8(editedStarter))
+        return fail(28, __LINE__);
 
     std::printf("Verified %lld course directories, %lld editable lessons and %lld entries; Git, file I/O, Qt preview and lesson resume passed.\n",
                 static_cast<long long>(courses.size()), static_cast<long long>(runnable),

@@ -213,7 +213,19 @@ void drawLinkedList(QPainter& painter, const QRectF& area, const QJsonObject& fr
             cell(painter, box, end, false, false, true);
             break;
         }
-        cell(painter, box, QString::number(values.at(index).toInt()), index == 0);
+        const auto value = QString::number(values.at(index).toInt());
+        if (box.width() >= 68) {
+            const qreal valueWidth = box.width() * 0.54;
+            const QRectF valueBox(box.left(), box.top(), valueWidth, box.height());
+            const QRectF nextBox(box.left() + valueWidth, box.top(), box.width() - valueWidth, box.height());
+            cell(painter, valueBox, value, index == 0);
+            cell(painter, nextBox, QStringLiteral("next"), false);
+            painter.setPen(muted);
+            painter.drawText(QRectF(valueBox.left(), box.bottom() + 3, valueWidth, 20),
+                             Qt::AlignCenter, QStringLiteral("value"));
+        } else {
+            cell(painter, box, value, index == 0);
+        }
         painter.setPen(QPen(edgeColor, 1.5));
         const QPointF arrow(x + pitch - 3, y);
         const qreal tip = qMin(5.0, pitch * 0.1);
@@ -350,6 +362,7 @@ void drawMatrix(QPainter& painter, const QRectF& area, const QJsonObject& frame)
 void drawGraph(QPainter& painter, QRectF area, const QJsonObject& frame)
 {
     const auto visited = frame.value("visited").toArray();
+    const auto names = frame.value("labels").toArray();
     const auto distances = frame.value("distances").toArray();
     const auto edges = frame.value("edges").toArray();
     const auto queue = frame.value("queue").toArray();
@@ -416,6 +429,15 @@ void drawGraph(QPainter& painter, QRectF area, const QJsonObject& frame)
         const bool wasVisited = index < visited.size() && visited[index].toBool();
         circle(painter, points[index], nodeRadius, QString::number(index),
                index == active, index != active && wasVisited);
+        if (index < names.size()) {
+            const qreal labelY = points[index].y() > area.center().y()
+                ? points[index].y() + nodeRadius + 3 : points[index].y() - nodeRadius - 25;
+            const QRectF label(points[index].x() - 55, labelY, 110, 22);
+            painter.fillRect(label, background);
+            painter.setPen(foreground);
+            painter.drawText(label, Qt::AlignCenter, painter.fontMetrics()
+                .elidedText(names.at(index).toString(), Qt::ElideRight, 106));
+        }
         if (index < distances.size()) {
             const int distance = distances[index].toInt();
             const QString value = distance < 0 ? QStringLiteral("∞") : QString::number(distance);

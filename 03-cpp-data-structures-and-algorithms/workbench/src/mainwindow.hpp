@@ -59,6 +59,8 @@ private:
     QSpinBox* valueInput_ = nullptr;
     QPushButton* runButton_ = nullptr;
     QPushButton* stepButton_ = nullptr;
+    QPushButton* backButton_ = nullptr;
+    QPushButton* sourceButton_ = nullptr;
     QPushButton* playButton_ = nullptr;
     QPushButton* resetButton_ = nullptr;
     QLabel* statusLabel_ = nullptr;
@@ -77,5 +79,7 @@ private:
     QByteArray pendingOutput_;
     QByteArray pendingBuildOutput_;
     int loadedLessonId_ = -1;
+    QString runCode_;
+    int sourceLine_ = 0;
     std::vector<QJsonObject> frames_;
 };

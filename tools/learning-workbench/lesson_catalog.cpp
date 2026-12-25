@@ -214,11 +214,18 @@ QList<LearningCourse> loadCourses(QString* error, const QString& onlyCourse)
             lesson.goal = lab.value("goal").toString();
             lesson.exercise = lab.value("exercise").toString();
             lesson.expected = lab.value("expected").toString();
+            lesson.prediction = lab.value("prediction").toString();
+            lesson.inputLabel = lab.value("inputLabel").toString();
+            lesson.inputDefault = lab.value("inputDefault").toInt(5);
             lesson.source = folder + "/" + lab.value("source").toString();
             lesson.modules = strings(lab.value("qt"));
             lesson.includes = resolvePaths(strings(lab.value("include")), folder);
             lesson.extraSources = resolvePaths(strings(lab.value("extra")), folder);
             lesson.standard = lab.value("standard").toInt(20);
+            lesson.googleTest = lab.value("gtest").toBool();
+            lesson.sockets = lab.value("sockets").toBool();
+            lesson.arguments = strings(lab.value("args"));
+            lesson.supersededStarterHashes = strings(lab.value("supersededStarterHashes"));
             lesson.runnable = true;
             if (lesson.id.isEmpty() || courseFile(lesson.source).isEmpty()
                 || lesson.includes.contains(QString{}) || lesson.extraSources.contains(QString{})) {
@@ -243,8 +250,8 @@ QList<LearningCourse> loadCourses(QString* error, const QString& onlyCourse)
             entry.sockets = original.value("sockets").toBool();
             const auto expected = original.value("expected").toString(
                 QStringLiteral("实际输出会按行显示。未写观测点的原自检用退出状态报告结果。"));
-            entry.goal = QStringLiteral("运行原项目的代码或自检。");
-            entry.exercise = QStringLiteral("先看原行为，再改动一处输入或规则，比较实际结果。");
+            entry.goal = original.value("goal").toString(QStringLiteral("运行原项目的代码或自检。"));
+            entry.exercise = original.value("exercise").toString(QStringLiteral("先看原行为，再改动一处输入或规则，比较实际结果。"));
             entry.expected = expected;
             entry.runnable = true;
             if (courseFile(path).isEmpty() || entry.includes.contains(QString{}) || entry.extraSources.contains(QString{})) {

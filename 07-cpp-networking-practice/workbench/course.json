@@ -23,6 +23,7 @@
       "title": "在本机收一条 UDP 消息",
       "goal": "实际观察发送端和接收端处理的字节。",
       "exercise": "修改 payload，核对接收侧的内容和字节数。",
+      "prediction": "换成一段 UTF-8 中文以后，字符数和收到的字节数还相等吗？",
       "expected": "在本机临时端口发送并收到同一消息。",
       "section": "实际数据报",
       "qt": [
@@ -34,7 +35,8 @@
       "id": "stream",
       "title": "分块交给接收缓冲区",
       "goal": "看到消息尚未完整和可以处理之间的边界。",
-      "exercise": "将第一块改成整条消息，观察在哪一帧判定完整。",
+      "exercise": "把分块列表改成只含一个 \"ping\"，对照还缺字节和可交付内容。",
+      "prediction": "只有前两字节时，接收端能交付整条消息吗？",
       "expected": "先收到 2 字节，累计 4 字节后才完整。",
       "section": "分块与边界",
       "source": "workbench/lessons/stream.cpp"
@@ -44,6 +46,7 @@
       "title": "进阶 · 真实 TCP 长度前缀分帧",
       "goal": "通过 loopback socket 观察 TCP 字节流如何恢复消息边界。",
       "exercise": "修改 payload 长度，观察 4 字节头与实际载荷长度的关系。",
+      "prediction": "载荷换成更长的文本后，长度头本身会变宽吗？",
       "expected": "服务端读满长度头后再读载荷，响应返回相同消息。",
       "section": "真实 TCP 协议实验",
       "source": "workbench/lessons/framed-loopback.cpp",

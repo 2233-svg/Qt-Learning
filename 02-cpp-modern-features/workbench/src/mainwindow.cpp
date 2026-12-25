@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFrame>
+#include <QHash>
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QIcon>
@@ -32,6 +33,9 @@
 #include <QTextCursor>
 #include <QVBoxLayout>
 #include <QVersionNumber>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 #include <algorithm>
 #include <format>
@@ -358,6 +362,11 @@ WorkbenchWindow::WorkbenchWindow(QWidget* parent)
     buildInterface();
     loadProgress();
 
+#ifdef Q_OS_WIN
+    process_.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
+        args->flags |= CREATE_NO_WINDOW;
+    });
+#endif
     connect(&process_, &QProcess::readyReadStandardOutput, this, [this] {
         const QByteArray output = process_.readAllStandardOutput();
         if (activeSide_ == RunSide::Reference && processStep_ == ProcessStep::Execute)
@@ -554,6 +563,16 @@ void WorkbenchWindow::buildInterface()
     };
     addResultPage(referenceOutput_, referenceResultTable_, QStringLiteral("示例运行"));
     addResultPage(exerciseOutput_, exerciseResultTable_, QStringLiteral("我的运行"), &exerciseTable_);
+    comparison_ = new QTableWidget(0, 3);
+    comparison_->setHorizontalHeaderLabels({QStringLiteral("结果项"), QStringLiteral("示例实际输出"),
+                                            QStringLiteral("我的实际输出")});
+    configureOutputTable(comparison_);
+    comparison_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    comparison_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    comparison_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    outputTabs_->addTab(comparison_, QStringLiteral("并排看两次运行"));
+    outputTabs_->setTabToolTip(outputTabs_->indexOf(comparison_),
+        QStringLiteral("运行示例和自己的代码后查看。两边使用各自实际产生的结果项。"));
     outputTabs_->setMinimumHeight(172);
     outputLayout->addWidget(outputTabs_, 1);
     workArea->addWidget(outputPanel);
@@ -798,6 +817,7 @@ void WorkbenchWindow::showSelectedScenario()
     exerciseOutput_->clear();
     referenceResultTable_->setRowCount(0);
     exerciseResultTable_->setRowCount(0);
+    comparison_->setRowCount(0);
     exerciseTable_->setRowCount(0);
     outputTabs_->setCurrentIndex(0);
     referenceTabs_->setCurrentIndex(0);
@@ -1273,6 +1293,7 @@ void WorkbenchWindow::finishRun(int exitCode, bool success)
         const QString result = skipped ? QStringLiteral("当前工具链暂不支持")
             : success ? QStringLiteral("已完成") : QStringLiteral("失败，请查看编译日志");
         addResultRow(referenceResultTable_, QStringLiteral("运行状态"), result);
+        updateComparison();
         updateFeatureCanvas(referenceResultTable_, success, result);
         appendOutput(QStringLiteral("\n%1（退出码 %2）。\n").arg(result).arg(exitCode));
         setBusy(false);
@@ -1283,6 +1304,7 @@ void WorkbenchWindow::finishRun(int exitCode, bool success)
     appendOutput(success
         ? QStringLiteral("\n运行结束，退出码 %1。\n").arg(exitCode)
         : QStringLiteral("\n运行失败，退出码 %1。查看日志中的编译或检查信息。\n").arg(exitCode));
+    updateComparison();
     updateFeatureCanvas(exerciseResultTable_, success,
                         success ? QStringLiteral("运行检查通过")
                                 : QStringLiteral("运行失败，查看编译日志"));
@@ -1292,6 +1314,29 @@ void WorkbenchWindow::finishRun(int exitCode, bool success)
         statusBar()->showMessage(QStringLiteral("右侧场景检查通过，计划表已更新。"));
     else
         statusBar()->showMessage(QStringLiteral("运行未通过，查看日志中的编译错误或 CHECK 结果。"));
+}
+
+void WorkbenchWindow::updateComparison()
+{
+    comparison_->setRowCount(0);
+    QHash<QString, QList<int>> rowsByLabel;
+    for (int side = 0; side < 2; ++side) {
+        const auto* table = side == 0 ? referenceResultTable_ : exerciseResultTable_;
+        QHash<QString, qsizetype> occurrences;
+        for (int index = 0; index < table->rowCount(); ++index) {
+            const auto label = table->item(index, 0)->text();
+            auto& matching = rowsByLabel[label];
+            const auto occurrence = occurrences[label]++;
+            if (occurrence == matching.size()) {
+                matching.append(comparison_->rowCount());
+                comparison_->insertRow(comparison_->rowCount());
+                comparison_->setItem(matching.back(), 0, new QTableWidgetItem(label));
+            }
+            comparison_->setItem(matching.at(occurrence), side + 1,
+                new QTableWidgetItem(table->item(index, 1)->text()));
+        }
+    }
+    comparison_->resizeRowsToContents();
 }
 
 void WorkbenchWindow::updateFeatureCanvas(const QTableWidget* resultTable,

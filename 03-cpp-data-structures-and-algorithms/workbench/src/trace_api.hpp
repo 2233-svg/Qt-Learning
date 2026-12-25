@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <source_location>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -58,10 +59,11 @@ inline void emitMessage(const std::string& message)
 
 // Read the same value and next fields that the linked-list exercises use.
 template <typename Node>
-void linkedList(const Node* head, const std::string& message)
+void linkedList(const Node* head, const std::string& message,
+                std::source_location source = std::source_location::current())
 {
     std::string json = "{\"kind\":\"list\",\"message\":\"" + escapeJson(message)
-        + "\",\"values\":[";
+        + "\",\"line\":" + std::to_string(source.line()) + ",\"values\":[";
     std::unordered_set<const Node*> seen;
     const Node* node = head;
     while (node != nullptr && seen.insert(node).second) {
@@ -74,11 +76,13 @@ void linkedList(const Node* head, const std::string& message)
 }
 
 inline void array(const std::vector<int>& values, int first, int second,
-                  const std::string& message, int sortedThrough = -1)
+                  const std::string& message, int sortedThrough = -1,
+                  std::source_location source = std::source_location::current())
 {
     std::string json = "{\"kind\":\"array\",\"first\":" + std::to_string(first)
         + ",\"second\":" + std::to_string(second)
         + ",\"sortedThrough\":" + std::to_string(sortedThrough)
+        + ",\"line\":" + std::to_string(source.line())
         + ",\"message\":\"" + escapeJson(message) + "\",\"values\":[";
     for (std::size_t index = 0; index < values.size(); ++index) {
         if (index != 0)
@@ -98,7 +102,8 @@ struct TreeNode {
 
 inline void tree(const std::vector<TreeNode>& nodes, int root, int active,
                  const std::string& message, bool found = false,
-                 bool showHeight = false)
+                 bool showHeight = false,
+                 std::source_location source = std::source_location::current())
 {
     std::vector<int> parent(nodes.size(), -1);
     std::vector<char> side(nodes.size(), 'r');
@@ -118,6 +123,7 @@ inline void tree(const std::vector<TreeNode>& nodes, int root, int active,
         + ",\"active\":" + std::to_string(active)
         + ",\"found\":" + std::string(found ? "true" : "false")
         + ",\"showHeight\":" + std::string(showHeight ? "true" : "false")
+        + ",\"line\":" + std::to_string(source.line())
         + ",\"message\":\"" + escapeJson(message)
         + "\",\"nodes\":[";
     for (std::size_t index = 0; index < nodes.size(); ++index) {
@@ -143,12 +149,15 @@ inline void graph(const std::vector<std::vector<Edge>>& adjacency, int active,
                   const std::vector<int>& distances, const std::string& message,
                   const std::vector<int>& path = {}, bool directed = false,
                   const std::string& metric = {}, bool weighted = false,
-                  const std::string& pendingLabel = "队列")
+                  const std::string& pendingLabel = "队列",
+                  const std::vector<std::string>& labels = {},
+                  std::source_location source = std::source_location::current())
 {
     std::string json = "{\"kind\":\"graph\",\"active\":" + std::to_string(active)
         + ",\"vertexCount\":" + std::to_string(adjacency.size())
         + ",\"directed\":" + std::string(directed ? "true" : "false")
         + ",\"weighted\":" + std::string(weighted ? "true" : "false")
+        + ",\"line\":" + std::to_string(source.line())
         + ",\"metric\":\"" + escapeJson(metric) + "\",\"pendingLabel\":\""
         + escapeJson(pendingLabel) + "\""
         + ",\"message\":\"" + escapeJson(message) + "\",\"visited\":[";
@@ -162,6 +171,12 @@ inline void graph(const std::vector<std::vector<Edge>>& adjacency, int active,
         if (index != 0)
             json += ',';
         json += std::to_string(pending[index]);
+    }
+    json += "],\"labels\":[";
+    for (std::size_t index = 0; index < labels.size(); ++index) {
+        if (index != 0)
+            json += ',';
+        json += '"' + escapeJson(labels[index]) + '"';
     }
     json += "],\"distances\":[";
     for (std::size_t index = 0; index < distances.size(); ++index) {
@@ -192,11 +207,12 @@ inline void graph(const std::vector<std::vector<Edge>>& adjacency, int active,
 inline void matrix(const std::vector<std::vector<int>>& values, int activeRow,
                    int activeColumn, const std::string& message,
                    const std::vector<std::pair<int, int>>& path = {},
-                   const std::string& annotation = {})
+                   const std::string& annotation = {},
+                   std::source_location source = std::source_location::current())
 {
     std::string json = "{\"kind\":\"matrix\",\"activeRow\":"
         + std::to_string(activeRow) + ",\"activeColumn\":"
-        + std::to_string(activeColumn) + ",\"message\":\""
+        + std::to_string(activeColumn) + ",\"line\":" + std::to_string(source.line()) + ",\"message\":\""
         + escapeJson(message) + "\",\"annotation\":\""
         + escapeJson(annotation) + "\",\"path\":[";
     for (std::size_t index = 0; index < path.size(); ++index) {
@@ -226,11 +242,13 @@ struct Record {
 };
 
 inline void records(const std::vector<Record>& values, int first, int second,
-                    int comparisons, const std::string& message)
+                    int comparisons, const std::string& message,
+                    std::source_location source = std::source_location::current())
 {
     std::string json = "{\"kind\":\"records\",\"first\":"
         + std::to_string(first) + ",\"second\":" + std::to_string(second)
         + ",\"comparisons\":" + std::to_string(comparisons)
+        + ",\"line\":" + std::to_string(source.line())
         + ",\"message\":\"" + escapeJson(message) + "\",\"items\":[";
     for (std::size_t index = 0; index < values.size(); ++index) {
         if (index != 0)
@@ -242,9 +260,11 @@ inline void records(const std::vector<Record>& values, int first, int second,
 }
 
 inline void hashTable(const std::vector<std::string>& slots, int active,
-                      const std::string& message)
+                      const std::string& message,
+                      std::source_location source = std::source_location::current())
 {
     std::string json = "{\"kind\":\"hash\",\"active\":" + std::to_string(active)
+        + ",\"line\":" + std::to_string(source.line())
         + ",\"message\":\"" + escapeJson(message) + "\",\"slots\":[";
     for (std::size_t index = 0; index < slots.size(); ++index) {
         if (index != 0)
@@ -254,9 +274,11 @@ inline void hashTable(const std::vector<std::string>& slots, int active,
     writeFrame(json + "]}");
 }
 
-inline void heap(const std::vector<int>& values, int active, const std::string& message)
+inline void heap(const std::vector<int>& values, int active, const std::string& message,
+                 std::source_location source = std::source_location::current())
 {
     std::string json = "{\"kind\":\"heap\",\"active\":" + std::to_string(active)
+        + ",\"line\":" + std::to_string(source.line())
         + ",\"message\":\"" + escapeJson(message) + "\",\"values\":[";
     for (std::size_t index = 0; index < values.size(); ++index) {
         if (index != 0)
@@ -266,10 +288,11 @@ inline void heap(const std::vector<int>& values, int active, const std::string& 
     writeFrame(json + "]}");
 }
 
-inline void stack(const std::vector<int>& values, const std::string& message)
+inline void stack(const std::vector<int>& values, const std::string& message,
+                  std::source_location source = std::source_location::current())
 {
     std::string json = "{\"kind\":\"stack\",\"message\":\""
-        + escapeJson(message) + "\",\"values\":[";
+        + escapeJson(message) + "\",\"line\":" + std::to_string(source.line()) + ",\"values\":[";
     for (std::size_t index = 0; index < values.size(); ++index) {
         if (index != 0)
             json += ',';
@@ -279,11 +302,13 @@ inline void stack(const std::vector<int>& values, const std::string& message)
 }
 
 inline void ringQueue(const std::vector<int>& slots, int head, int size,
-                      int active, const std::string& message)
+                      int active, const std::string& message,
+                      std::source_location source = std::source_location::current())
 {
     std::string json = "{\"kind\":\"ring\",\"head\":" + std::to_string(head)
         + ",\"size\":" + std::to_string(size) + ",\"active\":"
-        + std::to_string(active) + ",\"message\":\"" + escapeJson(message)
+        + std::to_string(active) + ",\"line\":" + std::to_string(source.line())
+        + ",\"message\":\"" + escapeJson(message)
         + "\",\"slots\":[";
     for (std::size_t index = 0; index < slots.size(); ++index) {
         if (index != 0)

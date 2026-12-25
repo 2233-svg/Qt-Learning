@@ -2,9 +2,11 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice gtest -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-gtest/Debug/Debug/gtest_practice.exe`。
 
-工作台里的前两课直接编译和运行 GoogleTest。第一课用 `TEST` 与 `EXPECT_EQ` 检查加法，第二课用 `TEST_P` 验证多组边界输入。运行结果区按测试名显示运行、通过和失败状态，完整断言信息保留在日志中。
+工作台提供四节可运行的引导课。从 `TEST` 与 `EXPECT_EQ` 开始，依次练习 `TEST_F` 的状态隔离、`TEST_P` 的边界输入、异常和浮点容差。结果区每个测试占一条，能直接查看失败用例、参数和断言差异。
 
 四道原题可以在工作台里编辑独立副本，并用实际 GoogleTest 运行。`test_assertions.cpp` 保留已有的加法断言练习；Fixture、参数化、异常与跟踪三个文件保留逐步完成的任务说明。首次运行需要可用的 GoogleTest，或联网获取仓库固定的 GoogleTest 版本。
+
+在「第一条单元测试」里，先运行两个用例，再把被测函数 `add` 的加号改成减号。保持预期值为 7，观察 `EXPECT_EQ` 怎样报告实际的 −1 和失败位置，最后改回加号。`lesson::step` 负责在工作台显示数据，断言由 GoogleTest 执行。
 
 ## 练习顺序
 

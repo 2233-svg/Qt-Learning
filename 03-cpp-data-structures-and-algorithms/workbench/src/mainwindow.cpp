@@ -22,7 +22,11 @@
 #include <QSplitter>
 #include <QStandardPaths>
 #include <QTabWidget>
+#include <QTextBlock>
 #include <QVBoxLayout>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 #ifndef DSA_SOURCE_ROOT
 #define DSA_SOURCE_ROOT "."
@@ -53,6 +57,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     setMinimumSize(1120, 720);
     buildUi();
 
+#ifdef Q_OS_WIN
+    process_.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
+        args->flags |= CREATE_NO_WINDOW;
+    });
+#endif
     connect(&process_, &QProcess::readyReadStandardOutput, this, [this] {
         handleOutput(process_.readAllStandardOutput(), false);
     });
@@ -131,8 +140,12 @@ void MainWindow::buildUi()
     valueInput_->setValue(5);
     valueInput_->setAccessibleName(QStringLiteral("节点或查找值"));
     runButton_ = new QPushButton(QStringLiteral("编译并运行"));
-    stepButton_ = new QPushButton(QStringLiteral("单步"));
+    runButton_->setObjectName(QStringLiteral("runExercise"));
+    backButton_ = new QPushButton(QStringLiteral("上一步"));
+    stepButton_ = new QPushButton(QStringLiteral("下一步"));
     playButton_ = new QPushButton(QStringLiteral("播放"));
+    sourceButton_ = new QPushButton(QStringLiteral("定位代码"));
+    sourceButton_->setObjectName(QStringLiteral("locateTraceSource"));
     resetButton_ = new QPushButton(QStringLiteral("重置本课代码"));
     auto* speed = new QSpinBox;
     speed->setRange(100, 2000);
@@ -145,8 +158,10 @@ void MainWindow::buildUi()
     controls->addWidget(inputLabel);
     controls->addWidget(valueInput_);
     controls->addWidget(runButton_);
+    controls->addWidget(backButton_);
     controls->addWidget(stepButton_);
     controls->addWidget(playButton_);
+    controls->addWidget(sourceButton_);
     controls->addWidget(resetButton_);
     controls->addStretch();
     controls->addWidget(new QLabel(QStringLiteral("速度")));
@@ -172,6 +187,7 @@ void MainWindow::buildUi()
     visualLayout->setContentsMargins(6, 10, 10, 10);
     statusLabel_ = new QLabel(QStringLiteral("运行代码后可单步查看数据结构变化。"));
     statusLabel_->setObjectName(QStringLiteral("statusLabel"));
+    statusLabel_->setWordWrap(true);
     canvas_ = new VisualCanvas;
     eventLog_ = new QListWidget;
     eventLog_->setObjectName(QStringLiteral("eventLog"));
@@ -220,7 +236,7 @@ void MainWindow::buildUi()
         loadExampleCode();
     });
     connect(codeEditor_, &QPlainTextEdit::textChanged, this, [this] {
-        updateLessonControls(!runButton_->isEnabled());
+        setBusy(!runButton_->isEnabled());
     });
     connect(previousLessonButton_, &QPushButton::clicked, this, [this] { moveLesson(-1); });
     connect(nextLessonButton_, &QPushButton::clicked, this, [this] { moveLesson(1); });
@@ -230,9 +246,23 @@ void MainWindow::buildUi()
         stepFrame();
     });
     connect(playButton_, &QPushButton::clicked, this, &MainWindow::togglePlayback);
+    connect(backButton_, &QPushButton::clicked, this, [this] {
+        stopPlayback();
+        showFrame(timeline_->value() - 1);
+    });
+    connect(sourceButton_, &QPushButton::clicked, this, [this] {
+        stopPlayback();
+        const auto block = codeEditor_->document()->findBlockByNumber(sourceLine_ - 1);
+        if (!block.isValid())
+            return;
+        codeEditor_->setTextCursor(QTextCursor(block));
+        codeEditor_->centerCursor();
+        codeEditor_->setFocus();
+    });
     connect(resetButton_, &QPushButton::clicked, this, [this] {
-        codeEditor_->setPlainText(exampleCode());
-        codeEditor_->document()->setModified(true);
+        QTextCursor cursor(codeEditor_->document());
+        cursor.select(QTextCursor::Document);
+        cursor.insertText(exampleCode());
         saveCode();
         resetView();
     });
@@ -458,7 +488,8 @@ bool MainWindow::prepareRunner()
 
     activeBuildRoot_ = QDir(activeRunRoot_).filePath(
         QStringLiteral("build/") + buildVariant);
-    QString source = codeEditor_->toPlainText();
+    runCode_ = codeEditor_->toPlainText();
+    QString source = runCode_;
     source.replace(QStringLiteral("@NODE_VALUE@"), QString::number(valueInput_->value()));
 
     const QString cmake = QStringLiteral(
@@ -677,6 +708,7 @@ void MainWindow::showFrame(int index)
         }
     }
     canvas_->setFrame(visualFrame);
+    sourceLine_ = frame.value(QStringLiteral("line")).toInt();
     statusLabel_->setText(QStringLiteral("第 %1 / %2 步 · %3")
         .arg(index + 1).arg(frames_.size())
         .arg(frame.value(QStringLiteral("message")).toString()));
@@ -684,6 +716,8 @@ void MainWindow::showFrame(int index)
     timeline_->setValue(index);
     const QSignalBlocker eventLogBlocker(eventLog_);
     eventLog_->setCurrentRow(index);
+    eventLog_->scrollToItem(eventLog_->item(index));
+    setBusy(!runButton_->isEnabled());
 }
 
 void MainWindow::stopPlayback()
@@ -703,7 +737,11 @@ void MainWindow::setBusy(bool busy)
 {
     runButton_->setEnabled(!busy);
     updateLessonControls(busy);
-    stepButton_->setEnabled(!busy);
+    backButton_->setEnabled(!busy && !frames_.empty() && timeline_->value() > 0);
+    stepButton_->setEnabled(!busy && timeline_->value() + 1 < static_cast<int>(frames_.size()));
+    playButton_->setEnabled(!busy && frames_.size() > 1);
+    sourceButton_->setEnabled(!busy && sourceLine_ > 0 && codeEditor_->toPlainText() == runCode_);
+    codeEditor_->setReadOnly(busy);
     resetButton_->setEnabled(!busy);
     if (busy)
         statusLabel_->setText(QStringLiteral("正在编译并执行当前编辑器中的代码…"));
@@ -714,6 +752,8 @@ void MainWindow::resetView()
     playbackTimer_.stop();
     playButton_->setText(QStringLiteral("播放"));
     frames_.clear();
+    runCode_.clear();
+    sourceLine_ = 0;
     pendingOutput_.clear();
     pendingBuildOutput_.clear();
     eventLog_->clear();
@@ -725,4 +765,5 @@ void MainWindow::resetView()
     timeline_->setValue(0);
     timeline_->setEnabled(false);
     statusLabel_->setText(QStringLiteral("修改代码后点击“编译并运行”。"));
+    setBusy(false);
 }
