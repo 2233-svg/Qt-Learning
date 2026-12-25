@@ -1,6 +1,8 @@
 {
   "id": "engineering",
   "title": "09 工程化与依赖",
+  "navigation": "chapters",
+  "layout": {"editorShare": 49, "feedbackTitle": "构建与依赖"},
   "view": [
     "构建与依赖",
     "阶段 / 接口",
