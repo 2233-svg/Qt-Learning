@@ -1,29 +1,13 @@
 {
   "id": "io",
   "title": "05 文件 I/O",
+  "layout": {"editorShare": 42, "playback": true, "feedbackTitle": "读写反馈"},
   "view": [
-    "读写过程",
-    "文件 / 状态",
-    "内容 / 结果",
-    "timeline"
+    "读写步骤",
+    "观测项",
+    "实际值",
+    "cards"
   ],
-  "materials": [
-    "**/README.md",
-    "练习进度.md",
-    "CMakeLists.txt",
-    "data/**/*.cfg",
-    "data/**/*.csv",
-    "data/**/*.json",
-    "data/**/*.md",
-    "data/**/*.txt",
-    "docs/*.md",
-    "docs/**/*.md",
-    "exercises/*.cpp",
-    "README.md",
-    "tools/**/*.ps1",
-    "workbench/课程设计.md"
-  ],
-  "collection": "io",
   "lessons": [
     {
       "id": "write-read",
@@ -34,12 +18,12 @@
       "expected": "正常时写出一行并读回同一个数。父目录缺失时显示打开失败。",
       "section": "1 · 文本读写基础",
       "source": "workbench/lessons/write-read.cpp",
-      "practice": [
-        "exercises/01_write_text.cpp"
-      ],
       "supersededStarterHashes": [
-        "29dc75b58bf93c2ddab232db141e1ce8889773b7581d859d50872a89d61457ae"
-      ]
+        "29dc75b58bf93c2ddab232db141e1ce8889773b7581d859d50872a89d61457ae",
+        "9455c80ff2a1bf24537ffe73ec127fcf42bf417da4de74fe8e7f064d53d90205",
+        "ce875aeb30e449d9b4fae68cc6a45ba60d36f535c12ee9863c9eb5dca4733539"
+      ],
+      "draftFrom": "exercises/01_write_text.cpp"
     },
     {
       "id": "read-lines",
@@ -50,8 +34,9 @@
       "expected": "默认读到 5 行，含 1 个空行。空文件是 0 行，单个换行是 1 个空行。",
       "section": "1 · 文本读写基础",
       "source": "workbench/lessons/read-lines.cpp",
-      "practice": [
-        "exercises/02_read_lines.cpp"
+      "draftFrom": "exercises/02_read_lines.cpp",
+      "supersededStarterHashes": [
+        "b2d30b801679a190e80c2c2e534b49d9b55e5fb83db09ffdeae606c6e6d89be4"
       ]
     },
     {
@@ -63,8 +48,9 @@
       "expected": "app 写出 ABCX，ate 写出 XBC。每次运行都从 ABC 开始。",
       "section": "1 · 文本读写基础",
       "source": "workbench/lessons/open-modes.cpp",
-      "practice": [
-        "exercises/03_append_modes.cpp"
+      "draftFrom": "exercises/03_append_modes.cpp",
+      "supersededStarterHashes": [
+        "7e730896b24930bae92a04e32a446f23971e3f760fbbea28446cf8ceab8339ec"
       ]
     },
     {
@@ -76,9 +62,20 @@
       "expected": "默认是 [ Ada Lovelace]。消费一个分隔符后是 [Ada Lovelace]。",
       "section": "1 · 文本读写基础",
       "source": "workbench/lessons/mixed-input.cpp",
-      "practice": [
-        "exercises/04_formatted_input.cpp"
+      "draftFrom": "exercises/04_formatted_input.cpp",
+      "supersededStarterHashes": [
+        "492b62689bc11cb1e625ee93f7d609fb57ffcb393bc52742985b7583f931e774"
       ]
+    },
+    {
+      "id": "stdin-file",
+      "title": "从标准输入写出指定文件",
+      "section": "1 · 文本读写基础",
+      "goal": "用标准输入提供内容，用运行参数选择文件名。",
+      "prediction": "运行参数包含空格时，应传一个参数还是两个？",
+      "exercise": "展开「输入与参数」，把文件名写成 \"hello world.txt\"，在标准输入填一行文本。",
+      "expected": "输出文件卡显示文件名和实际写入的内容。",
+      "source": "workbench/lessons/stdin-file.cpp"
     },
     {
       "id": "flow-state",
@@ -89,25 +86,25 @@
       "expected": "默认遇到 x 时 failbit 为真而 eofbit 为假。启用恢复后跳过 x 并读到 8。",
       "section": "2 · 失败、资源与二进制",
       "source": "workbench/lessons/flow-state.cpp",
-      "practice": [
-        "exercises/05_stream_states.cpp"
-      ],
       "supersededStarterHashes": [
         "689d07d1e72515435882fd02dbbfcf83efbf58cfcf4f12749aa5b47d92b27b86",
-        "f4d71bdb76d71f3fb993ae8c536967c8e65eda03c26f7bb55686c9a9e02bac13"
-      ]
+        "f4d71bdb76d71f3fb993ae8c536967c8e65eda03c26f7bb55686c9a9e02bac13",
+        "d0d07634a3957367d68a3afcc1bade24fbdfe16b64c552c18130fb2026ecfcc6"
+      ],
+      "draftFrom": "exercises/05_stream_states.cpp"
     },
     {
       "id": "empty-or-error",
       "title": "返回空文本和返回错误",
       "goal": "用 optional 表达有值的空字符串和打开失败，观察函数作用域结束时资源释放。",
-      "exercise": "向 empty.txt 写入一行再运行，对照 missing.txt 的结果。",
+      "exercise": "把创建 empty.txt 的语句改成写入一行，再对照缺失文件的结果。",
       "prediction": "读到空文本能否说明文件没有打开？",
       "expected": "空文件有一个有效的空结果。缺失文件返回无结果。",
       "section": "2 · 失败、资源与二进制",
       "source": "workbench/lessons/empty-or-error.cpp",
-      "practice": [
-        "exercises/06_raii_exceptions.cpp"
+      "draftFrom": "exercises/06_raii_exceptions.cpp",
+      "supersededStarterHashes": [
+        "18fbd8ab0c7ce12488fe0264465d5cd8b5dcfd00534ba3812644abaceeebb081"
       ]
     },
     {
@@ -119,9 +116,20 @@
       "expected": "默认写入 4、4、3 字节，改成 5 后写入 5、5、1 字节；两个文件各 11 字节。",
       "section": "2 · 失败、资源与二进制",
       "source": "workbench/lessons/binary-chunks.cpp",
-      "practice": [
-        "exercises/07_binary_copy.cpp"
+      "draftFrom": "exercises/07_binary_copy.cpp",
+      "supersededStarterHashes": [
+        "cf9abdf0971345607b298fa4ba041c3fdea5f234aa51ad263c1a9c3fc593b0a0"
       ]
+    },
+    {
+      "id": "short-read",
+      "title": "一次短读仍可能收到有效字节",
+      "section": "2 · 失败、资源与二进制",
+      "goal": "分别检查 read 的流状态和 gcount 返回的字节数。",
+      "prediction": "请求 5 字节只剩 3 字节时，failbit 与 gcount 各是什么？",
+      "exercise": "把 requested 改成 3，比较读到的字节数和两个状态位。",
+      "expected": "请求 5 字节时实际读取 3 字节，eofbit 和 failbit 都为真。",
+      "source": "workbench/lessons/short-read.cpp"
     },
     {
       "id": "seek-record",
@@ -132,8 +140,9 @@
       "expected": "默认下标 1 的偏移是 4；下标 2 的偏移是 6；下标 3 不读文件。",
       "section": "2 · 失败、资源与二进制",
       "source": "workbench/lessons/seek-record.cpp",
-      "practice": [
-        "exercises/08_seek_records.cpp"
+      "draftFrom": "exercises/08_seek_records.cpp",
+      "supersededStarterHashes": [
+        "d51b5b99577d8e9a43948667455aeb28517dd95a15c08224f585034300967de5"
       ]
     },
     {
@@ -145,9 +154,20 @@
       "expected": "以素材根目录拼接时可以打开，直接从运行目录用相对路径时找不到。",
       "section": "3 · 路径与文本格式",
       "source": "workbench/lessons/paths.cpp",
-      "practice": [
-        "exercises/09_paths_directories.cpp"
+      "draftFrom": "exercises/09_paths_directories.cpp",
+      "supersededStarterHashes": [
+        "4ea9a3f0b808d13f8805425a12e7de131ac294425b197605ff04f88d5b2631f9"
       ]
+    },
+    {
+      "id": "nested-output",
+      "title": "先创建父目录再写文件",
+      "section": "3 · 路径与文本格式",
+      "goal": "让工作目录中的多级路径正确落盘。",
+      "prediction": "只打开 reports/daily/today.txt 能同时创建两层目录吗？",
+      "exercise": "把 createParents 改成 false，再运行并查看打开状态。",
+      "expected": "默认成功写出嵌套文件；不创建父目录时，打开失败。",
+      "source": "workbench/lessons/nested-output.cpp"
     },
     {
       "id": "filter-directory",
@@ -158,8 +178,9 @@
       "expected": "忽略大小写时共有 3 个，区分大小写时 .TXT 被排除，剩 2 个。",
       "section": "3 · 路径与文本格式",
       "source": "workbench/lessons/filter-directory.cpp",
-      "practice": [
-        "exercises/10_traverse_filter.cpp"
+      "draftFrom": "exercises/10_traverse_filter.cpp",
+      "supersededStarterHashes": [
+        "c84814a9ad233a5ebcb0539b2eaab9b8f7fc74472f1ec8bf22c5713c3661633f"
       ]
     },
     {
@@ -171,8 +192,9 @@
       "expected": "一个 CRLF 转换后少 1 字节。无末尾换行的样本转换后仍无末尾换行。",
       "section": "3 · 路径与文本格式",
       "source": "workbench/lessons/newline-bytes.cpp",
-      "practice": [
-        "exercises/11_utf8_newlines.cpp"
+      "draftFrom": "exercises/11_utf8_newlines.cpp",
+      "supersededStarterHashes": [
+        "a4c015092b3a58a1a6fb5e2c2f8aa1ffdadeb767f88a0f3fd2a81eb787a2622a"
       ]
     },
     {
@@ -184,8 +206,10 @@
       "expected": "带引号的输入是 3 列，去掉引号后是 4 列。",
       "section": "3 · 路径与文本格式",
       "source": "workbench/lessons/csv-quotes.cpp",
-      "practice": [
-        "exercises/12_csv_parser.cpp"
+      "draftFrom": "exercises/12_csv_parser.cpp",
+      "supersededStarterHashes": [
+        "f95e50942948595e33c875dd5070d566d128813bb3e352d6fe8ab9d8921ecbf5",
+        "20f0b0d8d57ee23342b0b40d1ad077a074f515abad831cd4f553c3d78213fa68"
       ]
     },
     {
@@ -197,8 +221,9 @@
       "expected": "默认提交 9000；两种坏数据都保留 8080。",
       "section": "4 · 配置、文件格式与批处理",
       "source": "workbench/lessons/config-commit.cpp",
-      "practice": [
-        "exercises/13_config_parser.cpp"
+      "draftFrom": "exercises/13_config_parser.cpp",
+      "supersededStarterHashes": [
+        "613011e58ffcdfd9729b81dc28ff44ce8169b2a8d386eb07f779751283a09156"
       ]
     },
     {
@@ -210,8 +235,9 @@
       "expected": "默认字节为 34 12（十六进制），读回 4660。",
       "section": "4 · 配置、文件格式与批处理",
       "source": "workbench/lessons/little-endian.cpp",
-      "practice": [
-        "exercises/14_binary_protocol.cpp"
+      "draftFrom": "exercises/14_binary_protocol.cpp",
+      "supersededStarterHashes": [
+        "8cfe7381220f6a0e9676a7c62c4aaf4b6954c97f2948f085aa3592eeca9c875e"
       ]
     },
     {
@@ -223,8 +249,9 @@
       "expected": "默认输出 1、2、4、4、4、7；重复值都保留。",
       "section": "4 · 配置、文件格式与批处理",
       "source": "workbench/lessons/merge-runs.cpp",
-      "practice": [
-        "exercises/15_external_sort.cpp"
+      "draftFrom": "exercises/15_external_sort.cpp",
+      "supersededStarterHashes": [
+        "6aa963dfa1c34dadd3017bb65bab7085fc2ae5a5e647a8c4892732a60cf2afbd"
       ]
     },
     {
@@ -236,8 +263,9 @@
       "expected": "每条 4 字节。默认前两条共 8 字节，第三条写入前发生轮转。",
       "section": "4 · 配置、文件格式与批处理",
       "source": "workbench/lessons/rotate-log.cpp",
-      "practice": [
-        "exercises/16_log_rotation.cpp"
+      "draftFrom": "exercises/16_log_rotation.cpp",
+      "supersededStarterHashes": [
+        "6c2f8ef56e3026d1359f04cd1eab524d5d75c3f3d7e721d29f95429ba7d707fc"
       ]
     },
     {
@@ -246,11 +274,12 @@
       "goal": "把准备新文件与替换目标分成两步，验证替换前失败时的旧内容。",
       "exercise": "把 failBeforeReplace 改成 true，检查 settings.txt 和 settings.tmp。",
       "prediction": "如果新文件已经写好但还没替换，正式文件读到什么？",
-      "expected": "正常提交后是新配置；替换前停止时正式文件还是旧配置。完整平台保证见原题。",
+      "expected": "正常提交后是新配置。替换前停止时，正式文件保持旧配置，临时文件仍可在输出中查看。",
       "section": "5 · 可靠写入与 Windows I/O",
       "source": "workbench/lessons/replace-file.cpp",
-      "practice": [
-        "exercises/17_safe_replace.cpp"
+      "draftFrom": "exercises/17_safe_replace.cpp",
+      "supersededStarterHashes": [
+        "08486369e9e5a6ccd8344bcaf6a6e3e4059b264ea69cc7c5e12a9cbf22590971"
       ]
     },
     {
@@ -262,21 +291,24 @@
       "expected": "队列占用不超过容量，输出保持 10、20、30、40。",
       "section": "5 · 可靠写入与 Windows I/O",
       "source": "workbench/lessons/bounded-pipeline.cpp",
-      "practice": [
-        "exercises/18_concurrent_pipeline.cpp"
+      "draftFrom": "exercises/18_concurrent_pipeline.cpp",
+      "supersededStarterHashes": [
+        "83559b0385c1d3352a1fc7c0e09336e28a8f2090e48e940b67df99e1b94fdb46"
       ]
     },
     {
       "id": "map-view",
       "title": "从文件映射视图读一个字节",
       "goal": "用 Windows API 将一个小文件映射为只读视图，区分映射偏移和访问下标。",
-      "exercise": "用 index 读取 2、4、5，确认越界时不读取指针。",
+      "exercise": "把 index 依次改为 2、4、5，确认越界时不读取指针。",
       "prediction": "从偏移 0 映射 5 字节，最后一个合法下标是多少？",
       "expected": "下标 2 读到 C，下标 4 读到 E，下标 5 被拦截。",
       "section": "5 · 可靠写入与 Windows I/O",
       "source": "workbench/lessons/map-view.cpp",
-      "practice": [
-        "exercises/19_windows_mapping.cpp"
+      "draftFrom": "exercises/19_windows_mapping.cpp",
+      "supersededStarterHashes": [
+        "99b040bc2ad39a6aec811fe9a19f3f598d6aab01c3fa16d5161a824cde05fb27",
+        "7df495ea079810edfcf6f1012f91dc10843e67756a223d38ce4b2088c7221193"
       ]
     },
     {
@@ -288,8 +320,10 @@
       "expected": "显式刷新只有启用时才出现。两种情况下都能关闭句柄。本实验没有模拟断电。",
       "section": "5 · 可靠写入与 Windows I/O",
       "source": "workbench/lessons/flush-stages.cpp",
-      "practice": [
-        "exercises/20_durability.cpp"
+      "draftFrom": "exercises/20_durability.cpp",
+      "supersededStarterHashes": [
+        "ed13199b604f46deea85ca9a6183e289c59c95d5570e16e69a9a29e4f2b98f75",
+        "95b2b3eabfb50d6f55a1dc3684c6612cfb7c9a4fec898a9e6632b3b4e19569d8"
       ]
     },
     {
@@ -298,11 +332,12 @@
       "goal": "用真实损坏样本观察在创建记录或分配缓冲区前应做的检查。",
       "exercise": "先把 file 的文件名换成 truncated_header.bin，再把素材目录和文件名改为 binary/portable_records_v1.bin。",
       "prediction": "文件声称有很多条记录，仅相信头部会出现什么问题？",
-      "expected": "超大数量在分配前拒绝；短头部在读满前拒绝。合法头部通过初筛，原题继续校验每条记录。",
+      "expected": "超大数量在分配前拒绝，短头部在读满前拒绝，合法头部通过第一轮校验。",
       "section": "6 · 故障、性能与恢复",
       "source": "workbench/lessons/check-header.cpp",
-      "practice": [
-        "exercises/21_hostile_input.cpp"
+      "draftFrom": "exercises/21_hostile_input.cpp",
+      "supersededStarterHashes": [
+        "42d806258f2d59fc6fbe6d56467f84aa6a1e2a14e83b18ac2d130853b89195dd"
       ]
     },
     {
@@ -311,24 +346,26 @@
       "goal": "先用相同字节和校验读取结果，再对比分块改变了多少次读取调用。",
       "exercise": "把 blockSize 改成 8，比较调用次数和两次的字节和。",
       "prediction": "读取调用更少，是否已经足够判断实际耗时？",
-      "expected": "默认逐字节 11 次、按 4 字节 3 次，字节和相同。真实计时请用原题的 Release 流程。",
+      "expected": "默认逐字节读取 11 次，按 4 字节读取 3 次，两次字节和相同。",
       "section": "6 · 故障、性能与恢复",
       "source": "workbench/lessons/read-cost.cpp",
-      "practice": [
-        "exercises/22_io_benchmark.cpp"
+      "draftFrom": "exercises/22_io_benchmark.cpp",
+      "supersededStarterHashes": [
+        "f2f9c8e9d6bb2c79aff4dfcd677ac726e7f6519e8462cb2c581659f750585ac3"
       ]
     },
     {
       "id": "backup-preview",
       "title": "判断该新增、更新还是跳过",
-      "goal": "用原题小样本对比内容，观察仅比较大小会漏掉的更新。",
+      "goal": "比较样本文件的实际内容，观察仅比较大小会漏掉的更新。",
       "exercise": "把 file 依次换成 same.txt 和 new.txt，对照计划动作。",
       "prediction": "相同大小的文件能否安全跳过？",
       "expected": "same_size.txt 更新、same.txt 跳过、new.txt 新增。这里只演练预览。",
       "section": "6 · 故障、性能与恢复",
       "source": "workbench/lessons/backup-preview.cpp",
-      "practice": [
-        "exercises/23_capstone_sync.cpp"
+      "draftFrom": "exercises/23_capstone_sync.cpp",
+      "supersededStarterHashes": [
+        "6854b5fee2ae5a059f01e5fc1f0a6f8f1a757352aebb426452b0d2b8170b7c14"
       ]
     },
     {
@@ -340,9 +377,11 @@
       "expected": "未完成时恢复到 20；补齐换行后重放最后一条，恢复到 3。",
       "section": "6 · 故障、性能与恢复",
       "source": "workbench/lessons/replay-log.cpp",
-      "practice": [
-        "exercises/24_capstone_store.cpp"
+      "draftFrom": "exercises/24_capstone_store.cpp",
+      "supersededStarterHashes": [
+        "05f0b9df6fbdb35d4b93feb4f8e8435862c7c21c173a3fe88bd733e408aa4f17"
       ]
     }
-  ]
+  ],
+  "navigation": "chapters"
 }

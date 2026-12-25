@@ -24,6 +24,6 @@ int main()
     lesson::check(closed, "关闭文件句柄", {{"关闭成功", lesson::yes(closed)}});
     return accepted && flushed && closed ? 0 : 1;
 #else
-    lesson::step("本实验使用 Windows 文件刷新接口", {{"原题", "20"}});
+    lesson::step("本实验使用 Windows 文件刷新接口", {{"平台", "Windows"}});
 #endif
 }

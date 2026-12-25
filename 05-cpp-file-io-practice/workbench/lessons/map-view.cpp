@@ -37,6 +37,6 @@ int main()
     const BOOL fileClosed = CloseHandle(file);
     return unmapped && mapClosed && fileClosed ? 0 : 1;
 #else
-    lesson::step("本实验使用 Windows 文件映射", {{"原题", "19"}});
+    lesson::step("本实验使用 Windows 文件映射", {{"平台", "Windows"}});
 #endif
 }

@@ -3,6 +3,7 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -193,6 +194,17 @@ int main(int argc, char** argv)
     if (!source->textCursor().block().text().contains(QStringLiteral("加入暂存区")))
         return fail(21, __LINE__);
 
+    const QDir ioDrafts(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    if (!ioDrafts.mkpath("exercises/io"))
+        return fail(29, __LINE__);
+    const auto legacyId = QCryptographicHash::hash("05-cpp-file-io-practice/exercises/05_stream_states.cpp",
+                                                   QCryptographicHash::Sha256).toHex().left(20);
+    QFile ioDraft(ioDrafts.filePath(QStringLiteral("exercises/io/%1.cpp").arg(QString::fromLatin1(legacyId))));
+    const QByteArray priorDraft = "int main() { return 0; } // prior stream-state practice\n";
+    if (!ioDraft.open(QIODevice::WriteOnly) || ioDraft.write(priorDraft) != priorDraft.size())
+        return fail(30, __LINE__);
+    ioDraft.close();
+
     Workspace io(QStringLiteral("io"));
     io.setAttribute(Qt::WA_DontShowOnScreen);
     io.show();
@@ -208,9 +220,17 @@ int main(int argc, char** argv)
     auto* arguments = io.findChild<QLineEdit*>("fileArguments");
     if (!ioRun || !ioFrames || !ioSteps || !ioFiles || !ioCode || !ioChapters || !ioLessons
         || io.findChild<QTabWidget*>() || !inputOptions || !stdinField || !arguments || ioChapters->count() != 6
-        || ioLessons->count() != 4 || io.findChild<QTableWidget*>()
+        || ioLessons->count() != 5 || io.findChild<QTableWidget*>()
         || stdinField->isVisible())
         return fail(9, __LINE__);
+
+    const auto starter = ioCode->toPlainText();
+    ioChapters->activated(1);
+    if (ioCode->toPlainText() != QString::fromUtf8(priorDraft))
+        return fail(31, __LINE__);
+    ioChapters->activated(0);
+    if (ioCode->toPlainText() != starter)
+        return fail(31, __LINE__);
 
     ioCode->setPlainText(QStringLiteral(R"cpp(#include "lesson_trace.hpp"
 #include <filesystem>

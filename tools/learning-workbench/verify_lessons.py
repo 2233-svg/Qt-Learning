@@ -142,7 +142,7 @@ def main():
             xml_report.unlink(missing_ok=True)
         process_args = ['--gtest_color=no', '--gtest_output=xml:gtest-results.xml'] if gtest else lesson.get('args', [])
         result = subprocess.run([str(executable), *process_args], cwd=runtime, capture_output=True,
-                                env=env, creationflags=flags, timeout=20)
+                                stdin=subprocess.DEVNULL, env=env, creationflags=flags, timeout=20)
         output = result.stdout.decode('utf-8', errors='replace')
         frames = [json.loads(line[6:]) for line in output.splitlines() if line.startswith('TRACE ')]
         report = dict(exit_code=result.returncode, frames=frames, stdout=output,

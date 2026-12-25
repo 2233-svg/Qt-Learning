@@ -14,7 +14,7 @@ int main()
     lesson::check(bool(out), "检查写入与关闭", {{"路径", path}, {"写入成功", lesson::yes(bool(out))}});
     if (!out)
         return 1;
-    lesson::step("文件已写入", {{"路径", "note.txt"}, {"写入值", lesson::number(number)}});
+    lesson::step("文件已写入", {{"路径", path}, {"写入值", lesson::number(number)}});
     std::ifstream in(path);
     int read = 0;
     const bool ok = static_cast<bool>(in >> read);

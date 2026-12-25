@@ -2,7 +2,7 @@
 
 int main()
 {
-    // 只观察一条已知格式的记录。这里追踪引号内外，原题还需要完整校验 CSV。
+    // 只观察一条已知格式的记录。这里追踪引号内外，完整解析还要校验引号和跨行字段。
     const std::string record = "10,\"北京,海淀\",编辑";
     bool quoted = false;
     std::string field;

@@ -1431,6 +1431,24 @@
       }
     ]
   },
+  "io/stdin-file": {
+    "contains": ["[\"文件名\", \"message.txt\"]", "[\"内容\", \"Hello, file I/O!\"]"],
+    "frames": 1
+  },
+  "io/short-read": {
+    "contains": ["[\"请求字节\", \"5\"]", "[\"实际字节\", \"3\"]", "[\"failbit\", \"是\"]"],
+    "mutations": [
+      {"from": "requested = 5", "to": "requested = 3",
+        "contains": ["[\"实际字节\", \"3\"]", "[\"eofbit\", \"否\"]", "[\"failbit\", \"否\"]"]}
+    ]
+  },
+  "io/nested-output": {
+    "contains": ["reports/daily/today.txt"],
+    "mutations": [
+      {"from": "createParents = true", "to": "createParents = false", "exit": 1,
+        "failed_frames": 1, "contains": ["打开嵌套路径"]}
+    ]
+  },
   "io/write-read": {
     "contains": [],
     "mutations": [
