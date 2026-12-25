@@ -2,7 +2,7 @@
   "id": "tasks",
   "title": "11 任务管理器",
   "navigation": "chapters",
-  "layout": {"editorShare": 45, "feedbackTitle": "任务状态"},
+  "layout": {"editorShare": 42, "playback": true, "feedbackTitle": "任务状态"},
   "view": [
     "任务状态",
     "任务字段",
@@ -40,6 +40,7 @@
       "expected": "先空列表，再显示已添加的任务。",
       "section": "1 · 命令边界",
       "source": "workbench/lessons/new-task.cpp",
+      "supersededStarterHashes": ["a90ecfaa7c51e9a18bd061a27dc8b8db8bb1dcdf9a0ff54257782298766c90a5"],
       "practice": [
         "src/main.cpp"
       ]
@@ -68,6 +69,7 @@
       "expected": "默认只把 ID 为 2 的任务标记为已完成。",
       "section": "2 · 查询与状态变更",
       "source": "workbench/lessons/complete.cpp",
+      "supersededStarterHashes": ["7ba41b60cde89e4290f5de98c52ac724de1cad6394f0e5f2f6c6ac98c397af3e"],
       "practice": [
         "src/main.cpp"
       ]
@@ -81,6 +83,7 @@
       "prediction": "删除 ID 2 以后，ID 3 应该变成 2 吗？",
       "expected": "默认删除 2，余下 ID 为 1 和 3。",
       "source": "workbench/lessons/remove-id.cpp",
+      "supersededStarterHashes": ["33fc46800e7725ed51b8d0c8f9a2b459ff0ad3ec8f18fd5ce9edd7bdb9d60b2a"],
       "practice": [
         "src/main.cpp"
       ]
