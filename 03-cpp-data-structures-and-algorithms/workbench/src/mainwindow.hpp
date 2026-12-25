@@ -10,6 +10,7 @@
 
 class QCloseEvent;
 class QComboBox;
+class QDialog;
 class QLabel;
 class QListWidget;
 class QPlainTextEdit;
@@ -17,7 +18,6 @@ class QPushButton;
 class QScrollArea;
 class QSlider;
 class QSpinBox;
-class QTabWidget;
 class CodeEditor;
 class VisualCanvas;
 
@@ -37,7 +37,7 @@ private:
     void moveLesson(int offset);
     void updateLessonControls(bool busy);
     void resetView();
-    void showRunState(int activeStage, bool failed = false);
+    void showRunState(bool failed);
     void loadExampleCode();
     void startRun();
     void startProcess(ProcessStep step, const QStringList& arguments);
@@ -74,10 +74,11 @@ private:
     QPushButton* resetButton_ = nullptr;
     QLabel* statusLabel_ = nullptr;
     QLabel* frameCounter_ = nullptr;
-    std::array<QLabel*, 3> runStages_{};
     CodeEditor* codeEditor_ = nullptr;
     QPlainTextEdit* buildLog_ = nullptr;
-    QTabWidget* outputTabs_ = nullptr;
+    QDialog* logPanel_ = nullptr;
+    QPushButton* diagnostics_ = nullptr;
+    QWidget* replay_ = nullptr;
     QSlider* timeline_ = nullptr;
     QListWidget* eventLog_ = nullptr;
     VisualCanvas* canvas_ = nullptr;

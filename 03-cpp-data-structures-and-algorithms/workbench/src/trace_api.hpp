@@ -7,6 +7,7 @@
 #include <memory>
 #include <source_location>
 #include <string>
+#include <syncstream>
 #include <type_traits>
 #include <unordered_set>
 #include <utility>
@@ -53,7 +54,7 @@ inline void writeFrame(const std::string& json)
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
 #endif
-    std::cout << "TRACE " << json << '\n' << std::flush;
+    std::osyncstream(std::cout) << "TRACE " << json << '\n' << std::flush;
 }
 
 inline void emitMessage(const std::string& message,

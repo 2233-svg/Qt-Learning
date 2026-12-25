@@ -3,8 +3,10 @@
 #include "curriculum.hpp"
 #include "visual_canvas.hpp"
 #include "../../../common/qt_msvc_environment.hpp"
+#include "../../../common/qt_workbench_panel.hpp"
 
 #include <QCloseEvent>
+#include <QActionGroup>
 #include <QComboBox>
 #include <QCryptographicHash>
 #include <QDir>
@@ -14,6 +16,7 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QListWidget>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QProcessEnvironment>
 #include <QPushButton>
@@ -26,8 +29,8 @@
 #include <QSplitter>
 #include <QStandardPaths>
 #include <QStyle>
-#include <QTabWidget>
 #include <QTextBlock>
+#include <QToolButton>
 #include <QVBoxLayout>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -118,9 +121,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     connect(&process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) {
             appendLog(QStringLiteral("无法启动程序：%1").arg(process_.errorString()));
-            outputTabs_->setCurrentWidget(buildLog_);
             statusLabel_->setText(QStringLiteral("启动失败，详情见运行日志"));
-            showRunState(static_cast<int>(processStep_) - 1, true);
+            showRunState(true);
             processStep_ = ProcessStep::None;
             setBusy(false);
         }
@@ -256,19 +258,13 @@ void MainWindow::buildUi()
     visualTitle->setObjectName(QStringLiteral("panelTitle"));
     flow->addWidget(visualTitle);
     flow->addStretch();
-    const std::array phases{QStringLiteral("配置"), QStringLiteral("编译"), QStringLiteral("运行")};
-    for (std::size_t index = 0; index < phases.size(); ++index) {
-        if (index > 0) {
-            auto* arrow = new QLabel(QStringLiteral("→"));
-            arrow->setObjectName(QStringLiteral("fieldLabel"));
-            flow->addWidget(arrow);
-        }
-        auto* step = new QLabel(phases[index]);
-        step->setObjectName(QStringLiteral("runStage"));
-        step->setAlignment(Qt::AlignCenter);
-        runStages_[index] = step;
-        flow->addWidget(step);
-    }
+    auto* more = new QToolButton;
+    more->setText(QStringLiteral("⋯"));
+    more->setAccessibleName(QStringLiteral("回放与日志选项"));
+    more->setPopupMode(QToolButton::InstantPopup);
+    auto* options = new QMenu(more);
+    more->setMenu(options);
+    flow->addWidget(more);
     visualLayout->addWidget(runFlow);
 
     statusLabel_ = new QLabel;
@@ -276,7 +272,11 @@ void MainWindow::buildUi()
     statusLabel_->setTextFormat(Qt::PlainText);
     statusLabel_->setWordWrap(true);
     statusLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    visualLayout->addWidget(statusLabel_);
+    auto* statusRow = new QHBoxLayout;
+    statusRow->addWidget(statusLabel_, 1);
+    diagnostics_ = new QPushButton(QStringLiteral("查看诊断"));
+    statusRow->addWidget(diagnostics_);
+    visualLayout->addLayout(statusRow);
 
     canvas_ = new VisualCanvas;
     canvasPage_ = new QScrollArea;
@@ -291,16 +291,23 @@ void MainWindow::buildUi()
     buildLog_->setObjectName(QStringLiteral("buildLog"));
     buildLog_->setReadOnly(true);
     buildLog_->setMaximumBlockCount(1000);
-    outputTabs_ = new QTabWidget;
-    outputTabs_->setObjectName(QStringLiteral("outputTabs"));
-    outputTabs_->addTab(canvasPage_, QStringLiteral("结构视图"));
-    outputTabs_->addTab(eventLog_, QStringLiteral("执行步骤"));
-    outputTabs_->addTab(buildLog_, QStringLiteral("运行日志"));
-    visualLayout->addWidget(outputTabs_, 1);
+    visualLayout->addWidget(canvasPage_, 1);
+    logPanel_ = workbenchPanel(this, QStringLiteral("运行日志"), buildLog_);
+    auto* stepPanel = workbenchPanel(this, QStringLiteral("执行步骤"), eventLog_);
+    connect(diagnostics_, &QPushButton::clicked, logPanel_, [this] { openWorkbenchPanel(logPanel_); });
+    auto* logs = options->addAction(QStringLiteral("运行日志"), logPanel_,
+                                    [this] { openWorkbenchPanel(logPanel_); });
+    auto* frames = options->addAction(QStringLiteral("跳到执行步骤"), stepPanel,
+                                      [stepPanel] { openWorkbenchPanel(stepPanel); });
+    connect(options, &QMenu::aboutToShow, this, [this, logs, frames] {
+        logs->setEnabled(!buildLog_->document()->isEmpty());
+        frames->setEnabled(runButton_->isEnabled() && !frames_.empty());
+    });
+    connect(eventLog_, &QListWidget::itemActivated, stepPanel, &QDialog::hide);
 
-    auto* replay = new QWidget;
-    replay->setObjectName(QStringLiteral("replay"));
-    auto* replayLayout = new QVBoxLayout(replay);
+    replay_ = new QWidget;
+    replay_->setObjectName(QStringLiteral("replay"));
+    auto* replayLayout = new QVBoxLayout(replay_);
     replayLayout->setContentsMargins(10, 8, 10, 7);
     replayLayout->setSpacing(6);
     frameCounter_ = new QLabel;
@@ -309,32 +316,39 @@ void MainWindow::buildUi()
     timeline_ = new QSlider(Qt::Horizontal);
     timeline_->setRange(0, 0);
     timeline_->setAccessibleName(QStringLiteral("执行时间线"));
-    auto* scrub = new QHBoxLayout;
-    scrub->addWidget(frameCounter_);
-    scrub->addWidget(timeline_, 1);
-    replayLayout->addLayout(scrub);
-
     auto* controls = new QHBoxLayout;
     controls->setSpacing(5);
-    backButton_ = new QPushButton(QStringLiteral("上一步"));
-    stepButton_ = new QPushButton(QStringLiteral("下一步"));
+    backButton_ = new QPushButton(QStringLiteral("‹"));
+    backButton_->setAccessibleName(QStringLiteral("上一步"));
+    backButton_->setToolTip(backButton_->accessibleName());
+    stepButton_ = new QPushButton(QStringLiteral("›"));
+    stepButton_->setAccessibleName(QStringLiteral("下一步"));
+    stepButton_->setToolTip(stepButton_->accessibleName());
     playButton_ = new QPushButton(QStringLiteral("播放"));
     sourceButton_ = new QPushButton(QStringLiteral("定位代码"));
     sourceButton_->setObjectName(QStringLiteral("locateTraceSource"));
-    auto* speed = new QComboBox;
-    speed->setAccessibleName(QStringLiteral("播放速度"));
-    speed->addItem(QStringLiteral("0.5×"), 1300);
-    speed->addItem(QStringLiteral("1×"), 650);
-    speed->addItem(QStringLiteral("2×"), 325);
-    speed->setCurrentIndex(1);
+    auto* speeds = options->addMenu(QStringLiteral("播放速度"));
+    auto* speedGroup = new QActionGroup(speeds);
+    speedGroup->setExclusive(true);
+    for (const auto& [title, interval] : std::array{
+             std::pair{QStringLiteral("0.5×"), 1300}, std::pair{QStringLiteral("1×"), 650},
+             std::pair{QStringLiteral("2×"), 325}}) {
+        auto* action = speeds->addAction(title, this, [this, interval] {
+            playbackTimer_.setInterval(interval);
+        });
+        action->setCheckable(true);
+        action->setChecked(interval == 650);
+        speedGroup->addAction(action);
+    }
+    playbackTimer_.setInterval(650);
     controls->addWidget(backButton_);
     controls->addWidget(stepButton_);
     controls->addWidget(playButton_);
-    controls->addStretch();
+    controls->addWidget(timeline_, 1);
+    controls->addWidget(frameCounter_);
     controls->addWidget(sourceButton_);
-    controls->addWidget(speed);
     replayLayout->addLayout(controls);
-    visualLayout->addWidget(replay);
+    visualLayout->addWidget(replay_);
     workspace->addWidget(visualPanel);
     workspace->setSizes({515, 890});
     layout->addWidget(workspace, 1);
@@ -365,25 +379,15 @@ void MainWindow::buildUi()
         QPushButton:disabled, QComboBox:disabled { color: #adb9cc; background: #232936; }
         QPushButton#runExercise:enabled { background: #1e4d43; border-color: #56a88a; color: #d9fff0; }
         QPushButton#runExercise:hover:enabled { background: #285e51; }
-        #runStage {
-            background: #293449; color: #b7c5dc; border: 1px solid #3c4963;
-            border-radius: 4px; padding: 3px 8px;
-        }
-        #runStage[state="active"] { background: #29496b; border-color: #79b3ec; color: #f0f8ff; }
-        #runStage[state="done"] { background: #243c3c; border-color: #437268; color: #a2e5c9; }
-        #runStage[state="failed"] { background: #493337; border-color: #9c6466; color: #ffc2ae; }
         QPlainTextEdit#codeEditor, QPlainTextEdit#buildLog, QListWidget#eventLog {
             background: #1c202b; color: #e8effb; border: 1px solid #343d50;
             selection-background-color: #345677;
         }
         #buildLog { font-family: "Consolas"; }
         #eventLog::item { padding: 5px 8px; }
-        #canvasPage, QTabWidget::pane { background: #1c2330; border: 1px solid #354159; }
-        QTabBar::tab {
-            color: #b8cbe6; background: #242937; border-bottom: 2px solid transparent;
-            padding: 6px 11px;
-        }
-        QTabBar::tab:selected { color: #edf5ff; background: #303d53; border-bottom-color: #8abaff; }
+        #canvasPage { background: #1c2330; border: 1px solid #354159; }
+        QToolButton { background: #2a3244; color: #edf4ff; border: 1px solid #4a5873; padding: 3px 7px; }
+        QMenu { background: #252c3d; color: #edf4ff; selection-background-color: #395779; }
         #replay { background: #222a3a; border-top: 1px solid #39465e; }
         QSlider::groove:horizontal { background: #44536e; height: 4px; }
         QSlider::sub-page:horizontal { background: #86bff5; }
@@ -408,13 +412,11 @@ void MainWindow::buildUi()
     connect(runButton_, &QPushButton::clicked, this, &MainWindow::startRun);
     connect(stepButton_, &QPushButton::clicked, this, [this] {
         stopPlayback();
-        outputTabs_->setCurrentWidget(canvasPage_);
         stepFrame();
     });
     connect(playButton_, &QPushButton::clicked, this, &MainWindow::togglePlayback);
     connect(backButton_, &QPushButton::clicked, this, [this] {
         stopPlayback();
-        outputTabs_->setCurrentWidget(canvasPage_);
         showFrame(timeline_->value() - 1);
     });
     connect(sourceButton_, &QPushButton::clicked, this, [this] {
@@ -434,10 +436,6 @@ void MainWindow::buildUi()
         codeEditor_->setTextCursor(cursor);
         resetView();
     });
-    connect(speed, &QComboBox::currentIndexChanged, this, [this, speed] {
-        playbackTimer_.setInterval(speed->currentData().toInt());
-    });
-    playbackTimer_.setInterval(speed->currentData().toInt());
     connect(timeline_, &QSlider::valueChanged, this, [this](int index) {
         stopPlayback();
         showFrame(index);
@@ -717,8 +715,7 @@ void MainWindow::startRun()
     if (!prepareRunner()) {
         appendLog(QStringLiteral("无法生成临时运行工程。"));
         statusLabel_->setText(QStringLiteral("无法生成运行工程"));
-        showRunState(0, true);
-        outputTabs_->setCurrentWidget(buildLog_);
+        showRunState(true);
         return;
     }
 
@@ -762,7 +759,7 @@ void MainWindow::startRun()
 void MainWindow::startProcess(ProcessStep step, const QStringList& arguments)
 {
     processStep_ = step;
-    showRunState(static_cast<int>(step) - 1);
+    showRunState(false);
     const std::array labels{QStringLiteral("待运行"), QStringLiteral("配置运行工程…"),
                             QStringLiteral("编译本节代码…"), QStringLiteral("执行并记录快照…")};
     statusLabel_->setText(labels[static_cast<int>(step)]);
@@ -817,7 +814,6 @@ void MainWindow::parseTraceLine(const QByteArray& line)
     const QJsonDocument document = QJsonDocument::fromJson(line, &error);
     if (error.error != QJsonParseError::NoError || !document.isObject()) {
         appendLog(QStringLiteral("无法解析执行快照：%1").arg(error.errorString()));
-        outputTabs_->setCurrentWidget(buildLog_);
         return;
     }
     const QJsonObject frame = document.object();
@@ -856,8 +852,7 @@ void MainWindow::handleProcessFinished(int exitCode, QProcess::ExitStatus status
     pendingOutput_.clear();
     if (processStep_ == ProcessStep::Execute && status == QProcess::NormalExit && exitCode == 0) {
         appendLog(QStringLiteral("算法执行完成。可用单步或播放回看全部帧。"));
-        showRunState(3);
-        outputTabs_->setCurrentWidget(canvasPage_);
+        showRunState(false);
         if (frames_.empty())
             statusLabel_->setText(QStringLiteral("执行完成。调用 trace:: 函数可将步骤发送到画布。"));
         else
@@ -865,10 +860,10 @@ void MainWindow::handleProcessFinished(int exitCode, QProcess::ExitStatus status
     } else {
         appendLog(QStringLiteral("运行失败，退出码 %1。请查看构建与运行日志。")
             .arg(exitCode));
-        statusLabel_->setText(QStringLiteral("%1失败 · 退出码 %2")
-            .arg(runStages_[static_cast<int>(processStep_) - 1]->text()).arg(exitCode));
-        showRunState(static_cast<int>(processStep_) - 1, true);
-        outputTabs_->setCurrentWidget(buildLog_);
+        const QString phase = processStep_ == ProcessStep::Configure ? QStringLiteral("配置")
+            : processStep_ == ProcessStep::Build ? QStringLiteral("编译") : QStringLiteral("运行");
+        statusLabel_->setText(QStringLiteral("%1失败 · 退出码 %2").arg(phase).arg(exitCode));
+        showRunState(true);
     }
     processStep_ = ProcessStep::None;
     setBusy(false);
@@ -895,7 +890,6 @@ void MainWindow::togglePlayback()
         return;
     }
     if (!frames_.empty()) {
-        outputTabs_->setCurrentWidget(canvasPage_);
         if (timeline_->value() >= static_cast<int>(frames_.size()) - 1)
             showFrame(0);
         playButton_->setText(QStringLiteral("暂停"));
@@ -956,6 +950,7 @@ void MainWindow::setBusy(bool busy)
     codeEditor_->setReadOnly(busy);
     resetButton_->setEnabled(!busy);
     timeline_->setEnabled(!busy && frames_.size() > 1);
+    replay_->setVisible(!frames_.empty() && !busy);
 }
 
 void MainWindow::resetView()
@@ -969,7 +964,7 @@ void MainWindow::resetView()
     pendingBuildOutput_.clear();
     eventLog_->clear();
     buildLog_->clear();
-    outputTabs_->setCurrentWidget(canvasPage_);
+    logPanel_->hide();
     canvas_->clear();
     const QSignalBlocker timelineBlocker(timeline_);
     timeline_->setRange(0, 0);
@@ -977,21 +972,14 @@ void MainWindow::resetView()
     timeline_->setEnabled(false);
     frameCounter_->setText(QStringLiteral("0 / 0 步"));
     statusLabel_->setText(QStringLiteral("待运行"));
-    showRunState(-1);
+    showRunState(false);
     setBusy(false);
 }
 
-void MainWindow::showRunState(int activeStage, bool failed)
+void MainWindow::showRunState(bool failed)
 {
-    for (int index = 0; index < static_cast<int>(runStages_.size()); ++index) {
-        auto* step = runStages_[index];
-        const char* state = index < activeStage ? "done"
-            : index == activeStage ? (failed ? "failed" : "active") : "idle";
-        step->setProperty("state", QString::fromLatin1(state));
-        step->style()->unpolish(step);
-        step->style()->polish(step);
-    }
     statusLabel_->setProperty("failed", failed);
+    diagnostics_->setVisible(failed);
     statusLabel_->style()->unpolish(statusLabel_);
     statusLabel_->style()->polish(statusLabel_);
 }
