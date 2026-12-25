@@ -1,6 +1,8 @@
 {
   "id": "workplace",
   "title": "16 工作实操",
+  "navigation": "chapters",
+  "layout": {"editorShare": 48, "playback": true, "feedbackTitle": "验证记录"},
   "view": [
     "复现与回归对照",
     "用例 / 证据",
