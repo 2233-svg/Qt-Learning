@@ -1,6 +1,8 @@
 {
   "id": "game",
   "title": "18 游戏开发",
+  "navigation": "chapters",
+  "layout": {"editorShare": 38, "feedbackTitle": "帧状态"},
   "view": [
     "帧推进与游戏状态",
     "实体 / 逻辑帧",
