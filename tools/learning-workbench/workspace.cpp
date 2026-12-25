@@ -10,6 +10,7 @@
 #include <QFileInfo>
 #include <QHeaderView>
 #include <QColor>
+#include <QComboBox>
 #include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -75,11 +76,16 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
     if (error.isEmpty() && course_.id.isEmpty())
         error = QStringLiteral("找不到所选项目的练习目录：%1").arg(courseId);
     setWindowTitle(course_.title);
-    resize(1420, 880);
-    setMinimumSize(1000, 660);
+    const bool chapterNavigation = course_.chapterNavigation;
+    resize(chapterNavigation ? QSize(1280, 800) : QSize(1420, 880));
+    setMinimumSize(chapterNavigation ? QSize(920, 610) : QSize(1000, 660));
 
     auto* root = new QWidget;
     auto* layout = new QVBoxLayout(root);
+    if (chapterNavigation) {
+        layout->setContentsMargins(12, 10, 12, 10);
+        layout->setSpacing(8);
+    }
     auto* toolbar = new QHBoxLayout;
     previous_ = new QPushButton(QStringLiteral("上一课"));
     next_ = new QPushButton(QStringLiteral("下一课"));
@@ -95,34 +101,62 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
     run_ = new QPushButton(QStringLiteral("编译并运行"));
     run_->setObjectName("runLesson");
     stop_ = new QPushButton(QStringLiteral("停止"));
-    toolbar->addWidget(previous_);
-    toolbar->addWidget(next_);
-    toolbar->addWidget(heading_, 1);
+    if (chapterNavigation) {
+        previous_->setText(QStringLiteral("上一节"));
+        next_->setText(QStringLiteral("下一节"));
+        chapters_ = new QComboBox;
+        chapters_->setObjectName(QStringLiteral("chapterPicker"));
+        chapters_->setAccessibleName(QStringLiteral("章节"));
+        chapters_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        chapters_->setMinimumContentsLength(16);
+        lessons_ = new QComboBox;
+        lessons_->setObjectName(QStringLiteral("lessonPicker"));
+        lessons_->setAccessibleName(QStringLiteral("小节"));
+        lessons_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        lessons_->setMinimumContentsLength(18);
+        toolbar->addWidget(new QLabel(QStringLiteral("章节")));
+        toolbar->addWidget(chapters_);
+        toolbar->addWidget(new QLabel(QStringLiteral("小节")));
+        toolbar->addWidget(lessons_, 1);
+        toolbar->addWidget(previous_);
+        toolbar->addWidget(next_);
+    } else {
+        toolbar->addWidget(previous_);
+        toolbar->addWidget(next_);
+        toolbar->addWidget(heading_, 1);
+    }
     toolbar->addWidget(input_);
     toolbar->addWidget(run_);
     toolbar->addWidget(stop_);
     layout->addLayout(toolbar);
 
     auto* view = new QSplitter;
-    tree_ = new QTreeWidget;
-    tree_->setObjectName("courseTree");
-    tree_->setHeaderLabel(course_.title);
-    tree_->setMinimumWidth(200);
-    auto* navigation = new QWidget;
-    auto* navigationLayout = new QVBoxLayout(navigation);
-    navigationLayout->setContentsMargins(0, 0, 0, 0);
-    auto* lessonSearch = new QLineEdit;
-    lessonSearch->setObjectName(QStringLiteral("lessonSearch"));
-    lessonSearch->setPlaceholderText(QStringLiteral("搜索课题或资料"));
-    lessonSearch->setClearButtonEnabled(true);
-    navigationLayout->addWidget(lessonSearch);
-    navigationLayout->addWidget(tree_, 1);
-    view->addWidget(navigation);
+    QLineEdit* lessonSearch = nullptr;
+    if (chapterNavigation) {
+        view->setHandleWidth(10);
+    } else {
+        tree_ = new QTreeWidget;
+        tree_->setObjectName("courseTree");
+        tree_->setHeaderLabel(course_.title);
+        tree_->setMinimumWidth(200);
+        auto* navigation = new QWidget;
+        auto* navigationLayout = new QVBoxLayout(navigation);
+        navigationLayout->setContentsMargins(0, 0, 0, 0);
+        lessonSearch = new QLineEdit;
+        lessonSearch->setObjectName(QStringLiteral("lessonSearch"));
+        lessonSearch->setPlaceholderText(QStringLiteral("搜索课题或资料"));
+        lessonSearch->setClearButtonEnabled(true);
+        navigationLayout->addWidget(lessonSearch);
+        navigationLayout->addWidget(tree_, 1);
+        view->addWidget(navigation);
+    }
     view->setChildrenCollapsible(false);
 
     auto* code = new QWidget;
     auto* codeLayout = new QVBoxLayout(code);
-    codeLayout->setContentsMargins(7, 0, 7, 0);
+    codeLayout->setContentsMargins(chapterNavigation ? 0 : 7, 0, chapterNavigation ? 0 : 7, 0);
+    if (chapterNavigation)
+        codeLayout->addWidget(heading_);
     guide_ = new QLabel;
     guide_->setObjectName("lessonGuide");
     guide_->setWordWrap(true);
@@ -134,6 +168,8 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
     sourcePanel_ = new QStackedWidget;
     editor_ = new CodeEditor;
     editor_->setPlaceholderText(QStringLiteral("在这里修改本课源码。Ctrl+空格可打开代码补全。"));
+    if (chapterNavigation)
+        editor_->setLineWrapMode(QPlainTextEdit::WidgetWidth);
     reader_ = new QTextBrowser;
     reader_->setOpenLinks(false);
     sourcePanel_->addWidget(editor_);
@@ -142,7 +178,16 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
     reset->setObjectName("resetDraft");
     reset->setToolTip(QStringLiteral("替换为课程提供的起始代码。可用 Ctrl+Z 撤销。"));
     codeLayout->addWidget(guide_);
-    codeLayout->addWidget(reveal_, 0, Qt::AlignLeft);
+    if (chapterNavigation) {
+        auto* codeTools = new QHBoxLayout;
+        codeTools->addWidget(new QLabel(QStringLiteral("本节代码")));
+        codeTools->addStretch(1);
+        codeTools->addWidget(reveal_);
+        codeTools->addWidget(reset);
+        codeLayout->addLayout(codeTools);
+    } else {
+        codeLayout->addWidget(reveal_, 0, Qt::AlignLeft);
+    }
     codeLayout->addWidget(sourcePanel_, 1);
     if (course_.id == "io") {
         fileArguments_ = new QLineEdit;
@@ -155,12 +200,13 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
         codeLayout->addWidget(fileArguments_);
         codeLayout->addWidget(fileInput_);
     }
-    codeLayout->addWidget(reset, 0, Qt::AlignLeft);
+    if (!chapterNavigation)
+        codeLayout->addWidget(reset, 0, Qt::AlignLeft);
     view->addWidget(code);
 
     auto* feedback = new QWidget;
     auto* feedbackLayout = new QVBoxLayout(feedback);
-    feedbackLayout->setContentsMargins(7, 0, 0, 0);
+    feedbackLayout->setContentsMargins(chapterNavigation ? 0 : 7, 0, 0, 0);
     status_ = new QLabel;
     status_->setTextFormat(Qt::PlainText);
     status_->setObjectName("runStatus");
@@ -226,7 +272,15 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
     tabs_->addTab(timeline_, course_.view.value(0, QStringLiteral("执行步骤")));
     tabs_->addTab(log_, QStringLiteral("构建与运行"));
     tabs_->setMinimumHeight(105);
-    if (course_.view.value(3) == "timeline") {
+    if (chapterNavigation) {
+        auto* observations = new QSplitter(Qt::Vertical);
+        observations->setChildrenCollapsible(false);
+        observations->setHandleWidth(10);
+        observations->addWidget(output_);
+        observations->addWidget(tabs_);
+        observations->setSizes({440, 180});
+        feedbackLayout->insertWidget(2, observations, 1);
+    } else if (course_.view.value(3) == "timeline") {
         feedbackLayout->insertWidget(2, tabs_, 1);
         feedbackLayout->addWidget(output_, 1);
     } else {
@@ -235,14 +289,20 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
     }
     view->addWidget(feedback);
 
-    view->setStretchFactor(1, 1);
-    view->setStretchFactor(2, 1);
-    view->setSizes(course_.view.value(3) == "inspect"
-        ? QList<int>{215, 720, 465} : QList<int>{230, 570, 600});
+    if (chapterNavigation) {
+        view->setStretchFactor(0, 1);
+        view->setStretchFactor(1, 1);
+        view->setSizes({650, 560});
+    } else {
+        view->setStretchFactor(1, 1);
+        view->setStretchFactor(2, 1);
+        view->setSizes(course_.view.value(3) == "inspect"
+            ? QList<int>{215, 720, 465} : QList<int>{230, 570, 600});
+    }
     layout->addWidget(view, 1);
     setCentralWidget(root);
 
-    setStyleSheet(QStringLiteral(R"css(
+    QString appearance = QStringLiteral(R"css(
         QMainWindow, QWidget { background: #242528; color: #ececf2; font-family: "Segoe UI", "Microsoft YaHei UI"; }
         #lessonTitle { font-size: 15px; font-weight: bold; padding: 4px; }
         #lessonGuide, #runStatus { background: #302843; border: 1px solid #58486e; border-radius: 4px; padding: 8px; }
@@ -257,7 +317,25 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
         QPushButton#runLesson:enabled { background: #4d3e69; }
         QHeaderView::section { background: #303139; color: #ececf2; border: 1px solid #42434b; padding: 4px; }
         QTabBar::tab:selected { background: #4d3e69; }
-    )css"));
+    )css");
+    if (chapterNavigation) {
+        appearance += QStringLiteral(R"css(
+            QMainWindow, QWidget { background: #20242b; color: #edf3fc; }
+            #lessonTitle { color: #99e6ff; font-size: 18px; padding: 2px 0; }
+            #lessonGuide { background: #252e3c; border-color: #394e68; padding: 9px; }
+            #runStatus { color: #acdbff; background: #243446; border-color: #3d5570; }
+            #frameTitle { color: #fbd58b; }
+            QPlainTextEdit, QTableWidget, QListWidget { background: #181d25; border-color: #425166; }
+            QComboBox { background: #2b3545; border: 1px solid #5a7091; border-radius: 4px; padding: 5px 8px; }
+            QComboBox QAbstractItemView { background: #242f40; color: #f1f6ff;
+                selection-background-color: #315b80; selection-color: #ffffff; }
+            QPushButton#runLesson:enabled { background: #276075; border-color: #4e91aa; color: #ffffff; }
+            QHeaderView::section { background: #2d3a4e; color: #d8eaff; border-color: #445773; }
+            QTabBar::tab:selected, QListWidget::item:selected { background: #344e74; color: #ffffff; }
+            QSplitter::handle:hover { background: #526c8c; }
+        )css");
+    }
+    setStyleSheet(appearance);
 
 #ifdef Q_OS_WIN
     process_.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
@@ -265,32 +343,45 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
     });
 #endif
 
-    connect(tree_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) { select(item); });
-    connect(lessonSearch, &QLineEdit::textChanged, this, [this](const QString& query) {
-        for (int sectionIndex = 0; sectionIndex < tree_->topLevelItemCount(); ++sectionIndex) {
-            auto* section = tree_->topLevelItem(sectionIndex);
-            bool any = false;
-            for (int row = 0; row < section->childCount(); ++row) {
-                auto* item = section->child(row);
-                const bool matches = item->text(0).contains(query.trimmed(), Qt::CaseInsensitive)
-                    || item->toolTip(0).contains(query.trimmed(), Qt::CaseInsensitive);
-                item->setHidden(!matches);
-                any |= matches;
+    if (chapters_) {
+        connect(chapters_, &QComboBox::activated, this, [this](int index) {
+            select(chapters_->itemData(index).toInt());
+        });
+        connect(lessons_, &QComboBox::activated, this, [this](int index) {
+            select(lessons_->itemData(index).toInt());
+        });
+    } else {
+        connect(tree_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
+            if (item && item->data(0, Qt::UserRole).isValid())
+                select(item->data(0, Qt::UserRole).toInt());
+        });
+        connect(lessonSearch, &QLineEdit::textChanged, this, [this](const QString& query) {
+            for (int sectionIndex = 0; sectionIndex < tree_->topLevelItemCount(); ++sectionIndex) {
+                auto* section = tree_->topLevelItem(sectionIndex);
+                bool any = false;
+                for (int row = 0; row < section->childCount(); ++row) {
+                    auto* item = section->child(row);
+                    const bool matches = item->text(0).contains(query.trimmed(), Qt::CaseInsensitive)
+                        || item->toolTip(0).contains(query.trimmed(), Qt::CaseInsensitive);
+                    item->setHidden(!matches);
+                    any |= matches;
+                }
+                section->setHidden(!any);
+                if (!query.trimmed().isEmpty() && any)
+                    section->setExpanded(true);
             }
-            section->setHidden(!any);
-            if (!query.trimmed().isEmpty() && any)
-                section->setExpanded(true);
-        }
-        updateControls();
-    });
+            updateControls();
+        });
+    }
     connect(reveal_, &QPushButton::toggled, this, &Workspace::updateGuide);
     connect(guide_, &QLabel::linkActivated, this, [this, lessonSearch](const QString& link) {
         bool valid = false;
         const int index = link.toInt(&valid);
         if (!valid || index < 0 || index >= navigation_.size() || stage_ != Stage::Idle)
             return;
-        lessonSearch->clear();
-        tree_->setCurrentItem(navigation_.at(index));
+        if (lessonSearch)
+            lessonSearch->clear();
+        goToLesson(index);
     });
     connect(previous_, &QPushButton::clicked, this, [this] { moveLesson(-1); });
     connect(next_, &QPushButton::clicked, this, [this] { moveLesson(1); });
@@ -371,7 +462,7 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
     });
 
     addNavigation();
-    if (navigation_.isEmpty()) {
+    if (course_.lessons.isEmpty()) {
         status_->setText(error);
         updateControls();
     } else {
@@ -386,7 +477,7 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
                 }
             }
         }
-        tree_->setCurrentItem(navigation_.at(index));
+        goToLesson(index);
     }
 }
 
@@ -404,6 +495,17 @@ Workspace::~Workspace()
 
 void Workspace::addNavigation()
 {
+    if (chapters_) {
+        QString section;
+        for (qsizetype index = 0; index < course_.lessons.size(); ++index) {
+            const auto& lesson = course_.lessons.at(index);
+            if (index == 0 || section != lesson.section) {
+                section = lesson.section;
+                chapters_->addItem(section, index);
+            }
+        }
+        return;
+    }
     QTreeWidgetItem* section = nullptr;
     QString sectionName;
     for (qsizetype index = 0; index < course_.lessons.size(); ++index) {
@@ -422,20 +524,57 @@ void Workspace::addNavigation()
     }
 }
 
-void Workspace::select(QTreeWidgetItem* item)
+void Workspace::goToLesson(int index)
 {
-    if (!item || !item->data(0, Qt::UserRole).isValid())
+    if (chapters_)
+        select(index);
+    else
+        tree_->setCurrentItem(navigation_.at(index));
+}
+
+void Workspace::syncChapterPickers()
+{
+    if (!chapters_ || !lesson_)
+        return;
+    const QSignalBlocker chapterSignal(chapters_);
+    const QSignalBlocker lessonSignal(lessons_);
+    int chapter = 0;
+    while (chapter + 1 < chapters_->count() && chapters_->itemData(chapter + 1).toInt() <= current_)
+        ++chapter;
+    const int first = chapters_->itemData(chapter).toInt();
+    const auto end = chapter + 1 < chapters_->count()
+        ? chapters_->itemData(chapter + 1).toInt() : course_.lessons.size();
+    chapters_->setCurrentIndex(chapter);
+    lessons_->clear();
+    for (int index = first; index < end; ++index) {
+        lessons_->addItem(QStringLiteral("%1. %2").arg(index - first + 1).arg(course_.lessons.at(index).title), index);
+    }
+    lessons_->setCurrentIndex(current_ - first);
+}
+
+void Workspace::select(int index)
+{
+    if (index < 0 || index >= course_.lessons.size() || index == current_ || stage_ != Stage::Idle)
         return;
     if (!saveDraft()) {
-        const QSignalBlocker block(tree_);
-        tree_->setCurrentItem(navigation_.at(current_));
+        if (chapters_) {
+            syncChapterPickers();
+        } else {
+            const QSignalBlocker block(tree_);
+            tree_->setCurrentItem(navigation_.at(current_));
+        }
         return;
     }
 
-    current_ = item->data(0, Qt::UserRole).toInt();
+    current_ = index;
     lesson_ = &course_.lessons.at(current_);
-    item->parent()->setExpanded(true);
-    tree_->scrollToItem(item);
+    if (chapters_) {
+        syncChapterPickers();
+    } else {
+        auto* item = navigation_.at(current_);
+        item->parent()->setExpanded(true);
+        tree_->scrollToItem(item);
+    }
     heading_->setText(lesson_->title);
     reveal_->setChecked(false);
     input_->setValue(lesson_->inputDefault);
@@ -490,6 +629,16 @@ void Workspace::updateGuide()
         return;
     reveal_->setVisible(lesson_->runnable && !lesson_->expected.isEmpty());
     reveal_->setText(reveal_->isChecked() ? QStringLiteral("收起预期结果") : QStringLiteral("查看预期结果"));
+    if (chapters_) {
+        auto guide = QStringLiteral("<b style='color:#9cdbff'>要学会</b>　%1<br>"
+                                    "<b style='color:#fbd58b'>先预测</b>　%2<br>"
+                                    "<b style='color:#99e5b9'>动手改</b>　%3")
+            .arg(lesson_->goal.toHtmlEscaped(), lesson_->prediction.toHtmlEscaped(), lesson_->exercise.toHtmlEscaped());
+        if (reveal_->isChecked())
+            guide += QStringLiteral("<br><b style='color:#d3bdff'>对照结果</b>　%1").arg(lesson_->expected.toHtmlEscaped());
+        guide_->setText(guide);
+        return;
+    }
     QString guide;
     if (lesson_->runnable) {
         guide = QStringLiteral("<b>学什么</b> %1<br><b>动手改一处</b> %2")
@@ -527,8 +676,8 @@ void Workspace::updateGuide()
 
 int Workspace::adjacentLesson(int direction) const
 {
-    for (int index = current_ + direction; index >= 0 && index < navigation_.size(); index += direction) {
-        if (course_.lessons.at(index).runnable && !navigation_.at(index)->isHidden())
+    for (int index = current_ + direction; index >= 0 && index < course_.lessons.size(); index += direction) {
+        if (course_.lessons.at(index).runnable && (chapters_ || !navigation_.at(index)->isHidden()))
             return index;
     }
     return -1;
@@ -538,7 +687,7 @@ void Workspace::moveLesson(int direction)
 {
     const int target = adjacentLesson(direction);
     if (target >= 0)
-        tree_->setCurrentItem(navigation_.at(target));
+        goToLesson(target);
 }
 
 bool Workspace::saveDraft()
@@ -555,6 +704,8 @@ bool Workspace::saveDraft()
 
 void Workspace::resetTrace()
 {
+    if (chapters_)
+        status_->setStyleSheet({});
     playback_.stop();
     play_->setText(QStringLiteral("播放"));
     pending_.clear();
@@ -716,6 +867,13 @@ void Workspace::finishRun(const QString& message, bool success)
     stage_ = Stage::Idle;
     timeout_.stop();
     status_->setText(summary.isEmpty() ? message : summary);
+    if (chapters_) {
+        const bool passed = success && std::none_of(frames_.cbegin(), frames_.cend(), [](const QJsonObject& frame) {
+            return frame.value("failed").toBool();
+        });
+        status_->setStyleSheet(passed ? QStringLiteral("color: #b1f5ca;")
+                                      : QStringLiteral("color: #ffb3bd;"));
+    }
     log_->appendPlainText(message);
     if (!frames_.isEmpty()) {
         const auto failed = std::find_if(frames_.cbegin(), frames_.cend(), [](const QJsonObject& frame) {
@@ -924,14 +1082,21 @@ void Workspace::showFrame(int index)
             const auto key = pair.at(0).toString();
             const auto value = pair.at(1).toString();
             auto* current = new QTableWidgetItem(value);
+            if (chapters_)
+                current->setForeground(QColor("#a6e4ff"));
             values_->setItem(static_cast<int>(index), 0, new QTableWidgetItem(key));
             values_->setItem(static_cast<int>(index), 1, current);
             if (values_->columnCount() == 3) {
                 const auto old = previous.constFind(key);
-                values_->setItem(static_cast<int>(index), 2, new QTableWidgetItem(
-                    old == previous.cend() ? QStringLiteral("—") : old.value()));
-                if (old != previous.cend() && old.value() != value)
-                    current->setBackground(QColor("#405742"));
+                auto* earlier = new QTableWidgetItem(old == previous.cend() ? QStringLiteral("—") : old.value());
+                values_->setItem(static_cast<int>(index), 2, earlier);
+                if (chapters_)
+                    earlier->setForeground(QColor("#aabbd2"));
+                if (old != previous.cend() && old.value() != value) {
+                    current->setBackground(QColor(chapters_ ? "#244638" : "#405742"));
+                    if (chapters_)
+                        current->setForeground(QColor("#b1f5ca"));
+                }
             }
         }
         values_->resizeRowsToContents();
@@ -955,7 +1120,12 @@ void Workspace::updateControls()
 {
     const bool idle = stage_ == Stage::Idle;
     const bool editable = lesson_ && lesson_->runnable;
-    tree_->setEnabled(idle);
+    if (chapters_) {
+        chapters_->setEnabled(idle && chapters_->count() > 0);
+        lessons_->setEnabled(idle && lessons_->count() > 0);
+    } else {
+        tree_->setEnabled(idle);
+    }
     previous_->setEnabled(idle && adjacentLesson(-1) >= 0);
     next_->setEnabled(idle && adjacentLesson(1) >= 0);
     run_->setEnabled(idle && editable);

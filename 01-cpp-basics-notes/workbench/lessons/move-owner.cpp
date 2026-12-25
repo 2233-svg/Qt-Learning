@@ -1,9 +1,4 @@
-// 学习目标：移动 unique_ptr 后检查两个指针再解引用。
-// 动手实验：将 transfer 改成 false，观察哪个对象持有资源。
-// 运行前预测：std::move 后谁负责释放那个 int？
-// 验收：默认 first 为空，second 非空，值为 7。
-
-#include "lesson_trace.hpp"
+#include "lesson_trace.hpp"  // 把观察值送到右侧。
 
 #include <memory>
 

@@ -1,9 +1,4 @@
-// 学习目标：通过同一接口比较动态派发和按值复制。
-// 动手实验：把 StudentTicket 的价格改成 2，比较两项。
-// 运行前预测：副本中还保留派生类部分吗？
-// 验收：引用返回 5，基类副本返回 10。
-
-#include "lesson_trace.hpp"
+#include "lesson_trace.hpp"  // 把观察值送到右侧。
 
 struct Ticket {
     virtual ~Ticket() = default;

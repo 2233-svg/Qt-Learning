@@ -1,9 +1,4 @@
-// 学习目标：理解 map 按键排序与 emplace 不覆盖已有键。
-// 动手实验：把 key 从 8 改成 6，对比插入结果与遍历顺序。
-// 运行前预测：第二次插入键 8 会改掉原名字吗？
-// 验收：默认插入失败，按 3、8、10 遍历。
-
-#include "lesson_trace.hpp"
+#include "lesson_trace.hpp"  // 把观察值送到右侧。
 
 #include <map>
 #include <string>

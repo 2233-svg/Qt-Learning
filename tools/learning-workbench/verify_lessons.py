@@ -65,7 +65,10 @@ def main():
         course = json.loads((folder / 'workbench/course.json').read_text(encoding='utf-8'))
         for lesson in course['lessons']:
             key = course_id + '/' + lesson['id']
-            for field in ['goal', 'exercise', 'prediction', 'expected', 'practice']:
+            required = ['goal', 'exercise', 'prediction', 'expected']
+            if course.get('navigation') != 'chapters':
+                required.append('practice')
+            for field in required:
                 if not lesson.get(field):
                     raise ValueError(f'{key}: missing {field}')
             code = (folder / lesson['source']).read_text(encoding='utf-8').replace(
@@ -96,7 +99,7 @@ def main():
                 if os.name == 'nt' and lesson.get('sockets'):
                     libs.append('ws2_32')
                 cmake.append(f'target_link_libraries({target} PRIVATE {" ".join(libs)})')
-                cases.append((target, lesson, expectation))
+                cases.append((target, lesson, expectation, bool(suffix)))
     if selected and selected != seen_courses:
         raise ValueError(f'Unknown shared-workbench IDs: {selected-seen_courses}')
     prerequisites = ['find_package(Qt6 6.5 REQUIRED COMPONENTS ' + ' '.join(sorted(modules)) + ')'] if modules else []
@@ -128,7 +131,7 @@ def main():
     command(['cmake', '--build', str(build), '--config', args.configuration, '--parallel', str(args.jobs)], 'build.log')
 
     def verify(case):
-        target, lesson, expectation = case
+        target, lesson, expectation, is_mutation = case
         runtime = scratch / 'runs' / target
         runtime.mkdir(parents=True, exist_ok=True)
         executable = build / 'bin' / args.configuration / (target + ('.exe' if os.name == 'nt' else ''))
@@ -151,7 +154,8 @@ def main():
         failed_frames = sum(bool(frame.get('failed')) for frame in frames)
         if failed_frames != expectation.get('failed_frames', 0):
             raise ValueError(f'{target}: unexpected failed observations: {failed_frames}; see {runtime}')
-        return dict(name=target, frames=len(frames), evidence=len(expectation.get('contains', [])))
+        return dict(name=target, frames=len(frames), evidence=len(expectation.get('contains', [])),
+                    mutation=is_mutation)
 
     results, failures = [], []
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
@@ -163,8 +167,8 @@ def main():
                 failures.append(str(error))
     if failures:
         raise ValueError('\n'.join(failures))
-    report = dict(courses=len(seen_courses), lessons=sum('_edit' not in x['name'] for x in results),
-                  mutations=sum('_edit' in x['name'] for x in results), results=results)
+    report = dict(courses=len(seen_courses), lessons=sum(not x['mutation'] for x in results),
+                  mutations=sum(x['mutation'] for x in results), results=results)
     (scratch / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     print(f'Passed {report["lessons"]} guided lessons and {report["mutations"]} contrast experiments across {report["courses"]} courses.')
 

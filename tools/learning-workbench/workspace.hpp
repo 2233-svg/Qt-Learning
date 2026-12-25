@@ -12,6 +12,7 @@
 #include <memory>
 
 class CodeEditor;
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -36,7 +37,9 @@ private:
     enum class Stage { Idle, Configure, Build, Run };
 
     void addNavigation();
-    void select(QTreeWidgetItem* item);
+    void select(int index);
+    void goToLesson(int index);
+    void syncChapterPickers();
     void moveLesson(int direction);
     int adjacentLesson(int direction) const;
     void updateGuide();
@@ -59,6 +62,8 @@ private:
     int current_ = -1;
     const LessonEntry* lesson_ = nullptr;
     QTreeWidget* tree_ = nullptr;
+    QComboBox* chapters_ = nullptr;
+    QComboBox* lessons_ = nullptr;
     QStackedWidget* sourcePanel_ = nullptr;
     CodeEditor* editor_ = nullptr;
     QTextBrowser* reader_ = nullptr;

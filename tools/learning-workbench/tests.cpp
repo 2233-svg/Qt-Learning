@@ -2,6 +2,7 @@
 #include "lesson_catalog.hpp"
 
 #include <QApplication>
+#include <QComboBox>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -79,7 +80,7 @@ int main(int argc, char** argv)
                 && lesson.runnable
                 && (lesson.goal.isEmpty() || lesson.exercise.isEmpty()
                     || lesson.prediction.isEmpty() || lesson.expected.isEmpty()
-                    || lesson.practiceTargets.isEmpty())) {
+                    || (!course.chapterNavigation && lesson.practiceTargets.isEmpty()))) {
                 std::fprintf(stderr, "Incomplete guided lesson: %s/%s.\n",
                     course.id.toUtf8().constData(), lesson.id.toUtf8().constData());
                 return fail(32, __LINE__);
@@ -133,6 +134,54 @@ int main(int argc, char** argv)
             QThread::msleep(10);
         }
     };
+
+    {
+        Workspace basics(QStringLiteral("basics"));
+        basics.setAttribute(Qt::WA_DontShowOnScreen);
+        basics.resize(920, 610);
+        basics.show();
+        auto* chapters = basics.findChild<QComboBox*>("chapterPicker");
+        auto* lessons = basics.findChild<QComboBox*>("lessonPicker");
+        auto* code = basics.findChild<QPlainTextEdit*>("codeEditor");
+        auto* basicsGuide = basics.findChild<QLabel*>("lessonGuide");
+        auto* basicsRun = basics.findChild<QPushButton*>("runLesson");
+        auto* observations = basics.findChild<QTableWidget*>("frameValues");
+        auto* steps = basics.findChild<QListWidget*>("runTimeline");
+        if (!chapters || !lessons || !code || !basicsGuide || !basicsRun || !observations || !steps
+            || chapters->count() != 8 || lessons->count() < 2 || basics.findChild<QTreeWidget*>("courseTree")
+            || basicsGuide->text().contains(QStringLiteral("原题")))
+            return fail(34, __LINE__);
+
+        const auto starter = code->toPlainText();
+        code->setPlainText(starter + "\n// Retained across chapters.\n");
+        code->document()->setModified(true);
+        chapters->activated(1);
+        if (chapters->currentIndex() != 1 || lessons->currentIndex() != 0
+            || !code->toPlainText().contains("int square(int value)"))
+            return fail(35, __LINE__);
+        chapters->activated(0);
+        if (!code->toPlainText().contains("Retained across chapters"))
+            return fail(36, __LINE__);
+
+        runQuietly(basicsRun);
+        if (steps->count() != 2 || steps->currentRow() != 0)
+            return fail(37, __LINE__);
+        steps->setCurrentRow(1);
+        if (observations->rowCount() != 1 || !observations->item(0, 1) || !observations->item(0, 2)
+            || observations->item(0, 1)->text() != "5" || observations->item(0, 2)->text() != "3")
+            return fail(38, __LINE__);
+
+        lessons->activated(lessons->count() - 1);
+        for (auto* button : basics.findChildren<QPushButton*>()) {
+            if (button->text() == QStringLiteral("下一节")) {
+                button->click();
+                break;
+            }
+        }
+        if (chapters->currentIndex() != 1 || lessons->currentIndex() != 0)
+            return fail(39, __LINE__);
+    }
+
     runQuietly(run);
     if (timeline->count() != 2 || timeline->currentRow() != 0
         || values->rowCount() != 1 || !values->item(0, 1)

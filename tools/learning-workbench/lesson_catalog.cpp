@@ -131,9 +131,7 @@ QString titleOf(const QString& source)
 void addCollection(LearningCourse& course, const QString& folder, const QString& name)
 {
     QStringList pattern;
-    if (name == QStringLiteral("basics"))
-        pattern = {"demos", "src", "day*.cpp"};
-    else if (name == QStringLiteral("io"))
+    if (name == QStringLiteral("io"))
         pattern = {"exercises", "*.cpp"};
     else if (name == QStringLiteral("architecture"))
         pattern = {"0[1-9]-*", "main.cpp"};
@@ -210,7 +208,8 @@ QList<LearningCourse> loadCourses(QString* error, const QString& onlyCourse)
         const auto folder = location.value("folder").toString();
         const auto path = folder + "/workbench/course.json";
         const auto data = QJsonDocument::fromJson(readText(courseFile(path)).toUtf8()).object();
-        LearningCourse course{id, data.value("title").toString(), strings(data.value("view")), {}};
+        LearningCourse course{id, data.value("title").toString(), strings(data.value("view")), {},
+                              data.value("navigation").toString() == QStringLiteral("chapters")};
         if (course.id.isEmpty() || course.title.isEmpty() || courseFile(folder).isEmpty()) {
             *error = QStringLiteral("课程目录无效：%1").arg(folder);
             return {};

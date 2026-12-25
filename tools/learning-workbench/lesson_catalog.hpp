@@ -39,6 +39,7 @@ struct LearningCourse {
     QString title;
     QStringList view;
     QList<LessonEntry> lessons;
+    bool chapterNavigation = false;
 };
 
 QString repositoryPath();

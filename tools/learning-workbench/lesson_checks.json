@@ -71,8 +71,7 @@
   },
   "basics/constructor": {
     "contains": [
-      "[\"first\", \"1\"]",
-      "[\"second\", \"4\"]"
+      "[\"票号\", \"4\"]"
     ]
   },
   "basics/copy": {
@@ -102,7 +101,7 @@
   "basics/operators": {
     "contains": [
       "[\"combined\", \"7\"]",
-      "[\"类共享的调用数\", \"1\"]"
+      "[\"alice\", \"3\"]"
     ]
   },
   "basics/virtual-call": {
@@ -183,6 +182,65 @@
       "[\"size\", \"3\"]"
     ],
     "frames": 7
+  },
+  "basics/bool-compare": {
+    "contains": ["[\"score >= 60\", \"否\"]"],
+    "mutations": [{"from": "score = 58", "to": "score = 60", "contains": ["[\"score >= 60\", \"是\"]", "[\"score > 60\", \"否\"]"]}]
+  },
+  "basics/getline-space": {
+    "contains": ["[\"name\", \"[Ada Lovelace]\"]"],
+    "mutations": [{"from": "input.ignore();", "to": "// input.ignore();", "contains": ["[\"name\", \"[]\"]"]}]
+  },
+  "basics/default-argument": {
+    "contains": ["[\"add(10)\", \"12\"]", "[\"add(10, 4)\", \"14\"]"],
+    "mutations": [{"from": "amount = 2", "to": "amount = 5", "contains": ["[\"add(10)\", \"15\"]", "[\"add(10, 4)\", \"14\"]"]}]
+  },
+  "basics/pointer": {
+    "contains": ["[\"可用\", \"是\"]", "[\"score\", \"8\"]"],
+    "mutations": [{"from": "position = &score", "to": "position = nullptr", "contains": ["[\"可用\", \"否\"]", "[\"score\", \"3\"]"]}]
+  },
+  "basics/copy-assignment": {
+    "contains": ["[\"target\", \"2\"]", "[\"target\", \"8\"]"],
+    "mutations": [{"from": "target = source;", "to": "source = target;", "contains": ["[\"source\", \"2\"]"]}]
+  },
+  "basics/increment": {
+    "contains": ["[\"result\", \"3\"]", "[\"score\", \"4\"]"],
+    "mutations": [{"from": "score++;", "to": "++score;", "contains": ["[\"result\", \"4\"]", "[\"score\", \"4\"]"]}]
+  },
+  "basics/virtual-dispatch": {
+    "contains": ["[\"实现\", \"small\"]", "[\"实现\", \"large\"]"],
+    "frames": 2
+  },
+  "basics/dynamic-cast": {
+    "contains": ["[\"是 Circle\", \"否\"]"],
+    "mutations": [{"from": "current = &base", "to": "current = &circle", "contains": ["[\"是 Circle\", \"是\"]"]}]
+  },
+  "basics/vector-erase": {
+    "contains": ["[\"下一项\", \"8\"]"],
+    "mutations": [{"from": "values.begin() + 1", "to": "values.begin() + 2", "contains": ["[\"下一项\", \"end\"]"]}]
+  },
+  "basics/map-lookup": {
+    "contains": ["[\"找到\", \"否\"]", "[\"size\", \"1\"]", "[\"size\", \"2\"]"],
+    "mutations": [{"from": "key = 7", "to": "key = 3", "contains": ["[\"找到\", \"是\"]", "[\"score\", \"5\"]"]}]
+  },
+  "basics/tree-rotation": {
+    "contains": ["[\"根\", \"10\"]", "[\"根\", \"7\"]", "[\"右孩子\", \"10\"]"],
+    "frames": 2
+  },
+  "basics/red-black-colors": {
+    "contains": ["[\"祖父红\", \"否\"]", "[\"父红\", \"否\"]"],
+    "mutations": [{"from": "atRoot = true", "to": "atRoot = false", "contains": ["[\"祖父红\", \"是\"]"]}]
+  },
+  "basics/copy-owned": {
+    "contains": ["[\"同一地址\", \"否\"]", "[\"原值\", \"7\"]", "[\"副本\", \"9\"]"]
+  },
+  "basics/shared-owner": {
+    "contains": ["[\"计数\", \"2\"]", "[\"计数\", \"1\"]", "[\"值\", \"7\"]"],
+    "frames": 2
+  },
+  "basics/weak-watch": {
+    "contains": ["[\"可获取\", \"是\"]", "[\"可获取\", \"否\"]"],
+    "frames": 2
   },
   "gtest/assert-flow": {
     "contains": [],
