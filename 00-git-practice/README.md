@@ -2,13 +2,35 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice git -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-git/Debug/Debug/git_practice.exe`。
 
-工作台现有 **18 节引导**，按“预测 → 改一处 → 观察 → 独立做原题”推进。[课程设计与原题衔接](workbench/课程设计.md)列出每节目标和对应任务。
+## 在工作台手敲 Git 命令
+
+打开 `git_practice.exe` 后，从左上角下拉框选章节。按顺序手敲示例命令，也可以选中一条示例并点「填入命令」，然后按回车执行。命令按预期退出时会自动勾选对应步骤，也可以手动勾选。切换章节继续使用当前沙盒，保存的勾选进度会随沙盒保留。
+
+右侧每次从当前练习仓库读取最新的分支与提交图、HEAD、分支和标签位置，以及 `git status`。提交图下方的文件变化表将工作区和暂存区分列显示，合并冲突也会标记。
+
+可以先逐条输入下面的命令。观察分支从哪里创建、各次提交把哪个分支向前移动，再看合并如何把两条历史接在一起。
+
+```text
+git switch -c feature
+git commit --allow-empty -m "第一笔功能提交"
+git switch main
+git commit --allow-empty -m "主线提交"
+git merge --no-edit feature
+```
+
+要练习暂存，在左侧小代码区修改 `src/main.cpp` 的输出文字并点「保存代码」。依次输入 `git status`、`git add -- src/main.cpp`、`git restore --staged -- src/main.cpp`，对比同一文件在两列中的变化。再次暂存后输入 `git commit -m "更新程序输出"`，文件从变化表消失，图中新增提交。切换分支或遇到冲突后，代码区会显示当前文件内容。代码区有未保存编辑时会保留编辑，点击「重新读取」可以改看磁盘内容。
+
+命令在 `.build/git-learning/workbench/session-*/work` 执行，`origin` 默认指向同一沙盒里的本地远端，可以直接练习 `git push`。重新打开程序会接着用上次的沙盒。「新建沙盒」可以从初始提交开始。嵌入的输入框每次接受一条 Git 命令，支持单引号或双引号包裹带空格的参数。提交建议明确使用 `-m`，需要 PowerShell 变量、管道或交互式编辑器的步骤在终端完成。
+
+[工作台章节表](workbench/课程设计.md)
+
+## 用 PowerShell 跟练完整路线
 
 这套练习在独立沙盒里学 Git。启动脚本在仓库根目录的 `.build/git-learning/时间戳/` 下创建 `work` 工作仓库和 `remote.git` 本地远端，不改主项目的分支、remote 或全局配置，也不连接 GitHub。`.build/` 已被主项目忽略。
 
 需要 Git 2.30+、Windows PowerShell 5.1 或 PowerShell 7。先看提示符：`PS C:\...>` 是 PowerShell，`C:\...>` 通常是 CMD。教程代码全部使用 PowerShell 语法。
 
-## 第一次启动
+### 第一次启动
 
 如果现在是 CMD，先执行这条命令，进入 PowerShell；成功后提示符会出现 `PS`：
 

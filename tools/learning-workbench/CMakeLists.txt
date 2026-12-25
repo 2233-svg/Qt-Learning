@@ -8,7 +8,7 @@ include("${repository}/cmake/QtLearningQt.cmake")
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 
 set(dsa "${repository}/03-cpp-data-structures-and-algorithms/workbench/src")
-add_library(learning_workspace STATIC workspace.cpp lesson_catalog.cpp
+add_library(learning_workspace STATIC workspace.cpp lesson_catalog.cpp git_practice.cpp
     "${dsa}/code_editor.cpp" "${dsa}/visual_canvas.cpp")
 target_compile_features(learning_workspace PUBLIC cxx_std_20)
 target_include_directories(learning_workspace PUBLIC "${dsa}" "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -56,5 +56,10 @@ elseif(BUILD_TESTING)
     target_link_libraries(learning_workbench_check PRIVATE learning_workspace)
     add_test(NAME learning_workbench_check COMMAND learning_workbench_check)
     set_tests_properties(learning_workbench_check PROPERTIES TIMEOUT 220
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=${QT_LEARNING_QT_PREFIX}/plugins")
+    add_executable(git_practice_check git_practice_test.cpp)
+    target_link_libraries(git_practice_check PRIVATE learning_workspace)
+    add_test(NAME git_practice_check COMMAND git_practice_check)
+    set_tests_properties(git_practice_check PROPERTIES TIMEOUT 90
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=${QT_LEARNING_QT_PREFIX}/plugins")
 endif()
