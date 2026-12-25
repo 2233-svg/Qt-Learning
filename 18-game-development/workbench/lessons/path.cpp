@@ -8,7 +8,11 @@
 #include "game/pathfinding.hpp"
 int main(){
     const std::vector<std::string> grid{".#.","..."};
-    const auto path=game::findPath(grid,0,2);
-    lesson::step("路径结果",{{"节点数",lesson::number(path.size())},{"有路",lesson::yes(!path.empty())}});
-    for(int cell:path)lesson::step("路径节点",{{"cell",lesson::number(cell)},{"x",lesson::number(cell%3)},{"y",lesson::number(cell/3)}});
+    const int columns = static_cast<int>(grid.front().size());
+    const int start = 0, target = 2;
+    const auto path=game::findPath(grid,start,target);
+    lesson::step("路径结果", {{"节点数",lesson::number(path.size())},{"有路",lesson::yes(!path.empty())},
+        {"地图 0", grid[0]}, {"地图 1", grid[1]}, {"起点",lesson::number(start)},{"终点",lesson::number(target)}});
+    for(int cell:path)lesson::step("路径节点",{{"cell",lesson::number(cell)},
+        {"x",lesson::number(cell%columns)},{"y",lesson::number(cell/columns)}});
 }

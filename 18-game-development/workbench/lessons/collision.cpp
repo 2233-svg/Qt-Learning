@@ -8,7 +8,9 @@
 #include "game/math.hpp"
 int main(){
     const double y=0;const game::Vec2 from{-3,y},to{3,y},center{0,0};
-    const bool hit=game::segmentHitsCircle(from,to,center,1);
-    lesson::step("连续碰撞检查",{{"命中",lesson::yes(hit)},{"路径 y",std::to_string(y)}});
-    lesson::plot("运动路径与目标中心",{{from.x,from.y},{center.x,center.y},{to.x,to.y}});
+    const double radius = 1;
+    const bool hit=game::segmentHitsCircle(from,to,center,radius);
+    lesson::step("连续碰撞检查", {{"命中",lesson::yes(hit)},{"路径 y",std::to_string(y)},
+        {"起点 x", std::to_string(from.x)}, {"终点 x", std::to_string(to.x)},
+        {"圆心 x", std::to_string(center.x)}, {"圆心 y", std::to_string(center.y)}, {"半径", std::to_string(radius)}});
 }
