@@ -1,6 +1,8 @@
 {
   "id": "architecture",
   "title": "15 计组与汇编",
+  "navigation": "chapters",
+  "layout": {"editorShare": 50, "feedbackTitle": "指令与数据"},
   "view": [
     "位、字节与指令状态",
     "寄存器 / 内存",
