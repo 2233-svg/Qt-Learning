@@ -1,22 +1,20 @@
 #include "trace_api.hpp"
-#include <string>
-#include <vector>
 
-void visitInOrder(const std::vector<trace::TreeNode>& nodes, int root, int current)
+using Node = trace::PointerTreeNode;
+
+void visitInOrder(const Node* root, const Node* current)
 {
-    if (current == -1)
+    if (!current)
         return;
 
-    const auto& node = nodes[current];
-    visitInOrder(nodes, root, node.left);
-    trace::tree(nodes, root, current, "访问 " + std::to_string(node.key));
-    visitInOrder(nodes, root, node.right);
+    visitInOrder(root, current->left);
+    trace::tree(root, current, "访问 " + std::to_string(current->key));
+    visitInOrder(root, current->right);
 }
 
 int main()
 {
-    const std::vector<trace::TreeNode> nodes{{8, 1, 3}, {3, -1, 2}, {5}, {10}};
-    const int root = 0;
-    trace::tree(nodes, root, -1, "准备中序遍历");
-    visitInOrder(nodes, root, root);
+    Node middle{5}, right{10}, left{3, nullptr, &middle}, root{8, &left, &right};
+    trace::tree(&root, nullptr, "准备中序遍历");
+    visitInOrder(&root, &root);
 }

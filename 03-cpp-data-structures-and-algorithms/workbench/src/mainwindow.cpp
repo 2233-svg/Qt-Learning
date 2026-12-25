@@ -4,11 +4,14 @@
 #include "visual_canvas.hpp"
 #include "../../../common/qt_msvc_environment.hpp"
 
+#include <QCloseEvent>
 #include <QComboBox>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QKeySequence>
 #include <QLabel>
 #include <QListWidget>
 #include <QPlainTextEdit>
@@ -16,11 +19,13 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStandardPaths>
+#include <QStyle>
 #include <QTabWidget>
 #include <QTextBlock>
 #include <QVBoxLayout>
@@ -50,11 +55,49 @@
 #define DSA_MAKE_PROGRAM ""
 #endif
 
+namespace {
+bool isReplacedStarter(int lessonId, QString source)
+{
+    source.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    const QByteArray digest = QCryptographicHash::hash(source.trimmed().toUtf8(),
+                                                       QCryptographicHash::Sha256).toHex();
+    // These are the unedited starter versions replaced when the lessons were shortened.
+    static const std::pair<int, const char*> starters[]{
+        {0, "03faf7fcf6f0739a6e7370bbf75a0c803162fb70ae123852fae63aa92420d551"},
+        {0, "c16eaa5c844ae0d6ac946146bbe33405dbc9c7fdc4021e71bb03392ed07960af"},
+        {1, "04b59552f8107afdc38c6574b102e74961f741c4b1d1985e3ffe0931f1501f20"},
+        {1, "ba6271b863ab81b21a8bb1438d766fc40afb5faa66bd3d1a50a6ba13c08d27ee"},
+        {11, "b7be07049f32d7d8c859f212d527f26c550becfa93065dab5a379ffe65e19212"},
+        {11, "fd2dc587cd1a4006fdada8efc9619ba19fe37aeebfadf6032ac95cc5d6c4dcd5"},
+        {13, "9fcee7e7715d333d76fa6055c6a6508315cc9f09dccbab8b3b9c83bf1470c066"},
+        {13, "cc3a3a21b50a38d9844eabc166f76583be0c4ae458b54005bee77785c06dbccb"},
+        {17, "584b3214b52cf37967e02fadcc5dda97e5cc48eac4718cb638d66a32639c101d"},
+        {17, "b95def6aedd1206155c24da1739b8426ac872012cb6ba0737d38ef9125c09cc6"},
+        {18, "12c145222858b02256c7bedf1b3e0ca2021c58159384208b1d50d1942d36f769"},
+        {18, "eefd1976dd0a9839921fba56ec622cb33629d070ad67a113b2fcb8d415634c2e"},
+        {19, "6df475cc6abe838312277713e2070de06bc406ca4618706be636b3dfe767e413"},
+        {26, "d4080289311fecd0fe8c4e1886068f399badf409175635a928c7027b654ac8b2"},
+        {27, "22da0b9b4e2c746b7a940a8283154145b1d1ca0a443c93fb387185ab0f853e8b"},
+        {28, "e43153fc34cc415cde3dcfc8a1b5fd9df2c9a8098bc70bd14cca23483246abe8"},
+        {29, "cfc9782dada61ef61e652559fe52d52aa6fdfa5a55ebf9dc404f6d960de9b8d6"},
+        {30, "28b7a00646975ea54e7812f7c414d6d68121f4c43c6865ffeadcdcd04af63fe6"},
+        {31, "7e479768765178203197315f64c25d4c533f58ca9d6139448a844aa98a3265c6"},
+        {32, "06b4fd1d811a3af4f80d1c8da0979fc255d7b5caa3eb6507f51c744bdb636062"},
+        {33, "35bb1137fbb3f3ba8a4cdeeb8edda6c636e8824952bf1d9acd700ca021da12c4"},
+    };
+    for (const auto& [id, hash] : starters) {
+        if (lessonId == id && digest == hash)
+            return true;
+    }
+    return false;
+}
+} // namespace
+
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 {
     setWindowTitle(QStringLiteral("C++ 数据结构与算法工作台"));
     resize(1480, 920);
-    setMinimumSize(1120, 720);
+    setMinimumSize(960, 610);
     buildUi();
 
 #ifdef Q_OS_WIN
@@ -77,6 +120,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
             appendLog(QStringLiteral("无法启动程序：%1").arg(process_.errorString()));
             outputTabs_->setCurrentWidget(buildLog_);
             statusLabel_->setText(QStringLiteral("启动失败，详情见运行日志"));
+            showRunState(static_cast<int>(processStep_) - 1, true);
+            processStep_ = ProcessStep::None;
             setBusy(false);
         }
     });
@@ -86,7 +131,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 
 MainWindow::~MainWindow()
 {
-    saveCode();
     process_.disconnect(this);
     if (process_.state() != QProcess::NotRunning) {
         process_.kill();
@@ -94,180 +138,283 @@ MainWindow::~MainWindow()
     }
 }
 
+void MainWindow::closeEvent(QCloseEvent* event)
+{
+    if (!saveCode()) {
+        event->ignore();
+        return;
+    }
+    QMainWindow::closeEvent(event);
+}
+
 void MainWindow::buildUi()
 {
     auto* root = new QWidget(this);
+    root->setObjectName(QStringLiteral("workbench"));
     auto* layout = new QVBoxLayout(root);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(0);
+    layout->setContentsMargins(16, 14, 16, 12);
+    layout->setSpacing(11);
 
-    auto* navigation = new QWidget(root);
-    navigation->setObjectName(QStringLiteral("lessonNavigation"));
-    auto* navigationLayout = new QHBoxLayout(navigation);
-    navigationLayout->setContentsMargins(12, 8, 12, 8);
+    auto* navigation = new QHBoxLayout;
+    navigation->setSpacing(8);
+    auto* chapterLabel = new QLabel(QStringLiteral("章节"));
+    auto* lessonLabel = new QLabel(QStringLiteral("小节"));
+    chapterLabel->setObjectName(QStringLiteral("fieldLabel"));
+    lessonLabel->setObjectName(QStringLiteral("fieldLabel"));
     chapterPicker_ = new QComboBox;
     chapterPicker_->setObjectName(QStringLiteral("chapterPicker"));
-    chapterPicker_->setAccessibleName(QStringLiteral("章节"));
+    chapterPicker_->setAccessibleName(chapterLabel->text());
     for (qsizetype index = 0; index < curriculum::chapters.size(); ++index) {
         chapterPicker_->addItem(QStringLiteral("%1 · %2").arg(index + 1)
                                     .arg(QString::fromUtf8(curriculum::chapters.at(index).title)));
     }
     lessonPicker_ = new QComboBox;
     lessonPicker_->setObjectName(QStringLiteral("lessonPicker"));
-    lessonPicker_->setAccessibleName(QStringLiteral("本章课时"));
+    lessonPicker_->setAccessibleName(lessonLabel->text());
     lessonPicker_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    lessonPicker_->setMinimumContentsLength(18);
-    previousLessonButton_ = new QPushButton(QStringLiteral("上一课"));
-    nextLessonButton_ = new QPushButton(QStringLiteral("下一课"));
-    navigationLayout->addWidget(chapterPicker_);
-    navigationLayout->addWidget(lessonPicker_, 1);
-    navigationLayout->addWidget(previousLessonButton_);
-    navigationLayout->addWidget(nextLessonButton_);
-    layout->addWidget(navigation);
+    lessonPicker_->setMinimumContentsLength(14);
+    chapterLabel->setBuddy(chapterPicker_);
+    lessonLabel->setBuddy(lessonPicker_);
+    previousLessonButton_ = new QPushButton(QStringLiteral("上一节"));
+    nextLessonButton_ = new QPushButton(QStringLiteral("下一节"));
+    runButton_ = new QPushButton(QStringLiteral("▶  运行本节"));
+    runButton_->setObjectName(QStringLiteral("runExercise"));
+    runButton_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Return")));
+    runButton_->setToolTip(QStringLiteral("保存并运行本节代码（Ctrl+Enter）"));
+    navigation->addWidget(chapterLabel);
+    navigation->addWidget(chapterPicker_);
+    navigation->addSpacing(5);
+    navigation->addWidget(lessonLabel);
+    navigation->addWidget(lessonPicker_, 1);
+    navigation->addWidget(previousLessonButton_);
+    navigation->addWidget(nextLessonButton_);
+    navigation->addSpacing(4);
+    navigation->addWidget(runButton_);
+    layout->addLayout(navigation);
 
+    auto* workspace = new QSplitter(Qt::Horizontal, root);
+    workspace->setChildrenCollapsible(false);
+    workspace->setHandleWidth(9);
+    auto* codePanel = new QWidget;
+    codePanel->setMinimumWidth(315);
+    codePanel->setObjectName(QStringLiteral("codePanel"));
+    auto* codeLayout = new QVBoxLayout(codePanel);
+    codeLayout->setContentsMargins(0, 0, 0, 0);
+    codeLayout->setSpacing(0);
+    auto* guide = new QWidget;
+    guide->setObjectName(QStringLiteral("guide"));
+    auto* guideLayout = new QVBoxLayout(guide);
+    guideLayout->setContentsMargins(13, 10, 13, 10);
+    guideLayout->setSpacing(5);
+    lessonTitle_ = new QLabel;
+    lessonTitle_->setObjectName(QStringLiteral("panelTitle"));
+    lessonTitle_->setWordWrap(true);
     lessonGuide_ = new QLabel;
     lessonGuide_->setObjectName(QStringLiteral("lessonGuide"));
     lessonGuide_->setTextFormat(Qt::RichText);
     lessonGuide_->setWordWrap(true);
-    lessonGuide_->setTextInteractionFlags(Qt::TextBrowserInteraction);
-    connect(lessonGuide_, &QLabel::linkActivated, this, [this](const QString& link) {
-        if (processStep_ != ProcessStep::None)
-            return;
-        bool valid = false;
-        const int target = link.toInt(&valid);
-        if (!valid)
-            return;
-        for (qsizetype chapter = 0; chapter < curriculum::chapters.size(); ++chapter) {
-            const auto& lessons = curriculum::chapters.at(chapter).lessons;
-            for (qsizetype index = 0; index < lessons.size(); ++index) {
-                if (lessons.at(index).id() == target) {
-                    const QSignalBlocker blockChapterSignals(chapterPicker_);
-                    chapterPicker_->setCurrentIndex(static_cast<int>(chapter));
-                    loadChapter(static_cast<int>(chapter), static_cast<int>(index));
-                    return;
-                }
-            }
-        }
-    });
-    layout->addWidget(lessonGuide_);
+    lessonGuide_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    guideLayout->addWidget(lessonTitle_);
+    guideLayout->addWidget(lessonGuide_);
+    codeLayout->addWidget(guide);
 
-    auto* toolbar = new QWidget(root);
-    toolbar->setObjectName(QStringLiteral("toolbar"));
-    auto* controls = new QHBoxLayout(toolbar);
-    controls->setContentsMargins(12, 8, 12, 8);
+    auto* codeControls = new QHBoxLayout;
+    codeControls->setContentsMargins(12, 6, 7, 6);
     valueInput_ = new QSpinBox;
     valueInput_->setRange(-999, 999);
     valueInput_->setValue(5);
-    valueInput_->setAccessibleName(QStringLiteral("节点或查找值"));
-    runButton_ = new QPushButton(QStringLiteral("编译并运行"));
-    runButton_->setObjectName(QStringLiteral("runExercise"));
+    valueInput_->setAccessibleName(QStringLiteral("练习输入"));
+    inputLabel_ = new QLabel(QStringLiteral("输入值"));
+    inputLabel_->setObjectName(QStringLiteral("fieldLabel"));
+    inputLabel_->setBuddy(valueInput_);
+    resetButton_ = new QPushButton(QStringLiteral("恢复起始代码"));
+    resetButton_->setToolTip(QStringLiteral("可在编辑器中按 Ctrl+Z 撤销"));
+    codeControls->addWidget(inputLabel_);
+    codeControls->addWidget(valueInput_);
+    codeControls->addStretch();
+    codeControls->addWidget(resetButton_);
+    codeLayout->addLayout(codeControls);
+
+    codeEditor_ = new CodeEditor;
+    codeEditor_->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    codeEditor_->setToolTip(QStringLiteral("可编辑 C++ 源码 · Ctrl+空格补全"));
+    codeLayout->addWidget(codeEditor_, 1);
+    workspace->addWidget(codePanel);
+
+    auto* visualPanel = new QWidget;
+    visualPanel->setMinimumWidth(430);
+    visualPanel->setObjectName(QStringLiteral("visualPanel"));
+    auto* visualLayout = new QVBoxLayout(visualPanel);
+    visualLayout->setContentsMargins(0, 0, 0, 0);
+    visualLayout->setSpacing(0);
+
+    auto* runFlow = new QWidget;
+    runFlow->setObjectName(QStringLiteral("runFlow"));
+    auto* flow = new QHBoxLayout(runFlow);
+    flow->setContentsMargins(12, 8, 12, 8);
+    auto* visualTitle = new QLabel(QStringLiteral("运行反馈"));
+    visualTitle->setObjectName(QStringLiteral("panelTitle"));
+    flow->addWidget(visualTitle);
+    flow->addStretch();
+    const std::array phases{QStringLiteral("配置"), QStringLiteral("编译"), QStringLiteral("运行")};
+    for (std::size_t index = 0; index < phases.size(); ++index) {
+        if (index > 0) {
+            auto* arrow = new QLabel(QStringLiteral("→"));
+            arrow->setObjectName(QStringLiteral("fieldLabel"));
+            flow->addWidget(arrow);
+        }
+        auto* step = new QLabel(phases[index]);
+        step->setObjectName(QStringLiteral("runStage"));
+        step->setAlignment(Qt::AlignCenter);
+        runStages_[index] = step;
+        flow->addWidget(step);
+    }
+    visualLayout->addWidget(runFlow);
+
+    statusLabel_ = new QLabel;
+    statusLabel_->setObjectName(QStringLiteral("statusLabel"));
+    statusLabel_->setTextFormat(Qt::PlainText);
+    statusLabel_->setWordWrap(true);
+    statusLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    visualLayout->addWidget(statusLabel_);
+
+    canvas_ = new VisualCanvas;
+    canvasPage_ = new QScrollArea;
+    canvasPage_->setObjectName(QStringLiteral("canvasPage"));
+    canvasPage_->setFrameShape(QFrame::NoFrame);
+    canvasPage_->setWidgetResizable(true);
+    canvasPage_->setWidget(canvas_);
+    eventLog_ = new QListWidget;
+    eventLog_->setObjectName(QStringLiteral("eventLog"));
+    eventLog_->setWordWrap(true);
+    buildLog_ = new QPlainTextEdit;
+    buildLog_->setObjectName(QStringLiteral("buildLog"));
+    buildLog_->setReadOnly(true);
+    buildLog_->setMaximumBlockCount(1000);
+    outputTabs_ = new QTabWidget;
+    outputTabs_->setObjectName(QStringLiteral("outputTabs"));
+    outputTabs_->addTab(canvasPage_, QStringLiteral("结构视图"));
+    outputTabs_->addTab(eventLog_, QStringLiteral("执行步骤"));
+    outputTabs_->addTab(buildLog_, QStringLiteral("运行日志"));
+    visualLayout->addWidget(outputTabs_, 1);
+
+    auto* replay = new QWidget;
+    replay->setObjectName(QStringLiteral("replay"));
+    auto* replayLayout = new QVBoxLayout(replay);
+    replayLayout->setContentsMargins(10, 8, 10, 7);
+    replayLayout->setSpacing(6);
+    frameCounter_ = new QLabel;
+    frameCounter_->setObjectName(QStringLiteral("fieldLabel"));
+    frameCounter_->setMinimumWidth(59);
+    timeline_ = new QSlider(Qt::Horizontal);
+    timeline_->setRange(0, 0);
+    timeline_->setAccessibleName(QStringLiteral("执行时间线"));
+    auto* scrub = new QHBoxLayout;
+    scrub->addWidget(frameCounter_);
+    scrub->addWidget(timeline_, 1);
+    replayLayout->addLayout(scrub);
+
+    auto* controls = new QHBoxLayout;
+    controls->setSpacing(5);
     backButton_ = new QPushButton(QStringLiteral("上一步"));
     stepButton_ = new QPushButton(QStringLiteral("下一步"));
     playButton_ = new QPushButton(QStringLiteral("播放"));
     sourceButton_ = new QPushButton(QStringLiteral("定位代码"));
     sourceButton_->setObjectName(QStringLiteral("locateTraceSource"));
-    resetButton_ = new QPushButton(QStringLiteral("重置本课代码"));
-    auto* speed = new QSpinBox;
-    speed->setRange(100, 2000);
-    speed->setSingleStep(100);
-    speed->setValue(650);
-    speed->setSuffix(QStringLiteral(" ms/步"));
-
-    auto* inputLabel = new QLabel(QStringLiteral("练习输入值"));
-    inputLabel->setBuddy(valueInput_);
-    controls->addWidget(inputLabel);
-    controls->addWidget(valueInput_);
-    controls->addWidget(runButton_);
+    auto* speed = new QComboBox;
+    speed->setAccessibleName(QStringLiteral("播放速度"));
+    speed->addItem(QStringLiteral("0.5×"), 1300);
+    speed->addItem(QStringLiteral("1×"), 650);
+    speed->addItem(QStringLiteral("2×"), 325);
+    speed->setCurrentIndex(1);
     controls->addWidget(backButton_);
     controls->addWidget(stepButton_);
     controls->addWidget(playButton_);
-    controls->addWidget(sourceButton_);
-    controls->addWidget(resetButton_);
     controls->addStretch();
-    controls->addWidget(new QLabel(QStringLiteral("速度")));
+    controls->addWidget(sourceButton_);
     controls->addWidget(speed);
-    layout->addWidget(toolbar);
-
-    auto* workspace = new QSplitter(Qt::Horizontal, root);
-    auto* codePanel = new QWidget(workspace);
-    auto* codeLayout = new QVBoxLayout(codePanel);
-    codeLayout->setContentsMargins(10, 10, 6, 10);
-    auto* codeTitle = new QLabel(QStringLiteral("本课代码 · Ctrl+空格补全"));
-    codeTitle->setObjectName(QStringLiteral("panelTitle"));
-    codeEditor_ = new CodeEditor;
-    codeEditor_->setObjectName(QStringLiteral("codeEditor"));
-    codeEditor_->setLineWrapMode(QPlainTextEdit::NoWrap);
-    codeEditor_->setTabStopDistance(codeEditor_->fontMetrics().horizontalAdvance(QLatin1Char(' ')) * 4);
-    codeEditor_->setPlaceholderText(QStringLiteral("此处的 C++ 源码会被实际编译和执行。"));
-    codeLayout->addWidget(codeTitle);
-    codeLayout->addWidget(codeEditor_, 1);
-
-    auto* visualPanel = new QWidget(workspace);
-    auto* visualLayout = new QVBoxLayout(visualPanel);
-    visualLayout->setContentsMargins(6, 10, 10, 10);
-    statusLabel_ = new QLabel(QStringLiteral("运行代码后可单步查看数据结构变化。"));
-    statusLabel_->setObjectName(QStringLiteral("statusLabel"));
-    statusLabel_->setWordWrap(true);
-    canvas_ = new VisualCanvas;
-    eventLog_ = new QListWidget;
-    eventLog_->setObjectName(QStringLiteral("eventLog"));
-    buildLog_ = new QPlainTextEdit;
-    buildLog_->setReadOnly(true);
-    buildLog_->setMaximumBlockCount(1000);
-    outputTabs_ = new QTabWidget;
-    outputTabs_->addTab(eventLog_, QStringLiteral("执行步骤"));
-    outputTabs_->addTab(buildLog_, QStringLiteral("构建与运行日志"));
-    outputTabs_->setMinimumHeight(150);
-    timeline_ = new QSlider(Qt::Horizontal);
-    timeline_->setRange(0, 0);
-    timeline_->setEnabled(false);
-    timeline_->setAccessibleName(QStringLiteral("执行时间线"));
-    visualLayout->addWidget(statusLabel_);
-    visualLayout->addWidget(canvas_, 1);
-    visualLayout->addWidget(timeline_);
-    visualLayout->addWidget(outputTabs_);
-    workspace->addWidget(codePanel);
+    replayLayout->addLayout(controls);
+    visualLayout->addWidget(replay);
     workspace->addWidget(visualPanel);
-    workspace->setStretchFactor(0, 1);
-    workspace->setStretchFactor(1, 1);
-    workspace->setSizes({650, 760});
+    workspace->setSizes({515, 890});
     layout->addWidget(workspace, 1);
     setCentralWidget(root);
 
     setStyleSheet(QStringLiteral(R"css(
-        QMainWindow, QWidget { background: #252526; color: #e7e7ed; font-family: "Segoe UI", "Microsoft YaHei UI"; }
-        #toolbar, #lessonNavigation { background: #2d2d30; border-bottom: 1px solid #414146; }
-        #lessonGuide { background: #302942; border-bottom: 1px solid #564768; padding: 9px 14px; }
-        #panelTitle { color: #f1f1f5; font-weight: 600; padding: 3px; }
-        #statusLabel { background: #302942; border: 1px solid #564768; border-radius: 3px; padding: 9px; }
-        QComboBox, QSpinBox, QPushButton { background: #333337; border: 1px solid #505057; border-radius: 3px; padding: 5px 9px; }
-        QPushButton:hover:enabled { background: #45404f; border-color: #a78bfa; }
-        QPushButton:disabled { color: #85858e; }
-        QPlainTextEdit#codeEditor, QListWidget#eventLog { background: #1e1e1e; border: 1px solid #414146; selection-background-color: #463761; }
-        QPlainTextEdit#codeEditor { font-family: "Cascadia Mono", "Consolas"; font-size: 10pt; }
-        QSlider::groove:horizontal { background: #44444a; height: 4px; }
-        QSlider::handle:horizontal { background: #b59ae8; width: 12px; margin: -5px 0; border-radius: 6px; }
+        #workbench { background: #181b25; }
+        #codePanel, #visualPanel { background: #242937; border: 1px solid #353e51; }
+        #guide { background: #27374a; border-bottom: 1px solid #42617d; }
+        #panelTitle { color: #f1f5ff; font-size: 15pt; font-weight: 600; }
+        #lessonGuide { color: #deebf9; }
+        #fieldLabel { color: #a7c9ec; }
+        #statusLabel {
+            background: #273349; color: #e1edff; border-top: 1px solid #3c4b62;
+            padding: 6px 12px;
+        }
+        #statusLabel[failed="true"] { color: #ffbea8; background: #392e37; }
+        QComboBox, QSpinBox, QPushButton {
+            background: #2a3244; color: #edf4ff; border: 1px solid #4a5873;
+            border-radius: 4px; padding: 4px 8px; min-height: 19px;
+        }
+        QComboBox { padding-right: 19px; }
+        QComboBox QAbstractItemView {
+            background: #252c3d; color: #edf4ff; selection-background-color: #395779;
+            selection-color: white; outline: none;
+        }
+        QPushButton:hover:enabled { background: #35425a; border-color: #8abaff; }
+        QPushButton:disabled, QComboBox:disabled { color: #adb9cc; background: #232936; }
+        QPushButton#runExercise:enabled { background: #1e4d43; border-color: #56a88a; color: #d9fff0; }
+        QPushButton#runExercise:hover:enabled { background: #285e51; }
+        #runStage {
+            background: #293449; color: #b7c5dc; border: 1px solid #3c4963;
+            border-radius: 4px; padding: 3px 8px;
+        }
+        #runStage[state="active"] { background: #29496b; border-color: #79b3ec; color: #f0f8ff; }
+        #runStage[state="done"] { background: #243c3c; border-color: #437268; color: #a2e5c9; }
+        #runStage[state="failed"] { background: #493337; border-color: #9c6466; color: #ffc2ae; }
+        QPlainTextEdit#codeEditor, QPlainTextEdit#buildLog, QListWidget#eventLog {
+            background: #1c202b; color: #e8effb; border: 1px solid #343d50;
+            selection-background-color: #345677;
+        }
+        #buildLog { font-family: "Consolas"; }
+        #eventLog::item { padding: 5px 8px; }
+        #canvasPage, QTabWidget::pane { background: #1c2330; border: 1px solid #354159; }
+        QTabBar::tab {
+            color: #b8cbe6; background: #242937; border-bottom: 2px solid transparent;
+            padding: 6px 11px;
+        }
+        QTabBar::tab:selected { color: #edf5ff; background: #303d53; border-bottom-color: #8abaff; }
+        #replay { background: #222a3a; border-top: 1px solid #39465e; }
+        QSlider::groove:horizontal { background: #44536e; height: 4px; }
+        QSlider::sub-page:horizontal { background: #86bff5; }
+        QSlider::handle:horizontal { background: #b4d8ff; width: 12px; margin: -4px 0; border-radius: 6px; }
+        QScrollBar { background: #232937; }
+        QScrollBar:vertical { width: 10px; }
+        QScrollBar:horizontal { height: 10px; }
+        QScrollBar::handle { background: #586b89; border-radius: 3px; }
+        QScrollBar::handle:vertical { min-height: 24px; }
+        QScrollBar::handle:horizontal { min-width: 24px; }
+        QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+        QSplitter::handle:hover { background: #526c8c; }
     )css"));
 
     connect(chapterPicker_, &QComboBox::currentIndexChanged, this, [this](int index) {
         loadChapter(index);
     });
-    connect(lessonPicker_, &QComboBox::currentIndexChanged, this, [this] {
-        loadExampleCode();
-    });
-    connect(codeEditor_, &QPlainTextEdit::textChanged, this, [this] {
-        setBusy(!runButton_->isEnabled());
-    });
+    connect(lessonPicker_, &QComboBox::currentIndexChanged, this, [this] { loadExampleCode(); });
+    connect(codeEditor_, &QPlainTextEdit::textChanged, this, [this] { setBusy(!runButton_->isEnabled()); });
     connect(previousLessonButton_, &QPushButton::clicked, this, [this] { moveLesson(-1); });
     connect(nextLessonButton_, &QPushButton::clicked, this, [this] { moveLesson(1); });
     connect(runButton_, &QPushButton::clicked, this, &MainWindow::startRun);
     connect(stepButton_, &QPushButton::clicked, this, [this] {
         stopPlayback();
+        outputTabs_->setCurrentWidget(canvasPage_);
         stepFrame();
     });
     connect(playButton_, &QPushButton::clicked, this, &MainWindow::togglePlayback);
     connect(backButton_, &QPushButton::clicked, this, [this] {
         stopPlayback();
+        outputTabs_->setCurrentWidget(canvasPage_);
         showFrame(timeline_->value() - 1);
     });
     connect(sourceButton_, &QPushButton::clicked, this, [this] {
@@ -283,12 +430,14 @@ void MainWindow::buildUi()
         QTextCursor cursor(codeEditor_->document());
         cursor.select(QTextCursor::Document);
         cursor.insertText(exampleCode());
-        saveCode();
+        cursor.movePosition(QTextCursor::Start);
+        codeEditor_->setTextCursor(cursor);
         resetView();
     });
-    connect(speed, qOverload<int>(&QSpinBox::valueChanged), this,
-            [this](int interval) { playbackTimer_.setInterval(interval); });
-    playbackTimer_.setInterval(speed->value());
+    connect(speed, &QComboBox::currentIndexChanged, this, [this, speed] {
+        playbackTimer_.setInterval(speed->currentData().toInt());
+    });
+    playbackTimer_.setInterval(speed->currentData().toInt());
     connect(timeline_, &QSlider::valueChanged, this, [this](int index) {
         stopPlayback();
         showFrame(index);
@@ -301,6 +450,13 @@ void MainWindow::buildUi()
 
 void MainWindow::loadChapter(int chapterIndex, int lessonIndex)
 {
+    if (chapterIndex < 0)
+        return;
+    if (!saveCode()) {
+        const QSignalBlocker blockChapterSignals(chapterPicker_);
+        chapterPicker_->setCurrentIndex(loadedChapter_);
+        return;
+    }
     const QSignalBlocker blockLessonSignals(lessonPicker_);
     lessonPicker_->clear();
     const auto& lessons = curriculum::chapters.at(chapterIndex).lessons;
@@ -338,8 +494,11 @@ void MainWindow::updateLessonControls(bool busy)
     previousLessonButton_->setEnabled(!busy && (chapterIndex > 0 || lessonIndex > 0));
     nextLessonButton_->setEnabled(!busy && (chapterIndex + 1 < chapterPicker_->count()
                                             || lessonIndex + 1 < lessonPicker_->count()));
-    valueInput_->setEnabled(!busy && !codeEditor_->document()
-        ->find(QStringLiteral("@NODE_VALUE@"), 0, QTextDocument::FindCaseSensitively).isNull());
+    const bool usesInput = !codeEditor_->document()
+        ->find(QStringLiteral("@NODE_VALUE@"), 0, QTextDocument::FindCaseSensitively).isNull();
+    inputLabel_->setVisible(usesInput);
+    valueInput_->setVisible(usesInput);
+    valueInput_->setEnabled(!busy);
 }
 
 QString MainWindow::exampleCode() const
@@ -410,25 +569,28 @@ int main()
 
 void MainWindow::loadExampleCode()
 {
-    saveCode();
-    const auto& lesson = curriculum::chapters.at(chapterPicker_->currentIndex())
-                             .lessons.at(lessonPicker_->currentIndex());
+    const int chapterIndex = chapterPicker_->currentIndex();
+    const int lessonIndex = lessonPicker_->currentIndex();
+    if (chapterIndex < 0 || lessonIndex < 0)
+        return;
+    if (!saveCode()) {
+        const QSignalBlocker blockLessonSignals(lessonPicker_);
+        lessonPicker_->setCurrentIndex(loadedLesson_);
+        return;
+    }
+
+    const auto& lesson = curriculum::chapters.at(chapterIndex).lessons.at(lessonIndex);
+    loadedChapter_ = chapterIndex;
+    loadedLesson_ = lessonIndex;
     loadedLessonId_ = lesson.id();
-    QString guide = QStringLiteral("<b>本课目标</b>　%1<br><b>动手试试</b>　%2<br><b>画布观察</b>　%3")
-                              .arg(QString::fromUtf8(lesson.goal).toHtmlEscaped(),
-                                   QString::fromUtf8(lesson.exercise).toHtmlEscaped(),
-                                   QString::fromUtf8(lesson.observation).toHtmlEscaped());
-    const auto& chapter = curriculum::chapters.at(chapterPicker_->currentIndex()).lessons;
-    const auto addLink = [&guide, &chapter](int index, const QString& label) {
-        if (index < 0 || index >= chapter.size())
-            return;
-        const auto& target = chapter.at(index);
-        guide += QStringLiteral("<br><b>%1</b> <a style=\"color:#d1c5ea\" href=\"%2\">%3</a>")
-            .arg(label).arg(target.id()).arg(QString::fromUtf8(target.title).toHtmlEscaped());
-    };
-    addLink(lessonPicker_->currentIndex() - 1, QStringLiteral("回看前一步"));
-    addLink(lessonPicker_->currentIndex() + 1, QStringLiteral("接着挑战"));
-    lessonGuide_->setText(guide);
+    lessonTitle_->setText(QString::fromUtf8(lesson.title));
+    lessonGuide_->setText(QStringLiteral(
+        "<span style='color:#a7d1ff'>目标</span>　%1<br>"
+        "<span style='color:#f2d292'>动手</span>　%2<br>"
+        "<span style='color:#a5e4c8'>观察</span>　%3")
+        .arg(QString::fromUtf8(lesson.goal).toHtmlEscaped(),
+             QString::fromUtf8(lesson.exercise).toHtmlEscaped(),
+             QString::fromUtf8(lesson.observation).toHtmlEscaped()));
     QFile file(codePath(loadedLessonId_));
     QString source = exampleCode();
     if (file.open(QIODevice::ReadOnly)) {
@@ -453,7 +615,8 @@ void MainWindow::loadExampleCode()
             == withoutExplanatoryComments.trimmed();
         const bool matchesLegacyStarter = !legacySource.isEmpty()
             && savedCode.trimmed() == legacySource.trimmed();
-        if (!matchesOlderStarter && !matchesLegacyStarter)
+        if (!matchesOlderStarter && !matchesLegacyStarter
+            && !isReplacedStarter(loadedLessonId_, savedCode))
             source = savedCode;
     }
     codeEditor_->setPlainText(source);
@@ -467,12 +630,17 @@ QString MainWindow::codePath(int lessonId) const
         .filePath(QStringLiteral("exercises/algorithm_%1.cpp").arg(lessonId));
 }
 
-void MainWindow::saveCode()
+bool MainWindow::saveCode()
 {
     if (loadedLessonId_ < 0 || !codeEditor_->document()->isModified())
-        return;
-    if (writeTextFile(codePath(loadedLessonId_), codeEditor_->toPlainText()))
-        codeEditor_->document()->setModified(false);
+        return true;
+    const QString path = codePath(loadedLessonId_);
+    if (!writeTextFile(path, codeEditor_->toPlainText())) {
+        statusLabel_->setText(QStringLiteral("无法保存草稿：%1").arg(path));
+        return false;
+    }
+    codeEditor_->document()->setModified(false);
+    return true;
 }
 
 QString MainWindow::runnerRoot() const
@@ -543,12 +711,13 @@ bool MainWindow::prepareRunner()
 
 void MainWindow::startRun()
 {
-    if (process_.state() != QProcess::NotRunning)
+    if (process_.state() != QProcess::NotRunning || !saveCode())
         return;
     resetView();
-    saveCode();
     if (!prepareRunner()) {
         appendLog(QStringLiteral("无法生成临时运行工程。"));
+        statusLabel_->setText(QStringLiteral("无法生成运行工程"));
+        showRunState(0, true);
         outputTabs_->setCurrentWidget(buildLog_);
         return;
     }
@@ -586,7 +755,6 @@ void MainWindow::startRun()
     process_.setProcessEnvironment(processEnvironment);
 
     setBusy(true);
-    outputTabs_->setCurrentWidget(buildLog_);
     appendLog(QStringLiteral("CMake 配置中…"));
     startProcess(ProcessStep::Configure, arguments);
 }
@@ -594,6 +762,10 @@ void MainWindow::startRun()
 void MainWindow::startProcess(ProcessStep step, const QStringList& arguments)
 {
     processStep_ = step;
+    showRunState(static_cast<int>(step) - 1);
+    const std::array labels{QStringLiteral("待运行"), QStringLiteral("配置运行工程…"),
+                            QStringLiteral("编译本节代码…"), QStringLiteral("执行并记录快照…")};
+    statusLabel_->setText(labels[static_cast<int>(step)]);
     QString executable = QStringLiteral(DSA_CMAKE_COMMAND);
     if (step == ProcessStep::Execute) {
 #ifdef Q_OS_WIN
@@ -653,13 +825,14 @@ void MainWindow::parseTraceLine(const QByteArray& line)
     eventLog_->addItem(QStringLiteral("%1  %2")
         .arg(eventLog_->count() + 1, 3, 10, QLatin1Char('0'))
         .arg(frame.value(QStringLiteral("message")).toString()));
-    timeline_->setEnabled(true);
     timeline_->setRange(0, static_cast<int>(frames_.size()) - 1);
     showFrame(static_cast<int>(frames_.size()) - 1);
 }
 
 void MainWindow::handleProcessFinished(int exitCode, QProcess::ExitStatus status)
 {
+    handleOutput(process_.readAllStandardOutput(), false);
+    handleOutput(process_.readAllStandardError(), true);
     if (!pendingBuildOutput_.trimmed().isEmpty()) {
         appendLog(QString::fromLocal8Bit(pendingBuildOutput_.trimmed()));
         pendingBuildOutput_.clear();
@@ -673,16 +846,18 @@ void MainWindow::handleProcessFinished(int exitCode, QProcess::ExitStatus status
     if (processStep_ == ProcessStep::Build && status == QProcess::NormalExit && exitCode == 0) {
         appendLog(QStringLiteral("编译通过，启动算法…"));
         eventLog_->clear();
-        outputTabs_->setCurrentWidget(eventLog_);
         startProcess(ProcessStep::Execute, {});
         return;
     }
-    if (!pendingOutput_.trimmed().isEmpty() && pendingOutput_.trimmed().startsWith("TRACE "))
+    if (pendingOutput_.startsWith("TRACE "))
         parseTraceLine(pendingOutput_.trimmed().mid(6));
+    else if (!pendingOutput_.trimmed().isEmpty())
+        appendLog(QString::fromUtf8(pendingOutput_).trimmed());
     pendingOutput_.clear();
     if (processStep_ == ProcessStep::Execute && status == QProcess::NormalExit && exitCode == 0) {
         appendLog(QStringLiteral("算法执行完成。可用单步或播放回看全部帧。"));
-        outputTabs_->setCurrentWidget(eventLog_);
+        showRunState(3);
+        outputTabs_->setCurrentWidget(canvasPage_);
         if (frames_.empty())
             statusLabel_->setText(QStringLiteral("执行完成。调用 trace:: 函数可将步骤发送到画布。"));
         else
@@ -690,8 +865,12 @@ void MainWindow::handleProcessFinished(int exitCode, QProcess::ExitStatus status
     } else {
         appendLog(QStringLiteral("运行失败，退出码 %1。请查看构建与运行日志。")
             .arg(exitCode));
+        statusLabel_->setText(QStringLiteral("%1失败 · 退出码 %2")
+            .arg(runStages_[static_cast<int>(processStep_) - 1]->text()).arg(exitCode));
+        showRunState(static_cast<int>(processStep_) - 1, true);
         outputTabs_->setCurrentWidget(buildLog_);
     }
+    processStep_ = ProcessStep::None;
     setBusy(false);
 }
 
@@ -716,6 +895,7 @@ void MainWindow::togglePlayback()
         return;
     }
     if (!frames_.empty()) {
+        outputTabs_->setCurrentWidget(canvasPage_);
         if (timeline_->value() >= static_cast<int>(frames_.size()) - 1)
             showFrame(0);
         playButton_->setText(QStringLiteral("暂停"));
@@ -739,10 +919,11 @@ void MainWindow::showFrame(int index)
         }
     }
     canvas_->setFrame(visualFrame);
+    if (const auto target = canvas_->focusedPointer())
+        canvasPage_->ensureVisible(target->x(), target->y(), 88, 70);
     sourceLine_ = frame.value(QStringLiteral("line")).toInt();
-    statusLabel_->setText(QStringLiteral("第 %1 / %2 步 · %3")
-        .arg(index + 1).arg(frames_.size())
-        .arg(frame.value(QStringLiteral("message")).toString()));
+    statusLabel_->setText(frame.value(QStringLiteral("message")).toString());
+    frameCounter_->setText(QStringLiteral("%1 / %2 步").arg(index + 1).arg(frames_.size()));
     const QSignalBlocker timelineBlocker(timeline_);
     timeline_->setValue(index);
     const QSignalBlocker eventLogBlocker(eventLog_);
@@ -774,8 +955,7 @@ void MainWindow::setBusy(bool busy)
     sourceButton_->setEnabled(!busy && sourceLine_ > 0 && codeEditor_->toPlainText() == runCode_);
     codeEditor_->setReadOnly(busy);
     resetButton_->setEnabled(!busy);
-    if (busy)
-        statusLabel_->setText(QStringLiteral("正在编译并执行当前编辑器中的代码…"));
+    timeline_->setEnabled(!busy && frames_.size() > 1);
 }
 
 void MainWindow::resetView()
@@ -789,12 +969,29 @@ void MainWindow::resetView()
     pendingBuildOutput_.clear();
     eventLog_->clear();
     buildLog_->clear();
-    outputTabs_->setCurrentWidget(eventLog_);
+    outputTabs_->setCurrentWidget(canvasPage_);
     canvas_->clear();
     const QSignalBlocker timelineBlocker(timeline_);
     timeline_->setRange(0, 0);
     timeline_->setValue(0);
     timeline_->setEnabled(false);
-    statusLabel_->setText(QStringLiteral("修改代码后点击“编译并运行”。"));
+    frameCounter_->setText(QStringLiteral("0 / 0 步"));
+    statusLabel_->setText(QStringLiteral("待运行"));
+    showRunState(-1);
     setBusy(false);
+}
+
+void MainWindow::showRunState(int activeStage, bool failed)
+{
+    for (int index = 0; index < static_cast<int>(runStages_.size()); ++index) {
+        auto* step = runStages_[index];
+        const char* state = index < activeStage ? "done"
+            : index == activeStage ? (failed ? "failed" : "active") : "idle";
+        step->setProperty("state", QString::fromLatin1(state));
+        step->style()->unpolish(step);
+        step->style()->polish(step);
+    }
+    statusLabel_->setProperty("failed", failed);
+    statusLabel_->style()->unpolish(statusLabel_);
+    statusLabel_->style()->polish(statusLabel_);
 }

@@ -1,22 +1,16 @@
 #include "trace_api.hpp"
-#include <vector>
 
 int main()
 {
-    std::vector<trace::TreeNode> nodes{{8}};
-    const int root = 0;
-    const int key = @NODE_VALUE@;
-    trace::tree(nodes, root, root, "先把输入值和根节点比较");
+    trace::PointerTreeNode root{8}, candidate{@NODE_VALUE@};
+    trace::tree(&root, &root, "先比较输入值和根节点");
 
-    if (key == nodes[root].key) {
-        trace::tree(nodes, root, root, "值相等，保持原树");
-        return 0;
-    }
+    if (candidate.key < root.key)
+        root.left = &candidate;
+    else if (candidate.key > root.key)
+        root.right = &candidate;
 
-    nodes.push_back({key});
-    if (key < nodes[root].key)
-        nodes[root].left = 1;
-    else
-        nodes[root].right = 1;
-    trace::tree(nodes, root, 1, "较小的值放左边，较大的值放右边");
+    const bool sameKey = candidate.key == root.key;
+    trace::tree(&root, sameKey ? &root : &candidate,
+                sameKey ? "值相等，保持原树" : "把候选节点接到对应的一边");
 }

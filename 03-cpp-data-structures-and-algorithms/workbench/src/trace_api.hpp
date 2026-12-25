@@ -1,9 +1,13 @@
 #pragma once
 
 #include <algorithm>
+#include <charconv>
+#include <cstdint>
 #include <iostream>
+#include <memory>
 #include <source_location>
 #include <string>
+#include <type_traits>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -52,27 +56,92 @@ inline void writeFrame(const std::string& json)
     std::cout << "TRACE " << json << '\n' << std::flush;
 }
 
-inline void emitMessage(const std::string& message)
+inline void emitMessage(const std::string& message,
+                        std::source_location source = std::source_location::current())
 {
-    writeFrame("{\"kind\":\"text\",\"message\":\"" + escapeJson(message) + "\"}");
+    writeFrame("{\"kind\":\"text\",\"line\":" + std::to_string(source.line())
+               + ",\"message\":\"" + escapeJson(message) + "\"}");
 }
 
-// Read the same value and next fields that the linked-list exercises use.
+inline std::string pointerJson(const void* pointer)
+{
+    if (!pointer)
+        return "null";
+    // Send addresses as strings so that the JSON reader cannot round them.
+    char digits[2 * sizeof(std::uintptr_t)];
+    const auto end = std::to_chars(digits, digits + sizeof(digits),
+                                  reinterpret_cast<std::uintptr_t>(pointer), 16).ptr;
+    return "\"0x" + std::string(digits, end) + "\"";
+}
+
+// The caller keeps all reachable nodes alive until the snapshot is written.
 template <typename Node>
 void linkedList(const Node* head, const std::string& message,
                 std::source_location source = std::source_location::current())
 {
     std::string json = "{\"kind\":\"list\",\"message\":\"" + escapeJson(message)
-        + "\",\"line\":" + std::to_string(source.line()) + ",\"values\":[";
+        + "\",\"line\":" + std::to_string(source.line())
+        + ",\"head\":" + pointerJson(head) + ",\"nodes\":[";
     std::unordered_set<const Node*> seen;
-    const Node* node = head;
-    while (node != nullptr && seen.insert(node).second) {
+    for (const Node* node = head; node && seen.insert(node).second; node = node->next) {
         if (node != head)
             json += ',';
-        json += std::to_string(node->value);
-        node = node->next;
+        json += "{\"address\":" + pointerJson(node) + ",\"value\":"
+            + std::to_string(node->value) + ",\"next\":" + pointerJson(node->next) + "}";
     }
-    writeFrame(json + "],\"cycle\":" + (node == nullptr ? "false}" : "true}"));
+    writeFrame(json + "]}");
+}
+
+struct PointerTreeNode {
+    int key;
+    PointerTreeNode* left = nullptr;
+    PointerTreeNode* right = nullptr;
+};
+
+template <typename Node>
+const Node* childPointer(const Node* child)
+{
+    return child;
+}
+
+template <typename Node>
+const Node* childPointer(const std::unique_ptr<Node>& child)
+{
+    return child.get();
+}
+
+// Read the child pointers directly. Both bare pointers and owning pointers work.
+template <typename Node>
+void tree(const Node* root, std::type_identity_t<const Node*> active, const std::string& message,
+          bool found = false, bool showHeight = false,
+          std::source_location source = std::source_location::current())
+{
+    std::string json = "{\"kind\":\"pointerTree\",\"message\":\"" + escapeJson(message)
+        + "\",\"line\":" + std::to_string(source.line())
+        + ",\"root\":" + pointerJson(root) + ",\"active\":" + pointerJson(active)
+        + ",\"found\":" + (found ? "true" : "false")
+        + ",\"showHeight\":" + (showHeight ? "true" : "false") + ",\"nodes\":[";
+    std::unordered_set<const Node*> seen;
+    std::vector<const Node*> pending{root};
+    while (!pending.empty()) {
+        const Node* node = pending.back();
+        pending.pop_back();
+        if (!node || !seen.insert(node).second)
+            continue;
+
+        const Node* left = childPointer(node->left);
+        const Node* right = childPointer(node->right);
+        if (node != root)
+            json += ',';
+        json += "{\"address\":" + pointerJson(node) + ",\"key\":" + std::to_string(node->key)
+            + ",\"left\":" + pointerJson(left) + ",\"right\":" + pointerJson(right);
+        if constexpr (requires { node->height; })
+            json += ",\"height\":" + std::to_string(node->height);
+        json += "}";
+        pending.push_back(right);
+        pending.push_back(left);
+    }
+    writeFrame(json + "]}");
 }
 
 inline void array(const std::vector<int>& values, int first, int second,
@@ -92,7 +161,7 @@ inline void array(const std::vector<int>& values, int first, int second,
     writeFrame(json + "]}");
 }
 
-// 二叉树节点。left 和 right 保存子节点在 nodes 向量中的下标，-1 表示没有子节点。
+// 为早期草稿保留的数组树接口。新小节使用读取真实指针的重载。
 struct TreeNode {
     int key = 0;
     int left = -1;

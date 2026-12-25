@@ -364,6 +364,7 @@ QStringList memberCompletions(const QString& source, int caret, const QRegularEx
     const QString base = type.section(QLatin1Char('<'), 0, 0).trimmed();
     static const QHash<QString, QStringList> members{
         {QStringLiteral("trace::TreeNode"), QStringLiteral("key left right height").split(QLatin1Char(' '))},
+        {QStringLiteral("trace::PointerTreeNode"), QStringLiteral("key left right").split(QLatin1Char(' '))},
         {QStringLiteral("trace::Edge"), QStringLiteral("to weight").split(QLatin1Char(' '))},
         {QStringLiteral("trace::Record"), QStringLiteral("key label").split(QLatin1Char(' '))},
         {QStringLiteral("trace::Tree"), QStringLiteral("insert find").split(QLatin1Char(' '))},
@@ -610,7 +611,7 @@ void CodeEditor::showCompletions(bool explicitRequest)
     }
 
     static const QStringList traceNames = QStringLiteral(
-        "Array Edge Graph Record Tree TreeNode array emitMessage graph hashTable heap linkedList matrix records ringQueue stack tree")
+        "Array Edge Graph PointerTreeNode Record Tree TreeNode array emitMessage graph hashTable heap linkedList matrix records ringQueue stack tree")
         .split(QLatin1Char(' '));
     static const QStringList standardNames = QStringLiteral(
         "array begin cout deque end find find_if function lower_bound make_shared make_unique max min move nullopt optional pair "
@@ -755,6 +756,11 @@ QString CodeEditor::hoverHelp(const QString& word, bool inTraceNamespace,
     }
 
     if (inTraceNamespace) {
+        if (word == QStringLiteral("PointerTreeNode")) {
+            return QStringLiteral(
+                "<b>trace::PointerTreeNode</b><br><code>key</code> 保存键值。"
+                "<code>left</code> 和 <code>right</code> 保存孩子节点的地址，默认为 <code>nullptr</code>。");
+        }
         if (word == QStringLiteral("TreeNode")) {
             return QStringLiteral(
                 "<b>trace::TreeNode</b><br>二叉树节点由这些成员组成<br>"
@@ -793,10 +799,10 @@ QString CodeEditor::hoverHelp(const QString& word, bool inTraceNamespace,
         }
         if (word == QStringLiteral("tree")) {
             return QStringLiteral(
-                "<b>trace::tree(nodes, root, active, message)</b><br>"
-                "把 <code>nodes</code> 描述的树发送到画布。<br>"
-                "<code>root</code> 是根节点下标，<code>active</code> 是要高亮的节点下标，"
-                "这里传的是下标而不是节点值。<br><code>message</code> 显示本步骤说明。");
+                "<b>trace::tree(root, active, message)</b><br>"
+                "从根指针读取每个可达节点的地址和 <code>left</code>、<code>right</code>。"
+                "<code>active</code> 是本步要高亮的节点指针，可传 <code>nullptr</code>。"
+                "旧草稿仍可用 <code>trace::tree(nodes, root, active, message)</code> 绘制索引树。");
         }
 
         static const QHash<QString, QString> functions{

@@ -1,31 +1,36 @@
 #include "visual_canvas.hpp"
 
+#include <QHash>
+#include <QHelpEvent>
 #include <QJsonArray>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPolygonF>
 #include <QStringList>
+#include <QToolTip>
 #include <QVector>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <numbers>
 #include <vector>
 
 namespace {
-const QColor background("#1e1e1e");
-const QColor foreground("#efeff5");
-const QColor muted("#ababba");
-const QColor edgeColor("#747482");
-const QColor accent("#b59ae8");
-const QColor success("#64d99b");
+const QColor background("#1c2330");
+const QColor foreground("#edf4ff");
+const QColor muted("#adc0dc");
+const QColor edgeColor("#6584ae");
+const QColor accent("#8bc5fb");
+const QColor success("#87dfbb");
 
 void cell(QPainter& painter, const QRectF& box, const QString& text,
           bool active, bool complete = false, bool empty = false)
 {
-    painter.setBrush(active ? QColor("#47365f")
-                            : complete ? QColor("#245944")
-                                       : empty ? background : QColor("#303038"));
+    painter.setBrush(active ? QColor("#324d6a")
+                            : complete ? QColor("#294b44")
+                                       : empty ? background : QColor("#2b364a"));
     painter.setPen(QPen(active ? accent : complete ? success : edgeColor, 1.5));
     painter.drawRoundedRect(box, 5, 5);
     painter.setPen(foreground);
@@ -37,8 +42,8 @@ void cell(QPainter& painter, const QRectF& box, const QString& text,
 void circle(QPainter& painter, QPointF point, qreal radius, const QString& text,
             bool active, bool complete = false)
 {
-    painter.setBrush(active && !complete ? QColor("#47365f")
-                                         : complete ? QColor("#245944") : QColor("#303038"));
+    painter.setBrush(active && !complete ? QColor("#324d6a")
+                                         : complete ? QColor("#294b44") : QColor("#2b364a"));
     painter.setPen(QPen(complete ? success : active ? accent : edgeColor, 2));
     painter.drawEllipse(point, radius, radius);
     painter.setPen(foreground);
@@ -192,46 +197,207 @@ void drawSequence(QPainter& painter, const QRectF& area, const QJsonObject& fram
     }
 }
 
-void drawLinkedList(QPainter& painter, const QRectF& area, const QJsonObject& frame)
+struct PointerNode {
+    QString address;
+    QString value;
+    QString firstLink;
+    QString secondLink;
+    int height = 0;
+    std::array<int, 2> targets{-1, -1};
+};
+
+struct PointerFrame {
+    QList<PointerNode> nodes;
+    int root = -1;
+    int active = -1;
+    bool tree = false;
+};
+
+PointerFrame readPointers(const QJsonObject& frame)
 {
-    const QJsonArray values = frame.value(QStringLiteral("values")).toArray();
-    const auto count = values.size();
-    const qreal pitch = qMin(120.0, area.width() / (count + 1));
-    const qreal width = pitch * 0.68;
-    const qreal firstX = area.center().x() - (pitch * count + width) / 2;
-    const qreal y = area.center().y();
-    for (qsizetype index = 0; index <= count; ++index) {
-        const qreal x = firstX + index * pitch;
-        const QRectF box(x, y - 23, width, 46);
-        if (index == 0) {
-            painter.setPen(muted);
-            painter.drawText(QRectF(x, y - 50, width, 22), Qt::AlignCenter, QStringLiteral("head"));
+    PointerFrame result;
+    result.tree = frame.value("kind").toString() == QStringLiteral("pointerTree");
+    QHash<QString, int> indices;
+    for (const auto entry : frame.value("nodes").toArray()) {
+        const auto node = entry.toObject();
+        const auto address = node.value("address").toString();
+        indices.insert(address, static_cast<int>(result.nodes.size()));
+        result.nodes.append({address, QString::number(node.value(result.tree ? "key" : "value").toInt()),
+                             node.value(result.tree ? "left" : "next").toString(),
+                             node.value("right").toString(), node.value("height").toInt()});
+    }
+    for (auto& node : result.nodes) {
+        node.targets = {indices.value(node.firstLink, -1), indices.value(node.secondLink, -1)};
+    }
+    result.root = indices.value(frame.value(result.tree ? "root" : "head").toString(), -1);
+    result.active = indices.value(frame.value("active").toString(), -1);
+    return result;
+}
+
+QList<QList<int>> pointerLevels(const PointerFrame& frame)
+{
+    if (frame.root < 0)
+        return {};
+    if (!frame.tree) {
+        QList<int> order;
+        for (int index = 0; index < frame.nodes.size(); ++index)
+            order.append(index);
+        return {order};
+    }
+
+    QList<QList<int>> levels{{frame.root}};
+    QList<bool> seen(frame.nodes.size(), false);
+    seen[frame.root] = true;
+    while (true) {
+        QList<int> nextLevel;
+        for (int index : levels.last()) {
+            for (int target : frame.nodes[index].targets) {
+                if (target >= 0 && !seen[target]) {
+                    seen[target] = true;
+                    nextLevel.append(target);
+                }
+            }
         }
-        if (index == count) {
-            const QString end = frame.value(QStringLiteral("cycle")).toBool()
-                ? QStringLiteral("成环") : QStringLiteral("nullptr");
-            cell(painter, box, end, false, false, true);
-            break;
+        if (nextLevel.isEmpty())
+            return levels;
+        levels.append(std::move(nextLevel));
+    }
+}
+
+QString pointerText(const QString& link)
+{
+    return link.isEmpty() ? QStringLiteral("nullptr") : link;
+}
+
+void pointerArrow(QPainter& painter, const QList<QPointF>& route, const QColor& color)
+{
+    QPainterPath path(route.first());
+    for (qsizetype index = 1; index < route.size(); ++index)
+        path.lineTo(route[index]);
+    painter.setPen(QPen(color, 2));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPath(path);
+    const auto tip = route.last();
+    const auto difference = tip - route[route.size() - 2];
+    const qreal length = std::hypot(difference.x(), difference.y());
+    if (length == 0)
+        return;
+    const auto unit = difference / length;
+    const QPointF normal(-unit.y(), unit.x());
+    painter.setBrush(color);
+    painter.drawPolygon(QPolygonF{tip, tip - unit * 8 + normal * 4, tip - unit * 8 - normal * 4});
+}
+
+constexpr qreal pointerCardWidth = 142;
+constexpr qreal pointerCardHeight = 81;
+constexpr qreal pointerPitch = 176;
+constexpr qreal pointerLevelHeight = 127;
+
+QList<QRectF> pointerBoxes(const PointerFrame& frame, const QRectF& area)
+{
+    const auto levels = pointerLevels(frame);
+    QList<QRectF> boxes(frame.nodes.size());
+    const qreal top = frame.tree ? area.top() + 38 : area.center().y() - 46;
+    for (qsizetype depth = 0; depth < levels.size(); ++depth) {
+        const auto& nodes = levels[depth];
+        for (qsizetype rank = 0; rank < nodes.size(); ++rank) {
+            const qreal x = area.center().x() + (rank - (nodes.size() - 1) / 2.0) * pointerPitch;
+            boxes[nodes[rank]] = QRectF(x - pointerCardWidth / 2, top + depth * pointerLevelHeight,
+                                        pointerCardWidth, pointerCardHeight);
         }
-        const auto value = QString::number(values.at(index).toInt());
-        if (box.width() >= 68) {
-            const qreal valueWidth = box.width() * 0.54;
-            const QRectF valueBox(box.left(), box.top(), valueWidth, box.height());
-            const QRectF nextBox(box.left() + valueWidth, box.top(), box.width() - valueWidth, box.height());
-            cell(painter, valueBox, value, index == 0);
-            cell(painter, nextBox, QStringLiteral("next"), false);
-            painter.setPen(muted);
-            painter.drawText(QRectF(valueBox.left(), box.bottom() + 3, valueWidth, 20),
-                             Qt::AlignCenter, QStringLiteral("value"));
-        } else {
-            cell(painter, box, value, index == 0);
+    }
+    return boxes;
+}
+
+void drawPointers(QPainter& painter, const QRectF& area, const QJsonObject& snapshot,
+                  QList<QPair<QRectF, QString>>& labels)
+{
+    const auto frame = readPointers(snapshot);
+    const QString entryName = frame.tree ? QStringLiteral("root") : QStringLiteral("head");
+    painter.setPen(accent);
+    const QString entry = frame.root < 0 ? QStringLiteral("nullptr") : frame.nodes[frame.root].address;
+    painter.drawText(QRectF(area.left(), area.top(), area.width(), 24),
+                     Qt::AlignLeft | Qt::AlignVCenter, entryName + QStringLiteral(" → ") + entry);
+    if (frame.tree && frame.root >= 0) {
+        painter.setPen(muted);
+        painter.drawText(QRectF(area.left(), area.top(), area.width(), 24),
+                         Qt::AlignRight | Qt::AlignVCenter, QStringLiteral("∅ = nullptr"));
+    }
+    if (frame.root < 0)
+        return;
+
+    const auto boxes = pointerBoxes(frame, area);
+
+    const QColor loopColor("#f0bf79");
+    for (qsizetype index = 0; index < frame.nodes.size(); ++index) {
+        const auto& box = boxes[index];
+        const auto& node = frame.nodes[index];
+        for (int slot = 0; slot < (frame.tree ? 2 : 1); ++slot) {
+            const int target = node.targets[slot];
+            if (target < 0)
+                continue;
+            const auto& child = boxes[target];
+            if (frame.tree && child.top() > box.top()) {
+                const QPointF from(box.left() + box.width() * (slot == 0 ? 0.25 : 0.75), box.bottom());
+                const QPointF to(child.center().x(), child.top() - 2);
+                pointerArrow(painter, {from, to}, target == frame.active ? accent : edgeColor);
+            } else if (!frame.tree && target > index) {
+                const qreal y = box.bottom() - 15;
+                pointerArrow(painter, {{box.right(), y}, {child.left() - 2, y}}, accent);
+            } else {
+                // A repeated address is still an edge to that exact node.
+                const qreal lane = qMax(box.bottom(), child.bottom()) + 19 + slot * 7;
+                const qreal startX = box.left() + box.width() * (slot == 0 ? 0.7 : 0.85);
+                const qreal endX = child.left() + child.width() * 0.25;
+                pointerArrow(painter, {{startX, box.bottom()}, {startX, lane},
+                                      {endX, lane}, {endX, child.bottom() + 2}}, loopColor);
+            }
         }
-        painter.setPen(QPen(edgeColor, 1.5));
-        const QPointF arrow(x + pitch - 3, y);
-        const qreal tip = qMin(5.0, pitch * 0.1);
-        painter.drawLine(QPointF(box.right() + 2, y), arrow);
-        painter.drawLine(arrow, arrow - QPointF(tip, tip));
-        painter.drawLine(arrow, arrow - QPointF(tip, -tip));
+    }
+
+    for (qsizetype index = 0; index < frame.nodes.size(); ++index) {
+        const auto& box = boxes[index];
+        const auto& node = frame.nodes[index];
+        const bool active = index == frame.active;
+        const QColor border = active && snapshot.value("found").toBool() ? success
+            : active || index == frame.root ? accent : edgeColor;
+        painter.setPen(QPen(border, active ? 2 : 1));
+        painter.setBrush(active ? QColor("#304b67") : QColor("#28364b"));
+        painter.drawRoundedRect(box, 6, 6);
+
+        QString value = (frame.tree ? QStringLiteral("key  ") : QStringLiteral("value  ")) + node.value;
+        if (frame.tree && snapshot.value("showHeight").toBool())
+            value += QStringLiteral("   高 %1").arg(node.height);
+        painter.setPen(foreground);
+        painter.drawText(box.adjusted(6, 3, -6, -54), Qt::AlignCenter, value);
+        painter.setPen(muted);
+        painter.drawText(box.adjusted(4, 26, -4, -31), Qt::AlignCenter, node.address);
+
+        const qreal splitY = box.bottom() - 27;
+        painter.setPen(edgeColor);
+        painter.drawLine(QPointF(box.left(), splitY), QPointF(box.right(), splitY));
+        if (frame.tree)
+            painter.drawLine(QPointF(box.center().x(), splitY), QPointF(box.center().x(), box.bottom()));
+        const int linkCount = frame.tree ? 2 : 1;
+        for (int slot = 0; slot < linkCount; ++slot) {
+            const auto target = node.targets[slot];
+            const QString name = frame.tree ? (slot == 0 ? QStringLiteral("left") : QStringLiteral("right"))
+                                             : QStringLiteral("next");
+            const QString valueText = target < 0
+                ? (frame.tree ? name + QStringLiteral(" ∅") : name + QStringLiteral(" → nullptr"))
+                : name + QStringLiteral(" →");
+            painter.setPen(target < 0 ? muted : accent);
+            const qreal slotWidth = box.width() / linkCount;
+            painter.drawText(QRectF(box.left() + slot * slotWidth, splitY, slotWidth, 27),
+                             Qt::AlignCenter, valueText);
+        }
+
+        QString details = QStringLiteral("%1\n%2 = %3\n%4 = %5")
+            .arg(node.address, frame.tree ? QStringLiteral("key") : QStringLiteral("value"), node.value,
+                 frame.tree ? QStringLiteral("left") : QStringLiteral("next"), pointerText(node.firstLink));
+        if (frame.tree)
+            details += QStringLiteral("\nright = ") + pointerText(node.secondLink);
+        labels.append({box, details});
     }
 }
 
@@ -466,18 +632,64 @@ void drawGraph(QPainter& painter, QRectF area, const QJsonObject& frame)
 
 VisualCanvas::VisualCanvas(QWidget* parent) : QWidget(parent)
 {
-    setMinimumSize(480, 320);
+    setMinimumSize(minimumSizeHint());
 }
 
 void VisualCanvas::setFrame(const QJsonObject& frame)
 {
     frame_ = frame;
+    pointerLabels_.clear();
+    setMinimumSize(minimumSizeHint());
     update();
 }
 
 void VisualCanvas::clear()
 {
     setFrame({});
+}
+
+QSize VisualCanvas::minimumSizeHint() const
+{
+    const auto kind = frame_.value("kind").toString();
+    QSize minimum(400, 260);
+    if (kind == QStringLiteral("pointerTree") || kind == QStringLiteral("list")) {
+        const auto levels = pointerLevels(readPointers(frame_));
+        qsizetype width = 0;
+        for (const auto& level : levels)
+            width = qMax(width, level.size());
+        minimum = minimum.expandedTo(QSize(qCeil(width * pointerPitch + 18),
+                                           qCeil(levels.size() * pointerLevelHeight + 76)));
+    }
+    return minimum;
+}
+
+std::optional<QPoint> VisualCanvas::focusedPointer() const
+{
+    const auto kind = frame_.value("kind").toString();
+    if (kind != QStringLiteral("pointerTree") && kind != QStringLiteral("list"))
+        return std::nullopt;
+    const auto frame = readPointers(frame_);
+    if (frame.root < 0)
+        return QPoint{};
+    const auto boxes = pointerBoxes(frame, QRectF(rect()).adjusted(18, 16, -18, -18));
+    return boxes[frame.active < 0 ? frame.root : frame.active].center().toPoint();
+}
+
+bool VisualCanvas::event(QEvent* event)
+{
+    if (event->type() != QEvent::ToolTip)
+        return QWidget::event(event);
+
+    const auto* help = static_cast<QHelpEvent*>(event);
+    for (const auto& [box, text] : pointerLabels_) {
+        if (box.contains(help->pos())) {
+            QToolTip::showText(help->globalPos(), text, this, box.toAlignedRect());
+            return true;
+        }
+    }
+    QToolTip::hideText();
+    event->ignore();
+    return true;
 }
 
 void VisualCanvas::paintEvent(QPaintEvent*)
@@ -488,14 +700,22 @@ void VisualCanvas::paintEvent(QPaintEvent*)
 
     if (frame_.isEmpty()) {
         painter.setPen(muted);
-        painter.drawText(rect(), Qt::AlignCenter, QStringLiteral("编译并运行后，在这里查看数据结构"));
+        painter.drawText(rect(), Qt::AlignCenter, QStringLiteral("运行本节后，在这里观察数据结构"));
         return;
     }
 
     const QRectF area = QRectF(rect()).adjusted(18, 16, -18, -18);
     const QString kind = frame_.value("kind").toString();
-    if (kind == QStringLiteral("tree") || kind == QStringLiteral("heap"))
-        drawTree(painter, area, frame_, kind == QStringLiteral("heap"));
+    pointerLabels_.clear();
+    if (kind == QStringLiteral("pointerTree") || kind == QStringLiteral("list"))
+        drawPointers(painter, area, frame_, pointerLabels_);
+    else if (kind == QStringLiteral("tree")) {
+        painter.setPen(muted);
+        painter.drawText(QRectF(area.left(), area.top(), area.width(), 22),
+                         Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("索引树 · 按下标连接"));
+        drawTree(painter, area.adjusted(0, 22, 0, 0), frame_, false);
+    } else if (kind == QStringLiteral("heap"))
+        drawTree(painter, area, frame_, true);
     else if (kind == QStringLiteral("graph"))
         drawGraph(painter, area, frame_);
     else if (kind == QStringLiteral("matrix"))
@@ -504,8 +724,6 @@ void VisualCanvas::paintEvent(QPaintEvent*)
         drawRecords(painter, area, frame_);
     else if (kind == QStringLiteral("plot"))
         drawPlot(painter, area, frame_);
-    else if (kind == QStringLiteral("list"))
-        drawLinkedList(painter, area, frame_);
     else if (kind == QStringLiteral("array") || kind == QStringLiteral("stack")
              || kind == QStringLiteral("ring") || kind == QStringLiteral("hash"))
         drawSequence(painter, area, frame_, kind);

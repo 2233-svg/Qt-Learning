@@ -105,11 +105,14 @@ if(BUILD_DSA_WORKBENCH)
         workbench/src/code_editor.cpp
         workbench/src/code_editor.hpp
         workbench/src/curriculum.hpp
+        workbench/src/hash_exercise.hpp
         workbench/src/mainwindow.cpp
         workbench/src/mainwindow.hpp
+        workbench/src/ring_queue_exercise.hpp
         workbench/src/visual_canvas.cpp
         workbench/src/visual_canvas.hpp
         workbench/src/trace_api.hpp
+        workbench/src/tree_exercise.hpp
     )
     file(GLOB DSA_WORKBENCH_EXERCISES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/workbench/exercises/*.cpp")

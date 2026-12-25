@@ -5,13 +5,16 @@
 #include <QProcess>
 #include <QTimer>
 
+#include <array>
 #include <vector>
 
+class QCloseEvent;
 class QComboBox;
 class QLabel;
 class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
+class QScrollArea;
 class QSlider;
 class QSpinBox;
 class QTabWidget;
@@ -23,6 +26,9 @@ public:
     explicit MainWindow(QWidget* parent = nullptr);
     ~MainWindow() override;
 
+protected:
+    void closeEvent(QCloseEvent* event) override;
+
 private:
     enum class ProcessStep { None, Configure, Build, Execute };
 
@@ -31,6 +37,7 @@ private:
     void moveLesson(int offset);
     void updateLessonControls(bool busy);
     void resetView();
+    void showRunState(int activeStage, bool failed = false);
     void loadExampleCode();
     void startRun();
     void startProcess(ProcessStep step, const QStringList& arguments);
@@ -45,7 +52,7 @@ private:
     void setBusy(bool busy);
     bool prepareRunner();
     bool writeTextFile(const QString& path, const QString& contents) const;
-    void saveCode();
+    bool saveCode();
     QString codePath(int lessonId) const;
     QString exampleCode() const;
     QString legacyExampleCode(int lessonId) const;
@@ -56,6 +63,8 @@ private:
     QPushButton* previousLessonButton_ = nullptr;
     QPushButton* nextLessonButton_ = nullptr;
     QLabel* lessonGuide_ = nullptr;
+    QLabel* lessonTitle_ = nullptr;
+    QLabel* inputLabel_ = nullptr;
     QSpinBox* valueInput_ = nullptr;
     QPushButton* runButton_ = nullptr;
     QPushButton* stepButton_ = nullptr;
@@ -64,12 +73,15 @@ private:
     QPushButton* playButton_ = nullptr;
     QPushButton* resetButton_ = nullptr;
     QLabel* statusLabel_ = nullptr;
+    QLabel* frameCounter_ = nullptr;
+    std::array<QLabel*, 3> runStages_{};
     CodeEditor* codeEditor_ = nullptr;
     QPlainTextEdit* buildLog_ = nullptr;
     QTabWidget* outputTabs_ = nullptr;
     QSlider* timeline_ = nullptr;
     QListWidget* eventLog_ = nullptr;
     VisualCanvas* canvas_ = nullptr;
+    QScrollArea* canvasPage_ = nullptr;
 
     QProcess process_;
     QTimer playbackTimer_;
@@ -79,6 +91,8 @@ private:
     QByteArray pendingOutput_;
     QByteArray pendingBuildOutput_;
     int loadedLessonId_ = -1;
+    int loadedChapter_ = 0;
+    int loadedLesson_ = 0;
     QString runCode_;
     int sourceLine_ = 0;
     std::vector<QJsonObject> frames_;

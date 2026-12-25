@@ -12,12 +12,15 @@ add_executable(dsa_workbench
     src/code_editor.cpp
     src/code_editor.hpp
     src/curriculum.hpp
+    src/hash_exercise.hpp
     src/main.cpp
     src/mainwindow.cpp
     src/mainwindow.hpp
+    src/ring_queue_exercise.hpp
     src/visual_canvas.cpp
     src/visual_canvas.hpp
     src/trace_api.hpp
+    src/tree_exercise.hpp
 )
 file(GLOB DSA_WORKBENCH_EXERCISES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/exercises/*.cpp")
