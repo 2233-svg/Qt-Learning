@@ -116,6 +116,10 @@ std::optional<GtestReport> readGtestReport(
         const auto name = attributes.value(u"name").toString();
         test.name = name.isEmpty() ? QStringLiteral("测试环境") : suite + QLatin1Char('.') + name;
         test.parameter = attributes.value(u"value_param").toString();
+        bool validTime = false;
+        const auto seconds = attributes.value(u"time").toDouble(&validTime);
+        if (validTime && seconds >= 0)
+            test.durationMs = seconds * 1000;
         if (test.parameter.isEmpty())
             test.parameter = attributes.value(u"type_param").toString();
         test.observations = observations.value(test.name);
@@ -257,6 +261,12 @@ void GtestResults::addCase(const GtestCase& test, const GtestCase* previous, boo
 
     if (!test.parameter.isEmpty())
         layout->addWidget(textLabel(QStringLiteral("参数  %1").arg(test.parameter), "gtestParameter"));
+    if (test.durationMs) {
+        auto duration = QStringLiteral("耗时 %1 ms").arg(*test.durationMs, 0, 'f', 1);
+        if (previous && previous->durationMs)
+            duration += QStringLiteral("  ·  上次 %1 ms").arg(*previous->durationMs, 0, 'f', 1);
+        layout->addWidget(textLabel(duration, "gtestMeta"));
+    }
     if (previous && previous->outcome != test.outcome) {
         layout->addWidget(textLabel(QStringLiteral("上次 %1 → 本次 %2")
             .arg(outcomeText(previous->outcome), outcomeText(test.outcome)), "gtestChanged"));

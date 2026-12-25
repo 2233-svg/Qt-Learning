@@ -21,6 +21,7 @@ struct GtestCase {
 
     QString name;
     QString parameter;
+    std::optional<double> durationMs;
     Outcome outcome = Outcome::Passed;
     int definitionLine = 0;
     QList<QJsonObject> observations;
