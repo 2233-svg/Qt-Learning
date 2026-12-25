@@ -6,14 +6,14 @@
 #include <initializer_list>
 #include <source_location>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace lesson {
-// Each call publishes the values that the running code has actually computed.
-inline void step(const std::string& description,
-                 std::initializer_list<std::pair<std::string, std::string>> values,
-                 std::source_location source = std::source_location::current(),
-                 bool failed = false)
+namespace detail {
+inline void publishValues(const std::string& description,
+                          std::initializer_list<std::pair<std::string, std::string>> values,
+                          std::source_location source, bool failed, const std::string& fields = {})
 {
     std::string json = "{\"kind\":\"values\",\"message\":\""
         + trace::escapeJson(description) + "\",\"line\":"
@@ -25,7 +25,30 @@ inline void step(const std::string& description,
         first = false;
         json += "[\"" + trace::escapeJson(name) + "\",\"" + trace::escapeJson(value) + "\"]";
     }
-    trace::writeFrame(json + "]}");
+    trace::writeFrame(json + ']' + fields + '}');
+}
+
+inline std::string hexBytes(std::string_view data, const char* separator = " ")
+{
+    std::string bytes;
+    constexpr char digits[] = "0123456789ABCDEF";
+    for (const unsigned char byte : data) {
+        if (!bytes.empty())
+            bytes += separator;
+        bytes += digits[byte >> 4];
+        bytes += digits[byte & 15];
+    }
+    return bytes;
+}
+} // namespace detail
+
+// Each call publishes the values that the running code has actually computed.
+inline void step(const std::string& description,
+                 std::initializer_list<std::pair<std::string, std::string>> values,
+                 std::source_location source = std::source_location::current(),
+                 bool failed = false)
+{
+    detail::publishValues(description, values, source, failed);
 }
 
 inline void check(bool passed, const std::string& description,

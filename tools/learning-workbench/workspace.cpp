@@ -1,5 +1,8 @@
 #include "workspace.hpp"
 #include "code_editor.hpp"
+#include "concurrency_view.hpp"
+#include "course_evidence.hpp"
+#include "io_process_view.hpp"
 #include "visual_canvas.hpp"
 #include "../../common/qt_msvc_environment.hpp"
 
@@ -73,6 +76,7 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
     setWindowTitle(course_.title);
     const bool testCourse = course_.id == "gtest";
     const bool fileCourse = course_.id == "io";
+    const bool concurrencyCourse = course_.id == "concurrency";
     playbackUseful_ = course_.showPlayback && !testCourse;
     resize(1280, 800);
     setMinimumSize(920, 610);
@@ -203,28 +207,46 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
         testResults_ = new GtestResults([this](int line) { locateSource(line); });
         display->addWidget(testResults_, 1);
     } else {
-        frameTitle_ = new QLabel;
-        frameTitle_->setWordWrap(true);
-        frameTitle_->setTextFormat(Qt::PlainText);
-        frameTitle_->setObjectName(QStringLiteral("frameTitle"));
-        display->addWidget(frameTitle_);
+        evidence_ = CourseEvidence::create(course_.id);
+        if (evidence_)
+            display->addWidget(evidence_);
         output_ = new QStackedWidget;
-        cards_ = new IoCards;
-        cards_->setObjectName(fileCourse ? QStringLiteral("ioSteps") : QStringLiteral("observationCards"));
-        output_->addWidget(cards_);
-        canvas_ = new VisualCanvas;
-        auto* canvasPage = new QScrollArea;
-        canvasPage->setWidgetResizable(true);
-        canvasPage->setFrameShape(QFrame::NoFrame);
-        canvasPage->setWidget(canvas_);
-        output_->addWidget(canvasPage);
-        picture_ = new QLabel;
-        picture_->setObjectName(QStringLiteral("widgetPreview"));
-        picture_->setAlignment(Qt::AlignCenter);
-        picture_->setStyleSheet(QStringLiteral("background: #1b222e;"));
-        picture_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
-        picture_->installEventFilter(this);
-        output_->addWidget(picture_);
+        if (concurrencyCourse) {
+            concurrency_ = new ConcurrencyView([this](int index) {
+                if (stage_ == Stage::Idle)
+                    framePicker_->setCurrentIndex(index);
+            });
+            output_->addWidget(concurrency_);
+        } else {
+            frameTitle_ = new QLabel;
+            frameTitle_->setWordWrap(true);
+            frameTitle_->setTextFormat(Qt::PlainText);
+            frameTitle_->setObjectName(QStringLiteral("frameTitle"));
+            display->addWidget(frameTitle_);
+            cards_ = new IoCards;
+            cards_->setObjectName(fileCourse ? QStringLiteral("ioSteps") : QStringLiteral("observationCards"));
+            if (fileCourse) {
+                ioProcess_ = new IoProcessView([this](int index) {
+                    if (stage_ == Stage::Idle)
+                        framePicker_->setCurrentIndex(index);
+                });
+                cards_->prepend(ioProcess_);
+            }
+            output_->addWidget(cards_);
+            canvas_ = new VisualCanvas;
+            auto* canvasPage = new QScrollArea;
+            canvasPage->setWidgetResizable(true);
+            canvasPage->setFrameShape(QFrame::NoFrame);
+            canvasPage->setWidget(canvas_);
+            output_->addWidget(canvasPage);
+            picture_ = new QLabel;
+            picture_->setObjectName(QStringLiteral("widgetPreview"));
+            picture_->setAlignment(Qt::AlignCenter);
+            picture_->setStyleSheet(QStringLiteral("background: #1b222e;"));
+            picture_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+            picture_->installEventFilter(this);
+            output_->addWidget(picture_);
+        }
         replay_ = new QWidget;
         auto* replayLayout = new QHBoxLayout(replay_);
         replayLayout->setContentsMargins(0, 0, 0, 0);
@@ -240,10 +262,12 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
         sourceLine_ = new QPushButton(QStringLiteral("定位代码"));
         sourceLine_->setObjectName(QStringLiteral("frameSource"));
         replayLayout->addWidget(sourceLine_);
-        if (playbackUseful_)
+        if (concurrencyCourse || fileCourse)
+            replayLayout->insertStretch(0, 1);
+        if (playbackUseful_ && !concurrencyCourse && !fileCourse)
             display->addWidget(replay_);
         display->addWidget(output_, 1);
-        if (!playbackUseful_)
+        if (!playbackUseful_ || concurrencyCourse || fileCourse)
             display->addWidget(replay_);
     }
     split->addWidget(feedback);
@@ -337,6 +361,12 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
         process_.kill();
     });
     connect(editor_, &QPlainTextEdit::textChanged, this, &Workspace::updateControls);
+    if (concurrency_) {
+        connect(&process_, &QProcess::started, this, [this] {
+            if (stage_ == Stage::Run)
+                concurrency_->start(process_.processId());
+        });
+    }
     connect(&process_, &QProcess::readyReadStandardOutput, this, [this] { readOutput(); });
     connect(&process_, &QProcess::readyReadStandardError, this, [this] {
         log_->appendPlainText(decodeLog(process_.readAllStandardError()).trimmed());
@@ -344,8 +374,11 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
     connect(&process_, qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
             this, &Workspace::finishProcess);
     connect(&process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart)
+        if (error == QProcess::FailedToStart) {
+            if (evidence_)
+                evidence_->finishPhase(phaseClock_.elapsed(), false);
             finishRun(process_.errorString(), false);
+        }
     });
     timeout_.setSingleShot(true);
     connect(&timeout_, &QTimer::timeout, this, [this] {
@@ -644,8 +677,16 @@ void Workspace::resetTrace()
     frames_.clear();
     const QSignalBlocker block(framePicker_);
     framePicker_->clear();
-    frameTitle_->clear();
     replay_->hide();
+    if (concurrency_) {
+        concurrency_->clear();
+        return;
+    }
+    frameTitle_->clear();
+    if (ioProcess_)
+        ioProcess_->clear();
+    if (evidence_)
+        evidence_->clear();
     cards_->clear();
     canvas_->clear();
     preview_ = {};
@@ -755,6 +796,12 @@ void Workspace::startRun()
 void Workspace::startProcess(Stage stage, const QString& program, const QStringList& args)
 {
     stage_ = stage;
+    phaseClock_.start();
+    if (evidence_) {
+        const auto name = stage == Stage::Configure ? QStringLiteral("CMake 配置")
+            : stage == Stage::Build ? QStringLiteral("编译与链接") : QStringLiteral("运行程序");
+        evidence_->startPhase(name);
+    }
     log_->appendPlainText(program + " " + args.join(' '));
     updateControls();
     timeout_.start(stage == Stage::Run ? 15000 : 75000);
@@ -764,6 +811,10 @@ void Workspace::startProcess(Stage stage, const QString& program, const QStringL
 void Workspace::finishProcess(int code, QProcess::ExitStatus processStatus)
 {
     readOutput(true);
+    if (concurrency_ && stage_ == Stage::Run)
+        concurrency_->finish(code, processStatus == QProcess::NormalExit, !cancellation_.isEmpty());
+    if (evidence_)
+        evidence_->finishPhase(phaseClock_.elapsed(), cancellation_.isEmpty() && processStatus == QProcess::NormalExit && code == 0);
     if (!cancellation_.isEmpty()) {
         finishRun(cancellation_, false);
         return;
@@ -853,8 +904,9 @@ void Workspace::finishRun(const QString& message, bool success)
         passed = success && failed == frames_.cend();
         diagnostics = !success && failed == frames_.cend();
         if (!frames_.isEmpty()) {
-            showFrame(failed == frames_.cend() ? 0 : static_cast<int>(failed - frames_.cbegin()));
-        } else {
+            const auto defaultFrame = concurrency_ || ioProcess_ ? frames_.size() - 1 : 0;
+            showFrame(failed == frames_.cend() ? static_cast<int>(defaultFrame) : static_cast<int>(failed - frames_.cbegin()));
+        } else if (cards_) {
             cards_->hideStep(true);
         }
     }
@@ -878,6 +930,7 @@ void Workspace::locateSource(int line)
 
 void Workspace::readOutput(bool flush)
 {
+    const auto priorFrames = frames_.size();
     pending_ += process_.readAllStandardOutput();
     if (flush && !pending_.isEmpty() && !pending_.endsWith('\n'))
         pending_ += '\n';
@@ -916,9 +969,10 @@ void Workspace::readOutput(bool flush)
         }
         if (lesson_ && lesson_->googleTest) {
             const auto text = decodeLog(line);
-            if (line.startsWith("[ RUN      ]"))
+            if (line.startsWith("[ RUN      ]")) {
                 activeTest_ = text.mid(12).trimmed();
-            else if (line.startsWith("[       OK ]") || line.startsWith("[  FAILED  ]")
+                status_->setText(QStringLiteral("正在执行 · %1").arg(activeTest_));
+            } else if (line.startsWith("[       OK ]") || line.startsWith("[  FAILED  ]")
                      || line.startsWith("[  SKIPPED ]"))
                 activeTest_.clear();
             log_->appendPlainText(text);
@@ -929,6 +983,12 @@ void Workspace::readOutput(bool flush)
                        {"rows", QJsonArray{QJsonArray{QStringLiteral("这一行"), decodeLog(line)}}}});
         }
     }
+    if (!flush && frames_.size() != priorFrames) {
+        if (concurrency_)
+            concurrency_->followLive();
+        else if (stage_ == Stage::Run && (ioProcess_ || evidence_))
+            showFrame(static_cast<int>(frames_.size() - 1));
+    }
 }
 
 void Workspace::addFrame(const QJsonObject& frame)
@@ -936,6 +996,10 @@ void Workspace::addFrame(const QJsonObject& frame)
     if (!framePicker_ || frames_.size() == frameLimit)
         return;
     frames_.append(frame);
+    if (concurrency_)
+        concurrency_->append(frame);
+    if (ioProcess_)
+        ioProcess_->append(frame);
     if (frames_.size() == frameLimit)
         log_->appendPlainText(QStringLiteral("已达到 %1 步，后续记录已省略。").arg(frameLimit));
     QString label = frame.value("message").toString();
@@ -953,7 +1017,16 @@ void Workspace::showFrame(int index)
     const QSignalBlocker block(framePicker_);
     framePicker_->setCurrentIndex(index);
     frameLine_ = frame.value("line").toInt();
+    if (concurrency_) {
+        concurrency_->showEvent(index);
+        updateControls();
+        return;
+    }
     const QString kind = frame.value("kind").toString();
+    if (ioProcess_)
+        ioProcess_->showEvent(index, frame);
+    if (evidence_)
+        evidence_->setTrace(frames_, index);
     frameTitle_->setText(kind == "stdout" ? QString{} : frame.value("message").toString());
     if (kind == "picture") {
         const auto bytes = QByteArray::fromBase64(frame.value("png").toString().toLatin1());
@@ -1016,8 +1089,9 @@ void Workspace::updateControls()
     const bool multiStep = frames_.size() > 1;
     const bool sourceLink = matchingSource && frameLine_ > 0;
     replay_->setVisible(idle && (multiStep || sourceLink));
-    framePicker_->setVisible(multiStep);
+    framePicker_->setVisible(multiStep && !concurrency_ && !ioProcess_);
     play_->setVisible(multiStep && playbackUseful_);
     sourceLine_->setVisible(sourceLink);
-    frameTitle_->setVisible(idle && !multiStep && !frameTitle_->text().isEmpty());
+    if (frameTitle_)
+        frameTitle_->setVisible(idle && !multiStep && !frameTitle_->text().isEmpty());
 }

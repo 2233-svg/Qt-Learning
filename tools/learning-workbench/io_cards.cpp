@@ -183,6 +183,11 @@ IoCards::IoCards(QWidget* parent) : QScrollArea(parent)
     fileArea_->hide();
 }
 
+void IoCards::prepend(QWidget* overview)
+{
+    static_cast<QVBoxLayout*>(widget()->layout())->insertWidget(0, overview);
+}
+
 void IoCards::clear(const QString& message)
 {
     clearCards(cards_);
@@ -204,6 +209,8 @@ void IoCards::showStep(const QJsonObject& frame, const QJsonObject& previous)
         if (pair.size() == 2)
             earlier.insert(pair.at(0).toString(), pair.at(1).toString());
     }
+    auto* details = frame.contains("file") ? addCard(cards_, "ioStepCard",
+        frame.value("failed").toBool() ? "failed" : "normal") : nullptr;
     for (const auto& row : frame.value("rows").toArray()) {
         const auto pair = row.toArray();
         if (pair.size() != 2)
@@ -211,6 +218,15 @@ void IoCards::showStep(const QJsonObject& frame, const QJsonObject& previous)
         const auto name = pair.at(0).toString();
         const auto value = pair.at(1).toString();
         const bool changed = earlier.contains(name) && earlier.value(name) != value;
+        if (details) {
+            auto* line = new QHBoxLayout;
+            auto* title = cardLabel(name, "ioHeading");
+            title->setMinimumWidth(94);
+            line->addWidget(title, 1);
+            line->addWidget(cardLabel(value.isEmpty() ? QStringLiteral("（空文本）") : value, "ioValue"), 2);
+            details->addLayout(line);
+            continue;
+        }
         auto* content = addCard(cards_, "ioStepCard", changed ? "changed"
             : frame.value("failed").toBool() ? "failed" : "normal");
         content->addWidget(cardLabel(name, "ioHeading"));
@@ -221,7 +237,9 @@ void IoCards::showStep(const QJsonObject& frame, const QJsonObject& previous)
                 prior.isEmpty() ? QStringLiteral("（空文本）") : prior), "ioPrevious"));
         }
     }
-    if (cards_->count() == 1)
+    if (details && details->count() == 0)
+        delete details->parentWidget();
+    if (cards_->count() == 1 && !frame.contains("file"))
         cards_->insertWidget(0, cardLabel(QStringLiteral("这一步没有单独记录字段。"), "ioMeta"));
 }
 

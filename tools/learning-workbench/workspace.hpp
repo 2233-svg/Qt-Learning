@@ -5,6 +5,7 @@
 #include "lesson_catalog.hpp"
 
 #include <QJsonObject>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QMainWindow>
 #include <QPixmap>
@@ -14,6 +15,9 @@
 #include <memory>
 
 class CodeEditor;
+class ConcurrencyView;
+class CourseEvidence;
+class IoProcessView;
 class QComboBox;
 class QDialog;
 class QLabel;
@@ -66,6 +70,9 @@ private:
     QLabel* frameTitle_ = nullptr;
     GtestResults* testResults_ = nullptr;
     IoCards* cards_ = nullptr;
+    ConcurrencyView* concurrency_ = nullptr;
+    IoProcessView* ioProcess_ = nullptr;
+    CourseEvidence* evidence_ = nullptr;
     QPushButton* previous_ = nullptr;
     QPushButton* next_ = nullptr;
     QPushButton* run_ = nullptr;
@@ -83,6 +90,7 @@ private:
     QProcess process_;
     QTimer playback_;
     QTimer timeout_;
+    QElapsedTimer phaseClock_;
     std::unique_ptr<QTemporaryDir> scratch_;
     QList<QJsonObject> frames_;
     QByteArray pending_;

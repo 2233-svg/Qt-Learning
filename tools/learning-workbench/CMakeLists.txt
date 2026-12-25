@@ -9,10 +9,14 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 
 set(dsa "${repository}/03-cpp-data-structures-and-algorithms/workbench/src")
 add_library(learning_workspace STATIC workspace.cpp lesson_catalog.cpp git_practice.cpp gtest_results.cpp io_cards.cpp
+    concurrency_view.cpp concurrency_sample.cpp io_process_view.cpp course_evidence.cpp
     "${dsa}/code_editor.cpp" "${dsa}/visual_canvas.cpp")
 target_compile_features(learning_workspace PUBLIC cxx_std_20)
 target_include_directories(learning_workspace PUBLIC "${dsa}" "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(learning_workspace PUBLIC Qt6::Widgets)
+if(WIN32)
+    target_link_libraries(learning_workspace PRIVATE psapi)
+endif()
 target_compile_definitions(learning_workspace PRIVATE
     LEARNING_REPOSITORY="${repository}"
     LEARNING_CMAKE="${CMAKE_COMMAND}"

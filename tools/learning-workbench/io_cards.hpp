@@ -24,6 +24,7 @@ class IoCards final : public QScrollArea {
 public:
     explicit IoCards(QWidget* parent = nullptr);
 
+    void prepend(QWidget* overview);
     void clear(const QString& message = {});
     void showStep(const QJsonObject& frame, const QJsonObject& previous);
     void showFiles(const IoFileReport& report, const std::optional<IoFileReport>& previous);
