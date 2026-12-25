@@ -82,6 +82,7 @@ private:
     QSlider* timeline_ = nullptr;
     QListWidget* eventLog_ = nullptr;
     VisualCanvas* canvas_ = nullptr;
+    QLabel* pointerChanges_ = nullptr;
     QScrollArea* canvasPage_ = nullptr;
 
     QProcess process_;

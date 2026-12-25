@@ -12,6 +12,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QKeySequence>
 #include <QLabel>
@@ -277,6 +279,11 @@ void MainWindow::buildUi()
     diagnostics_ = new QPushButton(QStringLiteral("查看诊断"));
     statusRow->addWidget(diagnostics_);
     visualLayout->addLayout(statusRow);
+    pointerChanges_ = new QLabel;
+    pointerChanges_->setObjectName(QStringLiteral("pointerChanges"));
+    pointerChanges_->setStyleSheet(QStringLiteral("color: #bde0ff; background: #27374e; padding: 4px 8px;"));
+    pointerChanges_->hide();
+    visualLayout->addWidget(pointerChanges_);
 
     canvas_ = new VisualCanvas;
     canvasPage_ = new QScrollArea;
@@ -913,6 +920,37 @@ void MainWindow::showFrame(int index)
         }
     }
     canvas_->setFrame(visualFrame);
+    const auto kind = visualFrame.value(QStringLiteral("kind")).toString();
+    const bool pointers = kind == QStringLiteral("list") || kind == QStringLiteral("pointerTree");
+    pointerChanges_->setVisible(pointers);
+    if (pointers) {
+        QHash<QString, QJsonObject> previousNodes;
+        for (int previous = index - 1; previous >= 0; --previous) {
+            const auto& candidate = frames_.at(static_cast<std::size_t>(previous));
+            if (candidate.value(QStringLiteral("kind")) != kind)
+                continue;
+            for (const auto& item : candidate.value(QStringLiteral("nodes")).toArray()) {
+                const auto node = item.toObject();
+                previousNodes.insert(node.value(QStringLiteral("address")).toString(), node);
+            }
+            break;
+        }
+        const auto nodes = visualFrame.value(QStringLiteral("nodes")).toArray();
+        int added = 0, changed = 0;
+        const QStringList links = kind == QStringLiteral("list") ? QStringList{QStringLiteral("next")}
+            : QStringList{QStringLiteral("left"), QStringLiteral("right")};
+        for (const auto& item : nodes) {
+            const auto node = item.toObject();
+            const auto before = previousNodes.take(node.value(QStringLiteral("address")).toString());
+            added += before.isEmpty();
+            if (!before.isEmpty()) {
+                for (const auto& link : links)
+                    changed += before.value(link) != node.value(link);
+            }
+        }
+        pointerChanges_->setText(QStringLiteral("可达节点 %1　·　新增 %2　·　移出 %3　·　改接 %4")
+                                     .arg(nodes.size()).arg(added).arg(previousNodes.size()).arg(changed));
+    }
     if (const auto target = canvas_->focusedPointer())
         canvasPage_->ensureVisible(target->x(), target->y(), 88, 70);
     sourceLine_ = frame.value(QStringLiteral("line")).toInt();
@@ -966,6 +1004,7 @@ void MainWindow::resetView()
     buildLog_->clear();
     logPanel_->hide();
     canvas_->clear();
+    pointerChanges_->hide();
     const QSignalBlocker timelineBlocker(timeline_);
     timeline_->setRange(0, 0);
     timeline_->setValue(0);
