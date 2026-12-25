@@ -1,7 +1,7 @@
 #pragma once
 
 #include "net.hpp"
-#include "lesson_trace.hpp"
+#include "network_trace.hpp"
 
 #include <array>
 #include <cstdint>
@@ -49,7 +49,8 @@ int exchange(const std::string& payload, Send send,
         std::uint32_t networkLength = 0;
         std::memcpy(&networkLength, header.data(), header.size());
         const std::uint32_t length = ntohl(networkLength);
-        lesson::step("服务端收到 4 字节长度", {{"载荷长度", lesson::number(length)}}, source);
+        lesson::wireEvent("TCP · 长度前缀", "客户端", "本机服务端", "服务端解析头", "服务端收到 4 字节长度",
+                          {header.data(), header.size()}, {{"载荷长度", lesson::number(length)}}, false, source);
         if (length > 128) {
             net::close_socket(peer);
             return;
@@ -94,8 +95,8 @@ int exchange(const std::string& payload, Send send,
             receivedReply = net::recv_exact(client, response.data(), response.size());
         }
     }
-    lesson::step("客户端按长度恢复一条响应", {{"响应", response},
-        {"与原始消息相同", lesson::yes(response == payload)}}, source);
+    lesson::wireEvent("TCP · 长度前缀", "客户端", "本机服务端", "回送正文", "客户端按长度恢复一条响应", response,
+                      {{"响应", response}, {"与原始消息相同", lesson::yes(response == payload)}}, true, source);
 
     net::close_socket(client);
     server.join();

@@ -33,6 +33,7 @@
         "Network"
       ],
       "source": "workbench/lessons/loopback.cpp",
+      "supersededStarterHashes": ["3d08aadce4c999b4a622ae8d4238021855efff1124912bc2da85b61a09f0e4aa"],
       "practice": [
         "EXERCISES.md"
       ]
@@ -81,6 +82,7 @@
         "EXERCISES.md"
       ],
       "supersededStarterHashes": [
+        "4a334ebc2679ba6a2b689c23be893f16836f16f8388ff389afe39330317390fe",
         "2893089c2a7001b5b4fa5e5974cec7deacbaf7784e5acd17d058568606c450ba"
       ]
     },
