@@ -1,6 +1,8 @@
 {
   "id": "robustness",
   "title": "10 安全与健壮性",
+  "navigation": "chapters",
+  "layout": {"editorShare": 46, "playback": true, "feedbackTitle": "输入验证"},
   "view": [
     "输入与处理结果",
     "边界 / 验证项",
