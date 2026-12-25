@@ -2,6 +2,7 @@
   "id": "basics",
   "title": "01 C++ 基础",
   "navigation": "chapters",
+  "layout": {"editorShare": 57},
   "view": [
     "执行步骤",
     "观察项",
