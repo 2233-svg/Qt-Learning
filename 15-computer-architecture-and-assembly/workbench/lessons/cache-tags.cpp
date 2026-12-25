@@ -10,8 +10,10 @@ int main(){
     std::array<int,2> tags{-1,-1};int hits=0;
     for(int address:{0,1,8,0}){
         const int block=address/4,index=block%2,tag=block/2;
-        const bool hit=tags[index]==tag;if(hit)++hits;tags[index]=tag;
+        const int oldTag = tags[index];
+        const bool hit=oldTag==tag;if(hit)++hits;tags[index]=tag;
         lesson::step("直接映射访问",{{"地址",lesson::number(address)},{"槽位",lesson::number(index)},
-            {"tag",lesson::number(tag)},{"命中",lesson::yes(hit)},{"累计命中",lesson::number(hits)}});
+            {"tag",lesson::number(tag)},{"命中",lesson::yes(hit)},{"累计命中",lesson::number(hits)},
+            {"旧 tag",lesson::number(oldTag)}, {"槽 0",lesson::number(tags[0])}, {"槽 1",lesson::number(tags[1])}});
     }
 }

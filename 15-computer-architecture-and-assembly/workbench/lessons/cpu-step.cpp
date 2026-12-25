@@ -13,7 +13,9 @@ int main(){
         const int fetched=pc;const auto instruction=program[pc++];
         if(instruction.opcode==1)acc=instruction.operand;
         if(instruction.opcode==2)acc+=instruction.operand;
-        lesson::step("取指并执行",{{"本条 PC",lesson::number(fetched)},{"下一 PC",lesson::number(pc)},{"ACC",lesson::number(acc)}});
+        const char* opcode = instruction.opcode == 1 ? "LOAD" : instruction.opcode == 2 ? "ADD" : "HALT";
+        lesson::step("取指并执行", {{"本条 PC",lesson::number(fetched)},{"下一 PC",lesson::number(pc)},
+            {"指令", opcode}, {"操作数", lesson::number(instruction.operand)}, {"ACC",lesson::number(acc)}});
         if(instruction.opcode==0)break;
     }
 }

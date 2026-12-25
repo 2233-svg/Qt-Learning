@@ -2,7 +2,7 @@
   "id": "architecture",
   "title": "15 计组与汇编",
   "navigation": "chapters",
-  "layout": {"editorShare": 50, "feedbackTitle": "指令与数据"},
+  "layout": {"editorShare": 46, "playback": true, "feedbackTitle": "指令与数据"},
   "view": [
     "位、字节与指令状态",
     "寄存器 / 内存",
@@ -107,6 +107,7 @@
       "prediction": "取指以后 PC 为什么要前进？",
       "expected": "执行装入 3、加 2、停机，累加器为 5。",
       "source": "workbench/lessons/cpu-step.cpp",
+      "supersededStarterHashes": ["0a5b750fe2a0f77bb9f86095053efe6dd8de7393059c51554fda5559ead28e73"],
       "practice": [
         "05-fetch-decode-execute/main.cpp"
       ]
@@ -133,6 +134,7 @@
       "prediction": "地址 0 与 8 映射到同一槽，是否代表缓存命中？",
       "expected": "默认 0、1、8、0：一次命中、三次失效。",
       "source": "workbench/lessons/cache-tags.cpp",
+      "supersededStarterHashes": ["938d805bb524ea9f93a281bb045de2ca3bfaf7c83aa5c46066657f2425bd048e"],
       "practice": [
         "07-cache-locality/main.cpp"
       ]
