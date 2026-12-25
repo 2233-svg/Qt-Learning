@@ -6,6 +6,7 @@
 #include <memory>
 
 class QComboBox;
+class QAction;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -76,9 +77,9 @@ private:
     QLineEdit* command_ = nullptr;
     QPushButton* execute_ = nullptr;
     QPushButton* stop_ = nullptr;
-    QPushButton* newButton_ = nullptr;
-    QPushButton* openFolder_ = nullptr;
-    QPushButton* refreshButton_ = nullptr;
+    QAction* newButton_ = nullptr;
+    QAction* openFolder_ = nullptr;
+    QAction* refreshButton_ = nullptr;
     QLabel* path_ = nullptr;
     QLabel* activity_ = nullptr;
     QLabel* graphHeading_ = nullptr;

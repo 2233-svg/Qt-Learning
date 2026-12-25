@@ -1,6 +1,7 @@
 #include "git_practice.hpp"
 #include "code_editor.hpp"
 #include "git_chapters.hpp"
+#include "../../common/qt_workbench_panel.hpp"
 
 #include <QApplication>
 #include <QComboBox>
@@ -14,6 +15,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -265,6 +267,8 @@ GitPractice::GitPractice(const QString& sessionsPath, const QString& seedPath, Q
         QLabel#gitExampleHint { color: #fbbf24; }
         QToolButton#gitSampleToggle { color: #67e8f9; font-weight: 600; padding: 4px 5px; }
         QToolButton#gitSampleToggle:hover { background: #343946; }
+        QToolButton#gitOptions { background: #33343a; border: 1px solid #64748b; padding: 4px 9px; }
+        QMenu { background: #252830; selection-background-color: #5b3f86; }
         QLabel#gitActivity { font-weight: 600; }
         QLabel#gitGraphHeading, QLabel#gitChangesHeading, QLabel#gitStatusHeading { color: #f0abfc; font-weight: 600; }
     )css"));
@@ -277,13 +281,18 @@ GitPractice::GitPractice(const QString& sessionsPath, const QString& seedPath, Q
     path_->setTextFormat(Qt::PlainText);
     path_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     path_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    openFolder_ = new QPushButton(QStringLiteral("打开练习目录"));
-    refreshButton_ = new QPushButton(QStringLiteral("刷新状态"));
-    newButton_ = new QPushButton(QStringLiteral("新建沙盒"));
+    auto* more = new QToolButton;
+    more->setObjectName(QStringLiteral("gitOptions"));
+    more->setText(QStringLiteral("⋯"));
+    more->setAccessibleName(QStringLiteral("仓库选项"));
+    more->setPopupMode(QToolButton::InstantPopup);
+    auto* options = new QMenu(more);
+    more->setMenu(options);
+    openFolder_ = options->addAction(QStringLiteral("打开练习目录"));
+    refreshButton_ = options->addAction(QStringLiteral("刷新状态"));
+    newButton_ = options->addAction(QStringLiteral("新建沙盒"));
     tools->addWidget(path_, 1);
-    tools->addWidget(openFolder_);
-    tools->addWidget(refreshButton_);
-    tools->addWidget(newButton_);
+    tools->addWidget(more);
     layout->addLayout(tools);
 
     const QFont fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
@@ -334,6 +343,7 @@ GitPractice::GitPractice(const QString& sessionsPath, const QString& seedPath, Q
     execute_ = new QPushButton(QStringLiteral("执行"));
     execute_->setObjectName(QStringLiteral("gitExecute"));
     stop_ = new QPushButton(QStringLiteral("停止"));
+    stop_->hide();
     input->addWidget(command_, 1);
     input->addWidget(execute_);
     input->addWidget(stop_);
@@ -404,9 +414,6 @@ GitPractice::GitPractice(const QString& sessionsPath, const QString& seedPath, Q
     historyLayout->addWidget(graph_, 1);
     feedback->addWidget(history);
 
-    auto* repositoryState = new QSplitter(Qt::Horizontal);
-    repositoryState->setChildrenCollapsible(false);
-    repositoryState->setHandleWidth(12);
     auto* changesPanel = new QWidget;
     auto* changesLayout = new QVBoxLayout(changesPanel);
     changesLayout->setContentsMargins(0, 0, 0, 0);
@@ -423,22 +430,14 @@ GitPractice::GitPractice(const QString& sessionsPath, const QString& seedPath, Q
     changes_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     changes_->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     changesLayout->addWidget(changes_, 1);
-    repositoryState->addWidget(changesPanel);
-
-    auto* statusPanel = new QWidget;
-    auto* statusLayout = new QVBoxLayout(statusPanel);
-    statusLayout->setContentsMargins(0, 0, 0, 0);
-    auto* statusHeading = new QLabel(QStringLiteral("仓库状态 · git status"));
-    statusHeading->setObjectName(QStringLiteral("gitStatusHeading"));
-    statusLayout->addWidget(statusHeading);
     status_ = new QPlainTextEdit;
     status_->setObjectName(QStringLiteral("gitRepositoryStatus"));
     status_->setFont(fixed);
     status_->setReadOnly(true);
-    statusLayout->addWidget(status_, 1);
-    repositoryState->addWidget(statusPanel);
-    repositoryState->setSizes({520, 350});
-    feedback->addWidget(repositoryState);
+    auto* statusPanel = workbenchPanel(this, QStringLiteral("仓库状态 · git status"), status_);
+    options->addAction(QStringLiteral("查看完整仓库状态"), statusPanel,
+                       [statusPanel] { openWorkbenchPanel(statusPanel); });
+    feedback->addWidget(changesPanel);
     feedback->setSizes({520, 235});
     split->addWidget(feedback);
     split->setStretchFactor(0, 0);
@@ -466,9 +465,9 @@ GitPractice::GitPractice(const QString& sessionsPath, const QString& seedPath, Q
     connect(reloadSample_, &QPushButton::clicked, this, &GitPractice::reloadSample);
     connect(saveSample_, &QPushButton::clicked, this, &GitPractice::saveSample);
     connect(sample_->document(), &QTextDocument::modificationChanged, this, &GitPractice::updateSampleControls);
-    connect(newButton_, &QPushButton::clicked, this, &GitPractice::newSession);
-    connect(refreshButton_, &QPushButton::clicked, this, [this] { result_.clear(); refresh(); });
-    connect(openFolder_, &QPushButton::clicked, this, [this] {
+    connect(newButton_, &QAction::triggered, this, &GitPractice::newSession);
+    connect(refreshButton_, &QAction::triggered, this, [this] { result_.clear(); refresh(); });
+    connect(openFolder_, &QAction::triggered, this, [this] {
         if (!QDesktopServices::openUrl(QUrl::fromLocalFile(workPath())))
             setActivity(QStringLiteral("无法在文件管理器打开练习目录。"), errorColor);
     });
@@ -781,7 +780,7 @@ void GitPractice::start(Operation operation, const QStringList& arguments)
     fill_->setEnabled(false);
     updateSampleControls();
     refreshButton_->setEnabled(false);
-    stop_->setEnabled(operation == Operation::Command);
+    stop_->setVisible(operation == Operation::Command);
 
     const QDir session(newSession_ ? newSession_->path() : sessionPath_);
     auto env = QProcessEnvironment::systemEnvironment();
@@ -965,7 +964,7 @@ void GitPractice::setIdle()
     openFolder_->setEnabled(ready);
     refreshButton_->setEnabled(ready);
     updateSampleControls();
-    stop_->setEnabled(false);
+    stop_->hide();
     if (gitPath_.isEmpty())
         setActivity(QStringLiteral("未找到 Git。安装 Git 后重新打开工作台。"), errorColor);
 }
