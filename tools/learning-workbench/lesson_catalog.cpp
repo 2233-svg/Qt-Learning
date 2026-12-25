@@ -149,6 +149,7 @@ void addCollection(LearningCourse& course, const QString& folder, const QString&
         }
         auto entry = sourceLesson(path, title, QStringLiteral("原练习"));
         entry.runnable = true;
+        entry.projectTask = true;
         entry.standard = 17;
         if (name == QStringLiteral("io")) {
             entry.goal = QStringLiteral("从空白实现原题，代码中的注释给出了要求和验收标准。");
@@ -210,6 +211,10 @@ QList<LearningCourse> loadCourses(QString* error, const QString& onlyCourse)
         const auto data = QJsonDocument::fromJson(readText(courseFile(path)).toUtf8()).object();
         LearningCourse course{id, data.value("title").toString(), strings(data.value("view")), {},
                               data.value("navigation").toString() == QStringLiteral("chapters")};
+        const auto layout = data.value("layout").toObject();
+        course.editorShare = std::clamp(layout.value("editorShare").toInt(52), 30, 65);
+        course.showPlayback = layout.value("playback").toBool();
+        course.feedbackTitle = layout.value("feedbackTitle").toString();
         if (course.id.isEmpty() || course.title.isEmpty() || courseFile(folder).isEmpty()) {
             *error = QStringLiteral("课程目录无效：%1").arg(folder);
             return {};
@@ -236,6 +241,9 @@ QList<LearningCourse> loadCourses(QString* error, const QString& onlyCourse)
             lesson.sockets = lab.value("sockets").toBool();
             lesson.arguments = strings(lab.value("args"));
             lesson.supersededStarterHashes = strings(lab.value("supersededStarterHashes"));
+            const auto draftFrom = lab.value("draftFrom").toString();
+            if (!draftFrom.isEmpty())
+                lesson.priorDraftId = localId(folder + "/" + draftFrom);
             for (const auto& target : lab.value("practice").toArray()) {
                 const auto details = target.toObject();
                 const auto source = target.isString() ? target.toString() : details.value("source").toString();
@@ -265,10 +273,11 @@ QList<LearningCourse> loadCourses(QString* error, const QString& onlyCourse)
             entry.sockets = original.value("sockets").toBool();
             const auto expected = original.value("expected").toString(
                 QStringLiteral("实际输出会按行显示。未写观测点的原自检用退出状态报告结果。"));
-            entry.goal = original.value("goal").toString(QStringLiteral("运行原项目的代码或自检。"));
-            entry.exercise = original.value("exercise").toString(QStringLiteral("先看原行为，再改动一处输入或规则，比较实际结果。"));
+            entry.goal = original.value("goal").toString(QStringLiteral("运行项目入口，核对实际输出。"));
+            entry.exercise = original.value("exercise").toString(QStringLiteral("先运行项目示例，再修改一处输入或规则。"));
             entry.expected = expected;
             entry.runnable = true;
+            entry.projectTask = true;
             if (courseFile(path).isEmpty() || entry.includes.contains(QString{}) || entry.extraSources.contains(QString{})) {
                 *error = QStringLiteral("原练习文件缺失：%1").arg(path);
                 return {};

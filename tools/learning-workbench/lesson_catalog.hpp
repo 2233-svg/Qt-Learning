@@ -27,11 +27,13 @@ struct LessonEntry {
     QStringList includes;
     QStringList arguments;
     QStringList supersededStarterHashes;
+    QString priorDraftId;
     QList<PracticeTarget> practiceTargets;
     int standard = 20;
     bool googleTest = false;
     bool sockets = false;
     bool runnable = false;
+    bool projectTask = false;
 };
 
 struct LearningCourse {
@@ -40,6 +42,9 @@ struct LearningCourse {
     QStringList view;
     QList<LessonEntry> lessons;
     bool chapterNavigation = false;
+    int editorShare = 52;
+    bool showPlayback = false;
+    QString feedbackTitle;
 };
 
 QString repositoryPath();

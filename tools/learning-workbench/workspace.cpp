@@ -3,40 +3,36 @@
 #include "visual_canvas.hpp"
 #include "../../common/qt_msvc_environment.hpp"
 
+#include "../../common/qt_workbench_panel.hpp"
+
+#include <QComboBox>
+#include <QCryptographicHash>
+#include <QDesktopServices>
 #include <QDir>
-#include <QDirIterator>
 #include <QEvent>
 #include <QFile>
 #include <QFileInfo>
-#include <QHeaderView>
-#include <QColor>
-#include <QComboBox>
-#include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
-#include <QPlainTextEdit>
+#include <QMenu>
+#include <QMessageBox>
 #include <QPixmap>
-#include <QPushButton>
 #include <QSaveFile>
+#include <QScrollArea>
 #include <QSignalBlocker>
-#include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStringDecoder>
-#include <QStyle>
-#include <QTableWidget>
-#include <QTabWidget>
-#include <QTextBrowser>
-#include <QTreeWidget>
-#include <QVBoxLayout>
 #include <QTextBlock>
+#include <QToolButton>
+#include <QUrl>
 #include <algorithm>
+#include <ranges>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #endif
@@ -74,417 +70,276 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
     const auto courses = loadCourses(&error, courseId);
     if (!courses.isEmpty())
         course_ = courses.first();
-    if (error.isEmpty() && course_.id.isEmpty())
-        error = QStringLiteral("找不到所选项目的练习目录：%1").arg(courseId);
     setWindowTitle(course_.title);
-    const bool chapterNavigation = course_.chapterNavigation;
-    const bool testCards = course_.id == "gtest";
-    resize(chapterNavigation ? QSize(1280, 800) : QSize(1420, 880));
-    setMinimumSize(chapterNavigation ? QSize(920, 610) : QSize(1000, 660));
+    const bool testCourse = course_.id == "gtest";
+    const bool fileCourse = course_.id == "io";
+    playbackUseful_ = course_.showPlayback && !testCourse;
+    resize(1280, 800);
+    setMinimumSize(920, 610);
 
     auto* root = new QWidget;
     auto* layout = new QVBoxLayout(root);
-    if (chapterNavigation) {
-        layout->setContentsMargins(12, 10, 12, 10);
-        layout->setSpacing(8);
-    }
+    layout->setContentsMargins(12, 10, 12, 10);
+    layout->setSpacing(8);
     auto* toolbar = new QHBoxLayout;
-    previous_ = new QPushButton(QStringLiteral("上一课"));
-    next_ = new QPushButton(QStringLiteral("下一课"));
-    heading_ = new QLabel;
-    heading_->setTextFormat(Qt::PlainText);
-    heading_->setObjectName("lessonTitle");
-    heading_->setWordWrap(true);
-    input_ = new QSpinBox;
-    input_->setRange(-999, 999);
-    input_->setValue(5);
-    input_->setPrefix(QStringLiteral("输入 "));
-    input_->setAccessibleName(QStringLiteral("练习输入值"));
-    run_ = new QPushButton(QStringLiteral("编译并运行"));
-    run_->setObjectName("runLesson");
-    if (testCards) {
-        run_->setText(QStringLiteral("运行测试"));
-        run_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Return")));
-        run_->setToolTip(QStringLiteral("运行本节测试（Ctrl+Enter）"));
-    }
+    auto* chapterLabel = new QLabel(QStringLiteral("章节"));
+    auto* lessonLabel = new QLabel(QStringLiteral("小节"));
+    chapters_ = new QComboBox;
+    chapters_->setObjectName(QStringLiteral("chapterPicker"));
+    chapters_->setAccessibleName(chapterLabel->text());
+    chapters_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    chapters_->setMinimumContentsLength(13);
+    chapterLabel->setBuddy(chapters_);
+    lessons_ = new QComboBox;
+    lessons_->setObjectName(QStringLiteral("lessonPicker"));
+    lessons_->setAccessibleName(lessonLabel->text());
+    lessons_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    lessons_->setMinimumContentsLength(14);
+    lessonLabel->setBuddy(lessons_);
+    previous_ = new QPushButton(QStringLiteral("上一节"));
+    next_ = new QPushButton(QStringLiteral("下一节"));
+    run_ = new QPushButton(testCourse ? QStringLiteral("运行测试") : QStringLiteral("运行本节"));
+    run_->setObjectName(QStringLiteral("runLesson"));
+    run_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Return")));
+    run_->setToolTip(QStringLiteral("运行当前源码（Ctrl+Enter）"));
     stop_ = new QPushButton(QStringLiteral("停止"));
-    if (chapterNavigation) {
-        previous_->setText(QStringLiteral("上一节"));
-        next_->setText(QStringLiteral("下一节"));
-        chapters_ = new QComboBox;
-        chapters_->setObjectName(QStringLiteral("chapterPicker"));
-        chapters_->setAccessibleName(QStringLiteral("章节"));
-        chapters_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        chapters_->setMinimumContentsLength(16);
-        lessons_ = new QComboBox;
-        lessons_->setObjectName(QStringLiteral("lessonPicker"));
-        lessons_->setAccessibleName(QStringLiteral("小节"));
-        lessons_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        lessons_->setMinimumContentsLength(18);
-        toolbar->addWidget(new QLabel(QStringLiteral("章节")));
-        toolbar->addWidget(chapters_);
-        toolbar->addWidget(new QLabel(QStringLiteral("小节")));
-        toolbar->addWidget(lessons_, 1);
-        toolbar->addWidget(previous_);
-        toolbar->addWidget(next_);
-    } else {
-        toolbar->addWidget(previous_);
-        toolbar->addWidget(next_);
-        toolbar->addWidget(heading_, 1);
-    }
-    toolbar->addWidget(input_);
+    auto* more = new QToolButton;
+    more->setText(QStringLiteral("⋯"));
+    more->setObjectName(QStringLiteral("lessonOptions"));
+    more->setAccessibleName(QStringLiteral("本节选项"));
+    more->setToolTip(QStringLiteral("本节选项"));
+    more->setPopupMode(QToolButton::InstantPopup);
+    options_ = new QMenu(more);
+    more->setMenu(options_);
+    toolbar->addWidget(chapterLabel);
+    toolbar->addWidget(chapters_);
+    toolbar->addWidget(lessonLabel);
+    toolbar->addWidget(lessons_, 1);
+    toolbar->addWidget(previous_);
+    toolbar->addWidget(next_);
     toolbar->addWidget(run_);
     toolbar->addWidget(stop_);
+    toolbar->addWidget(more);
     layout->addLayout(toolbar);
 
-    auto* view = new QSplitter;
-    QLineEdit* lessonSearch = nullptr;
-    if (chapterNavigation) {
-        view->setHandleWidth(10);
-    } else {
-        tree_ = new QTreeWidget;
-        tree_->setObjectName("courseTree");
-        tree_->setHeaderLabel(course_.title);
-        tree_->setMinimumWidth(200);
-        auto* navigation = new QWidget;
-        auto* navigationLayout = new QVBoxLayout(navigation);
-        navigationLayout->setContentsMargins(0, 0, 0, 0);
-        lessonSearch = new QLineEdit;
-        lessonSearch->setObjectName(QStringLiteral("lessonSearch"));
-        lessonSearch->setPlaceholderText(QStringLiteral("搜索课题或资料"));
-        lessonSearch->setClearButtonEnabled(true);
-        navigationLayout->addWidget(lessonSearch);
-        navigationLayout->addWidget(tree_, 1);
-        view->addWidget(navigation);
-    }
-    view->setChildrenCollapsible(false);
-
-    auto* code = new QWidget;
-    auto* codeLayout = new QVBoxLayout(code);
-    codeLayout->setContentsMargins(chapterNavigation ? 0 : 7, 0, chapterNavigation ? 0 : 7, 0);
-    if (testCards)
-        code->setMinimumWidth(340);
-    if (chapterNavigation)
-        codeLayout->addWidget(heading_);
+    auto* split = new QSplitter;
+    split->setHandleWidth(9);
+    split->setChildrenCollapsible(false);
+    auto* source = new QWidget;
+    source->setMinimumWidth(330);
+    auto* sourceLayout = new QVBoxLayout(source);
+    sourceLayout->setContentsMargins(0, 0, 0, 0);
+    heading_ = new QLabel;
+    heading_->setTextFormat(Qt::PlainText);
+    heading_->setObjectName(QStringLiteral("lessonTitle"));
+    heading_->setWordWrap(true);
     guide_ = new QLabel;
-    guide_->setObjectName("lessonGuide");
+    guide_->setObjectName(QStringLiteral("lessonGuide"));
     guide_->setWordWrap(true);
     guide_->setTextFormat(Qt::RichText);
-    guide_->setTextInteractionFlags(Qt::TextBrowserInteraction);
-    reveal_ = new QPushButton(QStringLiteral("查看预期结果"));
-    reveal_->setObjectName(QStringLiteral("revealExpected"));
-    reveal_->setCheckable(true);
-    sourcePanel_ = new QStackedWidget;
+    guide_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    sourceLayout->addWidget(heading_);
+    sourceLayout->addWidget(guide_);
+
+    input_ = new QSpinBox;
+    input_->setRange(-999, 999);
+    input_->setAccessibleName(QStringLiteral("练习输入值"));
+    sourceLayout->addWidget(input_, 0, Qt::AlignLeft);
     editor_ = new CodeEditor;
-    editor_->setPlaceholderText(QStringLiteral("在这里修改本课源码。Ctrl+空格可打开代码补全。"));
-    if (chapterNavigation)
-        editor_->setLineWrapMode(QPlainTextEdit::WidgetWidth);
-    reader_ = new QTextBrowser;
-    reader_->setOpenLinks(false);
-    sourcePanel_->addWidget(editor_);
-    sourcePanel_->addWidget(reader_);
-    auto* reset = new QPushButton(QStringLiteral("重置本课代码"));
-    reset->setObjectName("resetDraft");
-    if (testCards)
-        reset->setText(QStringLiteral("恢复起始代码"));
-    reset->setToolTip(QStringLiteral("替换为课程提供的起始代码。可用 Ctrl+Z 撤销。"));
-    codeLayout->addWidget(guide_);
-    if (chapterNavigation) {
-        auto* codeTools = new QHBoxLayout;
-        if (!testCards)
-            codeTools->addWidget(new QLabel(QStringLiteral("本节代码")));
-        codeTools->addStretch(1);
-        codeTools->addWidget(reveal_);
-        codeTools->addWidget(reset);
-        codeLayout->addLayout(codeTools);
-    } else {
-        codeLayout->addWidget(reveal_, 0, Qt::AlignLeft);
-    }
-    codeLayout->addWidget(sourcePanel_, 1);
-    if (course_.id == "io") {
+    editor_->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    editor_->setToolTip(QStringLiteral("Ctrl+空格打开补全"));
+    sourceLayout->addWidget(editor_, 1);
+    if (fileCourse) {
+        auto* inputPanel = new QWidget;
+        auto* inputs = new QVBoxLayout(inputPanel);
+        inputs->setContentsMargins(0, 0, 0, 0);
         fileArguments_ = new QLineEdit;
-        fileArguments_->setObjectName("fileArguments");
-        fileArguments_->setPlaceholderText(QStringLiteral("运行参数，可留空。含空格的参数用双引号包住"));
+        fileArguments_->setObjectName(QStringLiteral("fileArguments"));
+        fileArguments_->setPlaceholderText(QStringLiteral("运行参数，含空格时用双引号"));
         fileInput_ = new QPlainTextEdit;
-        fileInput_->setObjectName("fileInput");
-        fileInput_->setPlaceholderText(QStringLiteral("标准输入，可留空"));
-        fileInput_->setMaximumHeight(72);
-        codeLayout->addWidget(fileArguments_);
-        codeLayout->addWidget(fileInput_);
+        fileInput_->setObjectName(QStringLiteral("fileInput"));
+        fileInput_->setPlaceholderText(QStringLiteral("标准输入"));
+        fileInput_->setMaximumHeight(62);
+        inputs->addWidget(fileArguments_);
+        inputs->addWidget(fileInput_);
+        auto* toggle = new QPushButton(QStringLiteral("输入与参数"));
+        toggle->setObjectName(QStringLiteral("ioInputOptions"));
+        toggle->setCheckable(true);
+        sourceLayout->addWidget(toggle, 0, Qt::AlignLeft);
+        sourceLayout->addWidget(inputPanel);
+        inputPanel->hide();
+        connect(toggle, &QPushButton::toggled, inputPanel, &QWidget::setVisible);
     }
-    if (!chapterNavigation)
-        codeLayout->addWidget(reset, 0, Qt::AlignLeft);
-    view->addWidget(code);
+    split->addWidget(source);
 
     auto* feedback = new QWidget;
-    if (testCards)
-        feedback->setMinimumWidth(390);
-    auto* feedbackLayout = new QVBoxLayout(feedback);
-    feedbackLayout->setContentsMargins(chapterNavigation ? 0 : 7, 0, 0, 0);
+    feedback->setMinimumWidth(345);
+    auto* display = new QVBoxLayout(feedback);
+    display->setContentsMargins(0, 0, 0, 0);
+    auto* summary = new QHBoxLayout;
+    if (!course_.feedbackTitle.isEmpty()) {
+        auto* title = new QLabel(course_.feedbackTitle);
+        title->setObjectName(QStringLiteral("feedbackTitle"));
+        summary->addWidget(title);
+    }
     status_ = new QLabel;
     status_->setTextFormat(Qt::PlainText);
-    status_->setObjectName("runStatus");
     status_->setWordWrap(true);
-    if (testCards) {
-        auto* flow = new QHBoxLayout;
-        const std::array labels{QStringLiteral("配置"), QStringLiteral("编译"), QStringLiteral("测试")};
-        for (std::size_t index = 0; index < labels.size(); ++index) {
-            if (index > 0) {
-                auto* arrow = new QLabel(QStringLiteral("→"));
-                arrow->setObjectName(QStringLiteral("gtestMeta"));
-                flow->addWidget(arrow);
-            }
-            auto* step = new QLabel(labels[index]);
-            step->setObjectName(QStringLiteral("gtestStage"));
-            step->setAlignment(Qt::AlignCenter);
-            testStages_[index] = step;
-            flow->addWidget(step, 1);
-        }
-        feedbackLayout->addLayout(flow);
-        feedbackLayout->addWidget(status_);
-    }
-    tabs_ = new QTabWidget;
-    tabs_->setObjectName(QStringLiteral("runTabs"));
+    status_->setObjectName(QStringLiteral("runStatus"));
+    summary->addWidget(status_, 1);
+    logLink_ = new QPushButton(QStringLiteral("查看诊断"));
+    logLink_->setObjectName(QStringLiteral("runDiagnostic"));
+    summary->addWidget(logLink_);
+    display->addLayout(summary);
+
     log_ = new QPlainTextEdit;
-    log_->setObjectName("runLog");
+    log_->setObjectName(QStringLiteral("runLog"));
     log_->setReadOnly(true);
     log_->setMaximumBlockCount(1000);
-    if (testCards) {
+    logPanel_ = workbenchPanel(this, QStringLiteral("运行日志"), log_);
+    connect(logLink_, &QPushButton::clicked, logPanel_, [this] { openWorkbenchPanel(logPanel_); });
+
+    if (testCourse) {
         testResults_ = new GtestResults([this](int line) { locateSource(line); });
-        tabs_->addTab(testResults_, QStringLiteral("测试结果"));
-        tabs_->addTab(log_, QStringLiteral("运行日志"));
-        feedbackLayout->addWidget(tabs_, 1);
+        display->addWidget(testResults_, 1);
     } else {
         frameTitle_ = new QLabel;
-        frameTitle_->setTextFormat(Qt::PlainText);
-        frameTitle_->setObjectName("frameTitle");
         frameTitle_->setWordWrap(true);
-        feedbackLayout->addWidget(status_);
-        feedbackLayout->addWidget(frameTitle_);
-
+        frameTitle_->setTextFormat(Qt::PlainText);
+        frameTitle_->setObjectName(QStringLiteral("frameTitle"));
+        display->addWidget(frameTitle_);
         output_ = new QStackedWidget;
-        values_ = new QTableWidget(0, 2);
-        values_->setObjectName("frameValues");
-        values_->setHorizontalHeaderLabels({course_.view.value(1, QStringLiteral("观测项")),
-                                            course_.view.value(2, QStringLiteral("实际值"))});
-        if (course_.view.value(3) == "inspect") {
-            values_->setColumnCount(3);
-            values_->setHorizontalHeaderItem(2, new QTableWidgetItem(QStringLiteral("上一步")));
-            values_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
-        }
-        values_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-        values_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-        values_->verticalHeader()->hide();
-        values_->setWordWrap(true);
-        values_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        cards_ = new IoCards;
+        cards_->setObjectName(fileCourse ? QStringLiteral("ioSteps") : QStringLiteral("observationCards"));
+        output_->addWidget(cards_);
         canvas_ = new VisualCanvas;
-        canvas_->setMinimumSize(260, 220);
-        output_->addWidget(values_);
-        output_->addWidget(canvas_);
+        auto* canvasPage = new QScrollArea;
+        canvasPage->setWidgetResizable(true);
+        canvasPage->setFrameShape(QFrame::NoFrame);
+        canvasPage->setWidget(canvas_);
+        output_->addWidget(canvasPage);
         picture_ = new QLabel;
-        picture_->setObjectName("widgetPreview");
+        picture_->setObjectName(QStringLiteral("widgetPreview"));
         picture_->setAlignment(Qt::AlignCenter);
-        picture_->setStyleSheet("background: #1e1e1e;");
-        picture_->setMinimumSize(100, 100);
+        picture_->setStyleSheet(QStringLiteral("background: #1b222e;"));
         picture_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
         picture_->installEventFilter(this);
         output_->addWidget(picture_);
-
-        auto* timelineControls = new QHBoxLayout;
-        back_ = new QPushButton(QStringLiteral("上一步"));
-        step_ = new QPushButton(QStringLiteral("下一步"));
+        replay_ = new QWidget;
+        auto* replayLayout = new QHBoxLayout(replay_);
+        replayLayout->setContentsMargins(0, 0, 0, 0);
+        framePicker_ = new QComboBox;
+        framePicker_->setObjectName(QStringLiteral("framePicker"));
+        framePicker_->setAccessibleName(QStringLiteral("运行步骤"));
+        framePicker_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        framePicker_->setMinimumContentsLength(15);
+        replayLayout->addWidget(framePicker_, 1);
         play_ = new QPushButton(QStringLiteral("播放"));
+        play_->setVisible(playbackUseful_);
+        replayLayout->addWidget(play_);
         sourceLine_ = new QPushButton(QStringLiteral("定位代码"));
         sourceLine_->setObjectName(QStringLiteral("frameSource"));
-        sourceLine_->setToolTip(QStringLiteral("定位生成当前观测的代码行"));
-        scrubber_ = new QSlider(Qt::Horizontal);
-        scrubber_->setAccessibleName(QStringLiteral("执行时间线"));
-        timelineControls->addWidget(back_);
-        timelineControls->addWidget(step_);
-        timelineControls->addWidget(play_);
-        timelineControls->addWidget(scrubber_, 1);
-        timelineControls->addWidget(sourceLine_);
-        feedbackLayout->addLayout(timelineControls);
-
-        timeline_ = new QListWidget;
-        timeline_->setObjectName("runTimeline");
-        tabs_->addTab(timeline_, course_.view.value(0, QStringLiteral("执行步骤")));
-        tabs_->addTab(log_, QStringLiteral("构建与运行"));
-        tabs_->setMinimumHeight(105);
-        if (chapterNavigation) {
-            auto* observations = new QSplitter(Qt::Vertical);
-            observations->setChildrenCollapsible(false);
-            observations->setHandleWidth(10);
-            observations->addWidget(output_);
-            observations->addWidget(tabs_);
-            observations->setSizes({440, 180});
-            feedbackLayout->insertWidget(2, observations, 1);
-        } else if (course_.view.value(3) == "timeline") {
-            feedbackLayout->insertWidget(2, tabs_, 1);
-            feedbackLayout->addWidget(output_, 1);
-        } else {
-            feedbackLayout->insertWidget(2, output_, 1);
-            feedbackLayout->addWidget(tabs_);
-        }
+        replayLayout->addWidget(sourceLine_);
+        if (playbackUseful_)
+            display->addWidget(replay_);
+        display->addWidget(output_, 1);
+        if (!playbackUseful_)
+            display->addWidget(replay_);
     }
-    view->addWidget(feedback);
-
-    if (chapterNavigation) {
-        view->setStretchFactor(0, 1);
-        view->setStretchFactor(1, 1);
-        view->setSizes(testCards ? QList<int>{507, 695} : QList<int>{650, 560});
-    } else {
-        view->setStretchFactor(1, 1);
-        view->setStretchFactor(2, 1);
-        view->setSizes(course_.view.value(3) == "inspect"
-            ? QList<int>{215, 720, 465} : QList<int>{230, 570, 600});
-    }
-    layout->addWidget(view, 1);
+    split->addWidget(feedback);
+    split->setSizes({course_.editorShare * 12, (100 - course_.editorShare) * 12});
+    layout->addWidget(split, 1);
     setCentralWidget(root);
 
-    QString appearance = QStringLiteral(R"css(
-        QMainWindow, QWidget { background: #242528; color: #ececf2; font-family: "Segoe UI", "Microsoft YaHei UI"; }
-        #lessonTitle { font-size: 15px; font-weight: bold; padding: 4px; }
-        #lessonGuide, #runStatus { background: #302843; border: 1px solid #58486e; border-radius: 4px; padding: 8px; }
-        #frameTitle { color: #d1c5ea; padding: 4px; }
-        QTreeWidget, QPlainTextEdit, QTextBrowser, QTableWidget, QListWidget {
-            background: #1e1e1e; border: 1px solid #42434b; selection-background-color: #4e3e66;
+    setStyleSheet(QStringLiteral(R"css(
+        QMainWindow, QWidget { background: #20242b; color: #edf3fc; font-family: "Segoe UI", "Microsoft YaHei UI"; }
+        #lessonTitle { color: #a2dcff; font-size: 18px; font-weight: bold; padding: 2px 0; }
+        #lessonGuide, #runStatus {
+            background: #263142; border: 1px solid #3b506e; border-radius: 4px; padding: 8px;
         }
-        QPlainTextEdit#codeEditor { font-family: "Cascadia Mono", "Consolas"; font-size: 10pt; }
-        QTreeView::item { padding: 3px; }
-        QPushButton, QSpinBox, QTabBar::tab { background: #33343a; border: 1px solid #525461; padding: 5px 8px; }
-        QPushButton:disabled { color: #898a94; }
-        QPushButton#runLesson:enabled { background: #4d3e69; }
-        QHeaderView::section { background: #303139; color: #ececf2; border: 1px solid #42434b; padding: 4px; }
-        QTabBar::tab:selected { background: #4d3e69; }
-    )css");
-    if (chapterNavigation) {
-        appearance += QStringLiteral(R"css(
-            QMainWindow, QWidget { background: #20242b; color: #edf3fc; }
-            #lessonTitle { color: #99e6ff; font-size: 18px; padding: 2px 0; }
-            #lessonGuide { background: #252e3c; border-color: #394e68; padding: 9px; }
-            #runStatus { color: #acdbff; background: #243446; border-color: #3d5570; }
-            #frameTitle { color: #fbd58b; }
-            QPlainTextEdit, QTableWidget, QListWidget { background: #181d25; border-color: #425166; }
-            QComboBox { background: #2b3545; border: 1px solid #5a7091; border-radius: 4px; padding: 5px 8px; }
-            QComboBox QAbstractItemView { background: #242f40; color: #f1f6ff;
-                selection-background-color: #315b80; selection-color: #ffffff; }
-            QPushButton#runLesson:enabled { background: #276075; border-color: #4e91aa; color: #ffffff; }
-            QHeaderView::section { background: #2d3a4e; color: #d8eaff; border-color: #445773; }
-            QTabBar::tab:selected, QListWidget::item:selected { background: #344e74; color: #ffffff; }
-            QSplitter::handle:hover { background: #526c8c; }
-        )css");
-    }
-    if (testCards) {
-        appearance += QStringLiteral(R"css(
-            #gtestResults, #gtestCards { background: #1b222e; }
-            #gtestStage {
-                background: #293449; border: 1px solid #41516b; color: #becce0;
-                border-radius: 4px; padding: 4px 6px;
-            }
-            #gtestStage[state="active"] { background: #2d4d70; border-color: #80b9ef; color: #eff8ff; }
-            #gtestStage[state="done"] { background: #25403b; border-color: #467568; color: #b5ebd1; }
-            #gtestStage[state="failed"] { background: #4a3038; border-color: #a97070; color: #ffcbc1; }
-            #gtestCase {
-                background: #252f3f; border: 1px solid #42516a;
-                border-left: 3px solid #80cdb0; border-radius: 5px;
-            }
-            #gtestCase[outcome="failed"] { border-left-color: #f2a397; }
-            #gtestCase[outcome="skipped"] { border-left-color: #ebcb83; }
-            #gtestName, #gtestObservationTitle { background: transparent; color: #edf4ff; font-weight: 600; }
-            #gtestBadge { background: #294c42; color: #b9efd2; border-radius: 4px; padding: 3px 7px; }
-            #gtestCase[outcome="failed"] #gtestBadge { background: #543a42; color: #ffcbc1; }
-            #gtestCase[outcome="skipped"] #gtestBadge { background: #4b4235; color: #f7dfaa; }
-            #gtestSegment { background: #80cdb0; border-radius: 2px; }
-            #gtestSegment[outcome="failed"] { background: #f2a397; }
-            #gtestSegment[outcome="skipped"] { background: #ebcb83; }
-            #gtestDiagnostic {
-                background: #302733; color: #ffcec4; border: 1px solid #67444d;
-                border-radius: 4px; padding: 7px 9px;
-            }
-            #gtestCase[outcome="skipped"] #gtestDiagnostic {
-                background: #373129; color: #f7dfaa; border-color: #655540;
-            }
-            #gtestObservation { background: #202939; border: 1px solid #40516c; border-radius: 4px; }
-            #gtestValue { background: transparent; color: #c5e2ff; }
-            #gtestParameter, #gtestMeta { background: transparent; color: #b7c8df; }
-            #gtestChanged { background: transparent; color: #f9d894; }
-            #gtestToggle, #gtestSource { border-radius: 4px; background: #303d52; padding: 3px 7px; }
-            #gtestToggle:hover, #gtestSource:hover:enabled { border-color: #8abaff; }
-            QScrollBar:vertical { background: #222b3b; width: 10px; }
-            QScrollBar::handle:vertical { background: #536987; min-height: 23px; border-radius: 3px; }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-        )css");
-    }
-    setStyleSheet(appearance);
+        #runStatus { color: #b7dcff; }
+        #feedbackTitle { color: #c7dbef; font-weight: 600; padding: 0 3px; }
+        #frameTitle { color: #e6c78e; padding-left: 3px; }
+        QPlainTextEdit { background: #181d25; border: 1px solid #425166; selection-background-color: #405d88; }
+        QPlainTextEdit#codeEditor, QPlainTextEdit#runLog, #ioFilePreview {
+            font-family: "Cascadia Mono", "Consolas"; font-size: 10pt;
+        }
+        QComboBox, QPushButton, QToolButton, QSpinBox, QLineEdit {
+            background: #2b3545; border: 1px solid #546984; border-radius: 4px; padding: 5px 8px;
+        }
+        QComboBox QAbstractItemView, QMenu { background: #242f40; color: #f1f6ff; selection-background-color: #315b80; }
+        QMenu::item { padding: 5px 16px; }
+        QMenu::item:selected { background: #315b80; }
+        QPushButton:disabled, QComboBox:disabled { color: #a7b3c5; }
+        QPushButton:hover:enabled, QToolButton:hover { background: #354965; }
+        QPushButton#runLesson:enabled { background: #215d65; color: #f0ffff; border-color: #4b9699; }
+        #runDiagnostic { color: #ffcab7; border-color: #9d6764; }
+        QSplitter::handle:hover { background: #526c8c; }
+        #ioCards, #gtestResults, #gtestCards { background: #1b222e; }
+        #ioStepCard, #ioFileCard, #gtestCase {
+            background: #252f3f; border: 1px solid #42516a;
+            border-left: 3px solid #759ac9; border-radius: 5px;
+        }
+        #ioStepCard[state="changed"], #ioFileCard[state="changed"] { border-left-color: #f1cb87; }
+        #ioStepCard[state="failed"], #gtestCase[outcome="failed"] { border-left-color: #f1a191; }
+        #ioFileCard[state="added"], #gtestCase[outcome="passed"] { border-left-color: #87d9ae; }
+        #ioFileCard[state="removed"] { border-left-color: #8996ae; }
+        #gtestCase[outcome="skipped"] { border-left-color: #ebcb83; }
+        #ioHeading, #ioFilePath, #ioFileHeading, #gtestName, #gtestObservationTitle {
+            color: #edf5ff; background: transparent; font-weight: 600;
+        }
+        #ioPrevious, #ioFileSize, #ioMeta, #gtestParameter, #gtestMeta {
+            color: #bdcce4; background: transparent;
+        }
+        #ioValue, #gtestValue { color: #ddedff; background: transparent; }
+        #ioStepCard[state="changed"] #ioValue, #ioFileCard[state="changed"] #ioFileSize, #gtestChanged {
+            color: #f7d799; background: transparent;
+        }
+        #ioFileCard[state="added"] #ioFileSize { color: #a5e6c0; }
+        #ioInputOptions:checked, #ioHex:checked { background: #2e4b68; color: #eaf5ff; }
+        #gtestBadge { background: #294c42; color: #b9efd2; border-radius: 4px; padding: 3px 7px; }
+        #gtestCase[outcome="failed"] #gtestBadge { background: #543a42; color: #ffcbc1; }
+        #gtestCase[outcome="skipped"] #gtestBadge { background: #4b4235; color: #f7dfaa; }
+        #gtestSegment { background: #80cdb0; border-radius: 2px; }
+        #gtestSegment[outcome="failed"] { background: #f2a397; }
+        #gtestSegment[outcome="skipped"] { background: #ebcb83; }
+        #gtestDiagnostic {
+            background: #302733; color: #ffcec4; border: 1px solid #67444d;
+            border-radius: 4px; padding: 7px 9px;
+        }
+        #gtestCase[outcome="skipped"] #gtestDiagnostic {
+            background: #373129; color: #f7dfaa; border-color: #655540;
+        }
+        #gtestObservation { background: #202939; border: 1px solid #40516c; border-radius: 4px; }
+        QScrollBar:vertical { background: #222b3b; width: 10px; }
+        QScrollBar::handle:vertical { background: #536987; min-height: 23px; border-radius: 3px; }
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+        QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+    )css"));
 
 #ifdef Q_OS_WIN
     process_.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
         args->flags |= CREATE_NO_WINDOW;
     });
 #endif
-
-    if (chapters_) {
-        connect(chapters_, &QComboBox::activated, this, [this](int index) {
-            select(chapters_->itemData(index).toInt());
-        });
-        connect(lessons_, &QComboBox::activated, this, [this](int index) {
-            select(lessons_->itemData(index).toInt());
-        });
-    } else {
-        connect(tree_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
-            if (item && item->data(0, Qt::UserRole).isValid())
-                select(item->data(0, Qt::UserRole).toInt());
-        });
-        connect(lessonSearch, &QLineEdit::textChanged, this, [this](const QString& query) {
-            for (int sectionIndex = 0; sectionIndex < tree_->topLevelItemCount(); ++sectionIndex) {
-                auto* section = tree_->topLevelItem(sectionIndex);
-                bool any = false;
-                for (int row = 0; row < section->childCount(); ++row) {
-                    auto* item = section->child(row);
-                    const bool matches = item->text(0).contains(query.trimmed(), Qt::CaseInsensitive)
-                        || item->toolTip(0).contains(query.trimmed(), Qt::CaseInsensitive);
-                    item->setHidden(!matches);
-                    any |= matches;
-                }
-                section->setHidden(!any);
-                if (!query.trimmed().isEmpty() && any)
-                    section->setExpanded(true);
-            }
-            updateControls();
-        });
-    }
-    connect(reveal_, &QPushButton::toggled, this, &Workspace::updateGuide);
-    connect(guide_, &QLabel::linkActivated, this, [this, lessonSearch](const QString& link) {
-        bool valid = false;
-        const int index = link.toInt(&valid);
-        if (!valid || index < 0 || index >= navigation_.size() || stage_ != Stage::Idle)
-            return;
-        if (lessonSearch)
-            lessonSearch->clear();
-        goToLesson(index);
+    connect(chapters_, &QComboBox::activated, this, [this](int index) {
+        select(chapters_->itemData(index).toInt());
     });
+    connect(lessons_, &QComboBox::activated, this, [this](int index) {
+        select(lessons_->itemData(index).toInt());
+    });
+    connect(options_, &QMenu::aboutToShow, this, &Workspace::updateOptions);
     connect(previous_, &QPushButton::clicked, this, [this] { moveLesson(-1); });
     connect(next_, &QPushButton::clicked, this, [this] { moveLesson(1); });
     connect(run_, &QPushButton::clicked, this, &Workspace::startRun);
-    connect(reset, &QPushButton::clicked, this, [this] {
-        if (!lesson_ || !lesson_->runnable)
-            return;
-        QTextCursor cursor(editor_->document());
-        cursor.select(QTextCursor::Document);
-        cursor.insertText(lessonSource(*lesson_));
-        saveDraft();
-    });
     connect(stop_, &QPushButton::clicked, this, [this] {
         cancellation_ = QStringLiteral("本次运行已停止。");
         process_.kill();
     });
     connect(editor_, &QPlainTextEdit::textChanged, this, &Workspace::updateControls);
-
     connect(&process_, &QProcess::readyReadStandardOutput, this, [this] { readOutput(); });
     connect(&process_, &QProcess::readyReadStandardError, this, [this] {
-        const auto bytes = process_.readAllStandardError();
-        log_->appendPlainText(decodeLog(bytes).trimmed());
+        log_->appendPlainText(decodeLog(process_.readAllStandardError()).trimmed());
     });
     connect(&process_, qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
             this, &Workspace::finishProcess);
@@ -498,65 +353,71 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
         process_.kill();
     });
 
-    if (timeline_) {
-        const auto stopPlayback = [this] {
+    if (framePicker_) {
+        const auto pause = [this] {
             playback_.stop();
             play_->setText(QStringLiteral("播放"));
         };
-        const auto nextFrame = [this, stopPlayback] {
-            if (timeline_->currentRow() + 1 < frames_.size())
-                showFrame(timeline_->currentRow() + 1);
-            else
-                stopPlayback();
-        };
-        connect(step_, &QPushButton::clicked, this, [stopPlayback, nextFrame] { stopPlayback(); nextFrame(); });
-        connect(back_, &QPushButton::clicked, this, [this, stopPlayback] {
-            stopPlayback();
-            showFrame(timeline_->currentRow() - 1);
+        connect(framePicker_, &QComboBox::currentIndexChanged, this, [this, pause](int index) {
+            pause();
+            showFrame(index);
         });
-        connect(sourceLine_, &QPushButton::clicked, this, [this, stopPlayback] {
-            stopPlayback();
+        connect(sourceLine_, &QPushButton::clicked, this, [this, pause] {
+            pause();
             locateSource(frameLine_);
         });
-        connect(play_, &QPushButton::clicked, this, [this, stopPlayback] {
+        connect(play_, &QPushButton::clicked, this, [this, pause] {
             if (playback_.isActive()) {
-                stopPlayback();
+                pause();
                 return;
             }
-            if (timeline_->currentRow() + 1 >= frames_.size())
+            if (framePicker_->currentIndex() + 1 >= frames_.size())
                 showFrame(0);
             play_->setText(QStringLiteral("暂停"));
             playback_.start(550);
         });
-        connect(&playback_, &QTimer::timeout, this, nextFrame);
-        connect(scrubber_, &QSlider::valueChanged, this, [this, stopPlayback](int index) {
-            stopPlayback();
-            showFrame(index);
-        });
-        connect(timeline_, &QListWidget::currentRowChanged, this, [this, stopPlayback](int index) {
-            stopPlayback();
-            showFrame(index);
+        connect(&playback_, &QTimer::timeout, this, [this, pause] {
+            const int next = framePicker_->currentIndex() + 1;
+            if (next < frames_.size())
+                showFrame(next);
+            else
+                pause();
         });
     }
 
     addNavigation();
-    if (course_.lessons.isEmpty()) {
-        status_->setText(error);
+    if (chapters_->count() == 0) {
+        status_->setText(error.isEmpty() ? QStringLiteral("找不到可运行的小节") : error);
         updateControls();
-    } else {
-        QFile progress(practiceData(course_.id).filePath("last-lesson.txt"));
-        int index = 0;
-        if (progress.open(QIODevice::ReadOnly)) {
-            const auto previous = QString::fromUtf8(progress.readAll()).trimmed();
-            for (qsizetype candidate = 0; candidate < course_.lessons.size(); ++candidate) {
-                if (course_.lessons.at(candidate).id == previous) {
-                    index = static_cast<int>(candidate);
-                    break;
+        return;
+    }
+    int start = chapters_->itemData(0).toInt();
+    QFile progress(practiceData(course_.id).filePath("last-lesson.txt"));
+    if (progress.open(QIODevice::ReadOnly)) {
+        const auto previous = QString::fromUtf8(progress.readAll()).trimmed();
+        for (qsizetype index = 0; index < course_.lessons.size(); ++index) {
+            const auto& lesson = course_.lessons.at(index);
+            if (!previous.isEmpty() && (lesson.id == previous || lesson.priorDraftId == previous)) {
+                if (!lesson.projectTask && lesson.runnable) {
+                    start = static_cast<int>(index);
+                } else if (lesson.projectTask) {
+                    for (qsizetype anchor = 0; anchor < course_.lessons.size(); ++anchor) {
+                        const auto& targets = course_.lessons.at(anchor).practiceTargets;
+                        if (std::ranges::any_of(targets, [&lesson](const auto& target) {
+                                return target.matches(lesson);
+                            })) {
+                            start = static_cast<int>(anchor);
+                            break;
+                        }
+                    }
+                    projectAnchor_ = start;
+                    start = static_cast<int>(index);
                 }
+                break;
             }
         }
-        goToLesson(index);
     }
+    select(start);
 }
 
 Workspace::~Workspace()
@@ -573,191 +434,172 @@ Workspace::~Workspace()
 
 void Workspace::addNavigation()
 {
-    if (chapters_) {
-        QString section;
-        for (qsizetype index = 0; index < course_.lessons.size(); ++index) {
-            const auto& lesson = course_.lessons.at(index);
-            if (index == 0 || section != lesson.section) {
-                section = lesson.section;
-                chapters_->addItem(section, index);
-            }
-        }
-        return;
-    }
-    QTreeWidgetItem* section = nullptr;
-    QString sectionName;
+    QString section;
     for (qsizetype index = 0; index < course_.lessons.size(); ++index) {
         const auto& lesson = course_.lessons.at(index);
-        if (!section || sectionName != lesson.section) {
-            sectionName = lesson.section;
-            section = new QTreeWidgetItem(tree_, {sectionName});
-            section->setFlags(section->flags() & ~Qt::ItemIsSelectable);
+        if (lesson.runnable && !lesson.projectTask && (chapters_->count() == 0 || section != lesson.section)) {
+            section = lesson.section;
+            chapters_->addItem(section, index);
         }
-        auto* item = new QTreeWidgetItem(section, {lesson.title});
-        item->setData(0, Qt::UserRole, index);
-        item->setToolTip(0, lesson.runnable ? lesson.goal : lesson.source);
-        if (!lesson.runnable)
-            item->setForeground(0, QColor("#afaebc"));
-        navigation_.append(item);
     }
 }
 
-void Workspace::goToLesson(int index)
+int Workspace::chapterAnchor() const
 {
-    if (chapters_)
-        select(index);
-    else
-        tree_->setCurrentItem(navigation_.at(index));
+    return lesson_ && lesson_->projectTask ? projectAnchor_ : current_;
 }
 
 void Workspace::syncChapterPickers()
 {
-    if (!chapters_ || !lesson_)
+    const int anchor = chapterAnchor();
+    if (anchor < 0 || chapters_->count() == 0)
         return;
     const QSignalBlocker chapterSignal(chapters_);
     const QSignalBlocker lessonSignal(lessons_);
     int chapter = 0;
-    while (chapter + 1 < chapters_->count() && chapters_->itemData(chapter + 1).toInt() <= current_)
+    while (chapter + 1 < chapters_->count() && chapters_->itemData(chapter + 1).toInt() <= anchor)
         ++chapter;
-    const int first = chapters_->itemData(chapter).toInt();
-    const auto end = chapter + 1 < chapters_->count()
-        ? chapters_->itemData(chapter + 1).toInt() : course_.lessons.size();
     chapters_->setCurrentIndex(chapter);
     lessons_->clear();
-    for (int index = first; index < end; ++index) {
-        lessons_->addItem(QStringLiteral("%1. %2").arg(index - first + 1).arg(course_.lessons.at(index).title), index);
+    const auto section = course_.lessons.at(anchor).section;
+    for (int index = chapters_->itemData(chapter).toInt(); index < course_.lessons.size(); ++index) {
+        const auto& lesson = course_.lessons.at(index);
+        if (!lesson.runnable || lesson.projectTask || lesson.section != section)
+            continue;
+        lessons_->addItem(QStringLiteral("%1. %2").arg(lessons_->count() + 1).arg(lesson.title), index);
     }
-    lessons_->setCurrentIndex(current_ - first);
+    lessons_->setCurrentIndex(lessons_->findData(anchor));
 }
 
 void Workspace::select(int index)
 {
-    if (index < 0 || index >= course_.lessons.size() || index == current_ || stage_ != Stage::Idle)
+    if (index < 0 || index >= course_.lessons.size() || stage_ != Stage::Idle || index == current_)
         return;
     if (!saveDraft()) {
-        if (chapters_) {
-            syncChapterPickers();
-        } else {
-            const QSignalBlocker block(tree_);
-            tree_->setCurrentItem(navigation_.at(current_));
-        }
+        syncChapterPickers();
         return;
     }
 
+    const auto& target = course_.lessons.at(index);
+    if (!target.runnable)
+        return;
+    if (target.projectTask && projectAnchor_ < 0)
+        projectAnchor_ = current_;
+    if (!target.projectTask)
+        projectAnchor_ = -1;
     current_ = index;
+    lesson_ = &target;
     priorTestReport_.reset();
-    lesson_ = &course_.lessons.at(current_);
-    if (chapters_) {
-        syncChapterPickers();
-    } else {
-        auto* item = navigation_.at(current_);
-        item->parent()->setExpanded(true);
-        tree_->scrollToItem(item);
-    }
-    heading_->setText(lesson_->title);
-    reveal_->setChecked(false);
+    priorIoFiles_.reset();
+    syncChapterPickers();
+    heading_->setText(lesson_->projectTask
+        ? QStringLiteral("项目示例 · %1").arg(QFileInfo(lesson_->source).fileName())
+        : lesson_->title);
     input_->setValue(lesson_->inputDefault);
-    const auto inputLabel = lesson_->inputLabel.isEmpty() ? QStringLiteral("输入") : lesson_->inputLabel;
-    input_->setPrefix(inputLabel + QLatin1Char(' '));
-    input_->setAccessibleName(inputLabel);
+    const auto label = lesson_->inputLabel.isEmpty() ? QStringLiteral("输入") : lesson_->inputLabel;
+    input_->setPrefix(label + QLatin1Char(' '));
+    input_->setAccessibleName(label);
     if (fileInput_) {
         fileInput_->clear();
         fileArguments_->clear();
     }
     resetTrace();
     QString source = lessonSource(*lesson_);
-
-    if (lesson_->runnable) {
-        QFile saved(practiceData(course_.id).filePath(lesson_->id + ".cpp"));
-        if (saved.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            const auto draft = QString::fromUtf8(saved.readAll());
-            const auto hash = QCryptographicHash::hash(draft.trimmed().toUtf8(), QCryptographicHash::Sha256);
-            // Old unedited examples can otherwise hide the revised lesson indefinitely.
-            if (!lesson_->supersededStarterHashes.contains(QString::fromLatin1(hash.toHex())))
-                source = draft;
-        }
-        const bool guided = lesson_->source.contains("/workbench/lessons/");
-        editor_->setTraceCompletionsEnabled(guided);
-        editor_->addCompletionNamespace(QStringLiteral("lesson"), guided
-            ? QStringList{"step", "check", "number", "yes", "diagram", "plot", "widget"} : QStringList{});
-        editor_->addCompletionNamespace(QStringLiteral("testing"), lesson_->googleTest
-            ? QStringList{"Test", "TestWithParam", "Values", "ValuesIn", "InitGoogleTest"} : QStringList{});
-        editor_->setExtraCompletionWords(lesson_->googleTest ? QStringList{
-            "TEST", "TEST_F", "TEST_P", "INSTANTIATE_TEST_SUITE_P", "EXPECT_EQ", "EXPECT_NE",
-            "EXPECT_TRUE", "EXPECT_FALSE", "EXPECT_NEAR", "EXPECT_THROW", "EXPECT_NO_THROW",
-            "ASSERT_EQ", "ASSERT_NE", "ASSERT_TRUE", "SCOPED_TRACE"} : QStringList{});
-        editor_->setPlainText(source);
-        sourcePanel_->setCurrentWidget(editor_);
-        status_->setText(testResults_ ? QStringLiteral("待运行")
-                                     : QStringLiteral("可以先运行起始代码，再动手改一处，比较结果。"));
-    } else {
-        if (lesson_->source.endsWith(".md"))
-            reader_->setMarkdown(source);
-        else
-            reader_->setPlainText(source);
-        sourcePanel_->setCurrentWidget(reader_);
-        status_->setText(QStringLiteral("阅读资料后，可用「上一课」返回练习。"));
+    const auto drafts = practiceData(course_.id);
+    QFile saved(drafts.filePath(lesson_->id + ".cpp"));
+    if (!saved.exists() && !lesson_->priorDraftId.isEmpty())
+        saved.setFileName(drafts.filePath(lesson_->priorDraftId + ".cpp"));
+    if (saved.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        const auto draft = QString::fromUtf8(saved.readAll());
+        const auto hash = QCryptographicHash::hash(draft.trimmed().toUtf8(), QCryptographicHash::Sha256);
+        if (!lesson_->supersededStarterHashes.contains(QString::fromLatin1(hash.toHex())))
+            source = draft;
     }
+    const bool guided = !lesson_->projectTask;
+    editor_->setTraceCompletionsEnabled(guided);
+    editor_->addCompletionNamespace(QStringLiteral("lesson"), guided
+        ? QStringList{"step", "check", "number", "yes", "diagram", "plot", "widget"} : QStringList{});
+    editor_->addCompletionNamespace(QStringLiteral("testing"), lesson_->googleTest
+        ? QStringList{"Test", "TestWithParam", "Values", "ValuesIn", "InitGoogleTest"} : QStringList{});
+    editor_->setExtraCompletionWords(lesson_->googleTest ? QStringList{
+        "TEST", "TEST_F", "TEST_P", "INSTANTIATE_TEST_SUITE_P", "EXPECT_EQ", "EXPECT_NE",
+        "EXPECT_TRUE", "EXPECT_FALSE", "EXPECT_NEAR", "EXPECT_THROW", "EXPECT_NO_THROW",
+        "ASSERT_EQ", "ASSERT_NE", "ASSERT_TRUE", "SCOPED_TRACE"} : QStringList{});
+    editor_->setPlainText(source);
+    status_->setText(QStringLiteral("待运行"));
 
-    updateGuide();
+    const auto instructions = QStringLiteral("<b style='color:#9cdbff'>目标</b>　%1"
+                                             "<br><b style='color:#99e5b9'>动手</b>　%2")
+        .arg(lesson_->goal.toHtmlEscaped(), lesson_->exercise.toHtmlEscaped());
+    guide_->setText(instructions);
     updateControls();
 }
 
-void Workspace::updateGuide()
+void Workspace::updateOptions()
 {
+    options_->clear();
     if (!lesson_)
         return;
-    reveal_->setVisible(lesson_->runnable && !lesson_->expected.isEmpty());
-    reveal_->setText(reveal_->isChecked() ? QStringLiteral("收起预期结果") : QStringLiteral("查看预期结果"));
-    if (chapters_) {
-        auto guide = QStringLiteral("<b style='color:#9cdbff'>要学会</b>　%1<br>"
-                                    "<b style='color:#fbd58b'>先预测</b>　%2<br>"
-                                    "<b style='color:#99e5b9'>动手改</b>　%3")
-            .arg(lesson_->goal.toHtmlEscaped(), lesson_->prediction.toHtmlEscaped(), lesson_->exercise.toHtmlEscaped());
-        if (reveal_->isChecked())
-            guide += QStringLiteral("<br><b style='color:#d3bdff'>对照结果</b>　%1").arg(lesson_->expected.toHtmlEscaped());
-        guide_->setText(guide);
+    if (!lesson_->prediction.isEmpty() || !lesson_->expected.isEmpty()) {
+        options_->addAction(QStringLiteral("查看预测与预期"), this, [this] {
+            QMessageBox box(QMessageBox::Information, QStringLiteral("本节对照"), {}, QMessageBox::Ok, this);
+            box.setTextFormat(Qt::PlainText);
+            const QStringList text{lesson_->prediction, lesson_->expected};
+            box.setText(text.join(QStringLiteral("\n\n")).trimmed());
+            box.exec();
+        });
+    }
+    auto* reset = options_->addAction(QStringLiteral("恢复起始代码"), this, [this] {
+        QTextCursor cursor(editor_->document());
+        cursor.select(QTextCursor::Document);
+        cursor.insertText(lessonSource(*lesson_));
+        cursor.movePosition(QTextCursor::Start);
+        editor_->setTextCursor(cursor);
+        editor_->setFocus();
+    });
+    reset->setEnabled(stage_ == Stage::Idle);
+    auto* log = options_->addAction(QStringLiteral("运行日志"), this, [this] {
+        openWorkbenchPanel(logPanel_);
+    });
+    log->setEnabled(!log_->document()->isEmpty());
+
+    if (stage_ != Stage::Idle)
+        return;
+    if (lesson_->projectTask) {
+        options_->addAction(QStringLiteral("返回小节"), this, [this] { select(projectAnchor_); });
         return;
     }
-    QString guide;
-    if (lesson_->runnable) {
-        guide = QStringLiteral("<b>学什么</b> %1<br><b>动手改一处</b> %2")
-            .arg(lesson_->goal.toHtmlEscaped(), lesson_->exercise.toHtmlEscaped());
-        if (!lesson_->prediction.isEmpty())
-            guide += QStringLiteral("<br><b>运行前想一想</b> %1").arg(lesson_->prediction.toHtmlEscaped());
-        if (reveal_->isChecked())
-            guide += QStringLiteral("<br><b>对照结果</b> %1").arg(lesson_->expected.toHtmlEscaped());
-    } else {
-        guide = QStringLiteral("<b>原项目资料</b><br>%1").arg(lesson_->source.toHtmlEscaped());
-    }
-    QStringList practiceLinks;
-    QStringList materialLinks;
-    for (qsizetype index = 0; index < course_.lessons.size(); ++index) {
+    for (int index = 0; index < course_.lessons.size(); ++index) {
         const auto& other = course_.lessons.at(index);
-        const bool next = std::any_of(lesson_->practiceTargets.cbegin(), lesson_->practiceTargets.cend(),
-            [&other](const PracticeTarget& target) { return target.matches(other); });
-        const bool previous = std::any_of(other.practiceTargets.cbegin(), other.practiceTargets.cend(),
-            [this](const PracticeTarget& target) { return target.matches(*lesson_); });
-        if (next || previous) {
-            auto& links = other.runnable ? practiceLinks : materialLinks;
-            links.append(QStringLiteral("<a style=\"color:#d1c5ea\" href=\"%1\">%2</a>")
-                             .arg(index).arg(other.title.toHtmlEscaped()));
+        if (!std::ranges::any_of(lesson_->practiceTargets, [&other](const auto& target) {
+                return target.matches(other);
+            })) {
+            continue;
+        }
+        if (other.projectTask) {
+            const auto name = QFileInfo(other.source).fileName();
+            const QString command = other.arguments.isEmpty() ? name
+                : name + QLatin1Char(' ') + other.arguments.join(QLatin1Char(' '));
+            options_->addAction(QStringLiteral("运行项目示例 · %1").arg(command), this, [this, index] {
+                projectAnchor_ = current_;
+                select(index);
+            });
+        } else if (!other.runnable) {
+            const auto path = courseFile(other.source);
+            options_->addAction(QStringLiteral("打开 %1").arg(QFileInfo(path).fileName()), this, [path] {
+                QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+            });
         }
     }
-    if (!practiceLinks.isEmpty()) {
-        guide += lesson_->practiceTargets.isEmpty() ? QStringLiteral("<br><b>回看引导</b> ")
-                                                    : QStringLiteral("<br><b>接着做原题</b> ");
-        guide += practiceLinks.join(QStringLiteral("　"));
-    }
-    if (!materialLinks.isEmpty())
-        guide += QStringLiteral("<br><b>原项目实作说明</b> ") + materialLinks.join(QStringLiteral("　"));
-    guide_->setText(guide);
 }
 
 int Workspace::adjacentLesson(int direction) const
 {
+    if (lesson_ && lesson_->projectTask)
+        return projectAnchor_;
     for (int index = current_ + direction; index >= 0 && index < course_.lessons.size(); index += direction) {
-        if (course_.lessons.at(index).runnable && (chapters_ || !navigation_.at(index)->isHidden()))
+        const auto& lesson = course_.lessons.at(index);
+        if (lesson.runnable && !lesson.projectTask)
             return index;
     }
     return -1;
@@ -765,9 +607,7 @@ int Workspace::adjacentLesson(int direction) const
 
 void Workspace::moveLesson(int direction)
 {
-    const int target = adjacentLesson(direction);
-    if (target >= 0)
-        goToLesson(target);
+    select(adjacentLesson(direction));
 }
 
 bool Workspace::saveDraft()
@@ -784,34 +624,33 @@ bool Workspace::saveDraft()
 
 void Workspace::resetTrace()
 {
-    if (chapters_)
-        status_->setStyleSheet({});
+    status_->setStyleSheet({});
     pending_.clear();
+    cancellation_.clear();
     runCode_.clear();
     log_->clear();
+    logPanel_->hide();
+    logLink_->hide();
     if (testResults_) {
         activeTest_.clear();
         testObservations_.clear();
         testObservationCount_ = 0;
         testResults_->clear(QStringLiteral("运行本节后可查看测试结果。"));
-        tabs_->setCurrentWidget(testResults_);
-        updateTestStages(-1);
         return;
     }
     playback_.stop();
     play_->setText(QStringLiteral("播放"));
     frameLine_ = 0;
     frames_.clear();
-    timeline_->clear();
-    tabs_->setCurrentWidget(timeline_);
-    values_->setRowCount(0);
+    const QSignalBlocker block(framePicker_);
+    framePicker_->clear();
+    frameTitle_->clear();
+    replay_->hide();
+    cards_->clear();
     canvas_->clear();
     preview_ = {};
     picture_->clear();
-    output_->setCurrentWidget(values_);
-    frameTitle_->clear();
-    const QSignalBlocker block(scrubber_);
-    scrubber_->setRange(0, 0);
+    output_->setCurrentWidget(cards_);
 }
 
 void Workspace::startRun()
@@ -865,6 +704,14 @@ void Workspace::startRun()
     if (msvc)
         env = msvc->environment;
     env.insert("QT_QPA_PLATFORM", "offscreen");
+#ifdef Q_OS_WIN
+    if (env.value("QT_QPA_FONTDIR").isEmpty()
+        && (lesson_->modules.contains("Widgets") || lesson_->modules.contains("Gui"))) {
+        const auto fonts = QDir(env.value("SystemRoot")).filePath("Fonts");
+        if (QDir(fonts).isAbsolute() && QDir(fonts).exists())
+            env.insert("QT_QPA_FONTDIR", fonts);
+    }
+#endif
     env.insert("QT_PLUGIN_PATH", kit + "/plugins");
     env.insert("PATH", QDir::toNativeSeparators(kit + "/bin")
                       + QDir::listSeparator() + env.value("PATH"));
@@ -908,8 +755,6 @@ void Workspace::startRun()
 void Workspace::startProcess(Stage stage, const QString& program, const QStringList& args)
 {
     stage_ = stage;
-    if (testResults_)
-        updateTestStages(static_cast<int>(stage) - 1);
     log_->appendPlainText(program + " " + args.join(' '));
     updateControls();
     timeout_.start(stage == Stage::Run ? 15000 : 75000);
@@ -919,8 +764,6 @@ void Workspace::startProcess(Stage stage, const QString& program, const QStringL
 void Workspace::finishProcess(int code, QProcess::ExitStatus processStatus)
 {
     readOutput(true);
-    if (course_.id == "io" && stage_ == Stage::Run && scratch_)
-        collectFileOutputs();
     if (!cancellation_.isEmpty()) {
         finishRun(cancellation_, false);
         return;
@@ -928,8 +771,7 @@ void Workspace::finishProcess(int code, QProcess::ExitStatus processStatus)
     if (processStatus != QProcess::NormalExit || code != 0) {
         const QString reason = stage_ == Stage::Configure ? QStringLiteral("配置失败")
             : stage_ == Stage::Build ? QStringLiteral("编译失败") : QStringLiteral("程序退出");
-        const auto logTab = tabs_->tabText(tabs_->indexOf(log_));
-        finishRun(QStringLiteral("%1，退出码 %2。详情见「%3」。").arg(reason).arg(code).arg(logTab), false);
+        finishRun(QStringLiteral("%1 · 退出码 %2").arg(reason).arg(code), false);
         return;
     }
 
@@ -969,102 +811,59 @@ void Workspace::finishProcess(int code, QProcess::ExitStatus processStatus)
 
 void Workspace::finishRun(const QString& message, bool success)
 {
+    const bool executed = stage_ == Stage::Run && scratch_;
+    stage_ = Stage::Idle;
+    timeout_.stop();
+    log_->appendPlainText(message);
+    status_->setText(message);
+    bool passed = success;
+    bool diagnostics = !success;
     if (testResults_) {
-        auto report = stage_ == Stage::Run && scratch_ && cancellation_.isEmpty()
+        auto report = executed && cancellation_.isEmpty()
             ? readGtestReport(QDir(scratch_->path()).filePath("gtest-results.xml"),
                               QDir(scratch_->path()).filePath("main.cpp"), testObservations_)
             : std::nullopt;
-        log_->appendPlainText(message);
         if (report) {
             status_->setText(testResults_->showReport(*report, priorTestReport_));
-            const bool failed = !success || std::any_of(report->cbegin(), report->cend(), [](const auto& test) {
+            const bool failedCase = std::ranges::any_of(*report, [](const auto& test) {
                 return test.outcome == GtestCase::Outcome::Failed;
             });
-            status_->setStyleSheet(failed ? QStringLiteral("color: #ffb3bd;")
-                                           : QStringLiteral("color: #b1f5ca;"));
-            tabs_->setCurrentWidget(testResults_);
-            updateTestStages(failed ? 2 : 3, failed);
+            passed = success && !failedCase;
+            diagnostics = !success && !failedCase;
             priorTestReport_ = std::move(report);
         } else {
-            status_->setText(stage_ == Stage::Run && success
-                ? QStringLiteral("没有收到 GoogleTest 报告。详情见「运行日志」。") : message);
-            status_->setStyleSheet(QStringLiteral("color: #ffb3bd;"));
-            testResults_->clear(QStringLiteral("本次没有可显示的测试报告。"));
-            tabs_->setCurrentWidget(log_);
-            updateTestStages(qMax(0, static_cast<int>(stage_) - 1), true);
+            if (executed && success)
+                status_->setText(QStringLiteral("没有收到 GoogleTest 报告"));
+            testResults_->clear({});
+            passed = false;
+            diagnostics = true;
         }
-        stage_ = Stage::Idle;
-        timeout_.stop();
-        updateControls();
-        return;
-    }
-    stage_ = Stage::Idle;
-    timeout_.stop();
-    status_->setText(message);
-    if (chapters_) {
-        const bool passed = success && std::none_of(frames_.cbegin(), frames_.cend(), [](const QJsonObject& frame) {
-            return frame.value("failed").toBool();
-        });
-        status_->setStyleSheet(passed ? QStringLiteral("color: #b1f5ca;")
-                                      : QStringLiteral("color: #ffb3bd;"));
-    }
-    log_->appendPlainText(message);
-    if (!frames_.isEmpty()) {
-        const auto failed = std::find_if(frames_.cbegin(), frames_.cend(), [](const QJsonObject& frame) {
-            return frame.value("failed").toBool();
-        });
-        showFrame(failed == frames_.cend() ? 0 : static_cast<int>(failed - frames_.cbegin()));
-    } else if (!success) {
-        tabs_->setCurrentWidget(log_);
     } else {
-        frameTitle_->setText(QStringLiteral("程序没有输出。可以添加观测点或打印语句。"));
+        if (course_.id == "io" && executed) {
+            auto files = readIoOutputs(scratch_->path());
+            cards_->showFiles(files, priorIoFiles_);
+            if (success && frames_.isEmpty())
+                status_->setText(QStringLiteral("运行完成 · 生成 %1 个文件").arg(files.files.size()));
+            if (cancellation_.isEmpty())
+                priorIoFiles_ = std::move(files);
+        }
+        const auto failed = std::find_if(frames_.cbegin(), frames_.cend(), [](const auto& frame) {
+            return frame.value("failed").toBool();
+        });
+        passed = success && failed == frames_.cend();
+        diagnostics = !success && failed == frames_.cend();
+        if (!frames_.isEmpty()) {
+            showFrame(failed == frames_.cend() ? 0 : static_cast<int>(failed - frames_.cbegin()));
+        } else {
+            cards_->hideStep(true);
+        }
     }
-    scratch_.reset();
+    status_->setStyleSheet(passed ? QStringLiteral("color: #b1f5ca;")
+                                  : QStringLiteral("color: #ffb3bd;"));
+    logLink_->setVisible(diagnostics);
+    if (!testResults_)
+        scratch_.reset();
     updateControls();
-}
-
-void Workspace::collectFileOutputs()
-{
-    const QDir work(scratch_->path());
-    QStringList paths;
-    for (const auto& name : work.entryList(QDir::Files | QDir::NoSymLinks)) {
-        if (name != "main.cpp" && name != "exercise-input.txt")
-            paths.append(work.filePath(name));
-    }
-    QDirIterator outputs(work.filePath("sandbox"), QDir::Files | QDir::NoSymLinks,
-                         QDirIterator::Subdirectories);
-    while (outputs.hasNext() && paths.size() < 100)
-        paths.append(outputs.next());
-
-    for (const auto& path : paths) {
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly))
-            continue;
-        const auto bytes = file.read(2048);
-        QStringDecoder decoder(QStringDecoder::Utf8);
-        const QString text = decoder(bytes);
-        const QString preview = bytes.contains('\0') || decoder.hasError()
-            ? QString::fromLatin1(bytes.left(64).toHex(' ')) : text;
-        addFrame({{"kind", "values"}, {"message", QStringLiteral("运行后留下的文件")},
-            {"rows", QJsonArray{
-                QJsonArray{QStringLiteral("相对路径"), work.relativeFilePath(path)},
-                QJsonArray{QStringLiteral("字节数"), QString::number(file.size())},
-                QJsonArray{QStringLiteral("内容预览"), preview},
-            }}});
-    }
-}
-
-void Workspace::updateTestStages(int active, bool failed)
-{
-    for (int index = 0; index < static_cast<int>(testStages_.size()); ++index) {
-        auto* label = testStages_[index];
-        const char* state = index < active ? "done"
-            : index == active ? (failed ? "failed" : "active") : "idle";
-        label->setProperty("state", QString::fromLatin1(state));
-        label->style()->unpolish(label);
-        label->style()->polish(label);
-        label->update();
-    }
 }
 
 void Workspace::locateSource(int line)
@@ -1124,6 +923,8 @@ void Workspace::readOutput(bool flush)
                 activeTest_.clear();
             log_->appendPlainText(text);
         } else {
+            if (course_.id == "io")
+                log_->appendPlainText(decodeLog(line));
             addFrame({{"kind", "stdout"}, {"message", QStringLiteral("程序输出")},
                        {"rows", QJsonArray{QJsonArray{QStringLiteral("这一行"), decodeLog(line)}}}});
         }
@@ -1132,17 +933,16 @@ void Workspace::readOutput(bool flush)
 
 void Workspace::addFrame(const QJsonObject& frame)
 {
-    if (frames_.size() == frameLimit)
+    if (!framePicker_ || frames_.size() == frameLimit)
         return;
     frames_.append(frame);
     if (frames_.size() == frameLimit)
-        log_->appendPlainText(QStringLiteral("已达到 %1 帧上限，后续帧已省略。").arg(frameLimit));
+        log_->appendPlainText(QStringLiteral("已达到 %1 步，后续记录已省略。").arg(frameLimit));
     QString label = frame.value("message").toString();
     if (frame.value("kind").toString() == "stdout")
         label = frame.value("rows").toArray().at(0).toArray().at(1).toString();
-    timeline_->addItem(QStringLiteral("%1  %2").arg(frames_.size()).arg(label.left(120)));
-    const QSignalBlocker block(scrubber_);
-    scrubber_->setMaximum(static_cast<int>(frames_.size() - 1));
+    const QSignalBlocker block(framePicker_);
+    framePicker_->addItem(QStringLiteral("%1 · %2").arg(frames_.size()).arg(label.left(112)));
 }
 
 void Workspace::showFrame(int index)
@@ -1150,104 +950,74 @@ void Workspace::showFrame(int index)
     if (index < 0 || index >= frames_.size())
         return;
     const auto& frame = frames_.at(index);
-    const QSignalBlocker timelineBlock(timeline_);
-    const QSignalBlocker scrubberBlock(scrubber_);
-    timeline_->setCurrentRow(index);
-    timeline_->scrollToItem(timeline_->item(index), QAbstractItemView::EnsureVisible);
-    scrubber_->setValue(index);
+    const QSignalBlocker block(framePicker_);
+    framePicker_->setCurrentIndex(index);
     frameLine_ = frame.value("line").toInt();
-    frameTitle_->setText(QStringLiteral("%1 / %2 · %3")
-        .arg(index + 1).arg(frames_.size()).arg(frame.value("message").toString()));
-    if (frame.value("kind").toString() == "picture") {
+    const QString kind = frame.value("kind").toString();
+    frameTitle_->setText(kind == "stdout" ? QString{} : frame.value("message").toString());
+    if (kind == "picture") {
         const auto bytes = QByteArray::fromBase64(frame.value("png").toString().toLatin1());
+        output_->setCurrentWidget(picture_);
         if (preview_.loadFromData(bytes, "PNG")) {
-            output_->setCurrentWidget(picture_);
-            picture_->setPixmap(preview_.scaled(picture_->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            updatePreview();
         } else {
             preview_ = {};
             picture_->setText(QStringLiteral("无法读取这一帧的控件预览。"));
-            output_->setCurrentWidget(picture_);
         }
     } else if (frame.contains("rows")) {
-        const auto rows = frame.value("rows").toArray();
-        QHash<QString, QString> previous;
-        if (values_->columnCount() == 3 && index > 0) {
-            for (const auto& row : frames_.at(index - 1).value("rows").toArray()) {
-                const auto pair = row.toArray();
-                previous.insert(pair.at(0).toString(), pair.at(1).toString());
-            }
-        }
-        values_->setRowCount(static_cast<int>(rows.size()));
-        for (qsizetype index = 0; index < rows.size(); ++index) {
-            const auto pair = rows.at(index).toArray();
-            const auto key = pair.at(0).toString();
-            const auto value = pair.at(1).toString();
-            auto* current = new QTableWidgetItem(value);
-            if (chapters_)
-                current->setForeground(QColor("#a6e4ff"));
-            values_->setItem(static_cast<int>(index), 0, new QTableWidgetItem(key));
-            values_->setItem(static_cast<int>(index), 1, current);
-            if (values_->columnCount() == 3) {
-                const auto old = previous.constFind(key);
-                auto* earlier = new QTableWidgetItem(old == previous.cend() ? QStringLiteral("—") : old.value());
-                values_->setItem(static_cast<int>(index), 2, earlier);
-                if (chapters_)
-                    earlier->setForeground(QColor("#aabbd2"));
-                if (old != previous.cend() && old.value() != value) {
-                    current->setBackground(QColor(chapters_ ? "#244638" : "#405742"));
-                    if (chapters_)
-                        current->setForeground(QColor("#b1f5ca"));
-                }
-            }
-        }
-        values_->resizeRowsToContents();
-        output_->setCurrentWidget(values_);
+        cards_->showStep(frame, index > 0 ? frames_.at(index - 1) : QJsonObject{});
+        output_->setCurrentWidget(cards_);
     } else {
         canvas_->setFrame(frame);
-        output_->setCurrentWidget(canvas_);
+        output_->setCurrentIndex(1);
     }
     updateControls();
 }
 
 bool Workspace::eventFilter(QObject* watched, QEvent* event)
 {
-    if (watched == picture_ && event->type() == QEvent::Resize && !preview_.isNull()) {
-        picture_->setPixmap(preview_.scaled(picture_->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    }
+    if (watched == picture_ && event->type() == QEvent::Resize)
+        updatePreview();
     return QMainWindow::eventFilter(watched, event);
+}
+
+void Workspace::updatePreview()
+{
+    if (preview_.isNull())
+        return;
+    const auto bounds = picture_->size().boundedTo(preview_.size() * 1.5);
+    picture_->setPixmap(preview_.scaled(bounds, Qt::KeepAspectRatio, Qt::SmoothTransformation));
 }
 
 void Workspace::updateControls()
 {
     const bool idle = stage_ == Stage::Idle;
     const bool editable = lesson_ && lesson_->runnable;
-    if (chapters_) {
-        chapters_->setEnabled(idle && chapters_->count() > 0);
-        lessons_->setEnabled(idle && lessons_->count() > 0);
-    } else {
-        tree_->setEnabled(idle);
-    }
+    chapters_->setEnabled(idle && chapters_->count() > 0);
+    lessons_->setEnabled(idle && lessons_->count() > 0);
     previous_->setEnabled(idle && adjacentLesson(-1) >= 0);
     next_->setEnabled(idle && adjacentLesson(1) >= 0);
+    run_->setVisible(idle);
     run_->setEnabled(idle && editable);
-    stop_->setEnabled(!idle);
+    stop_->setVisible(!idle);
     editor_->setReadOnly(!idle);
     input_->setVisible(editable && !editor_->document()->find("@NODE_VALUE@").isNull());
     input_->setEnabled(idle);
     if (fileInput_) {
-        fileInput_->setVisible(editable);
         fileInput_->setEnabled(idle);
-        fileArguments_->setVisible(editable);
         fileArguments_->setEnabled(idle);
     }
-    findChild<QPushButton*>("resetDraft")->setEnabled(idle && editable);
+
+    const bool matchingSource = idle && !runCode_.isEmpty() && editor_->toPlainText() == runCode_;
     if (testResults_) {
-        testResults_->setSourceCurrent(idle && !runCode_.isEmpty() && editor_->toPlainText() == runCode_);
+        testResults_->setSourceCurrent(matchingSource);
         return;
     }
-    back_->setEnabled(idle && timeline_->currentRow() > 0);
-    step_->setEnabled(idle && timeline_->currentRow() >= 0 && timeline_->currentRow() + 1 < frames_.size());
-    play_->setEnabled(idle && frames_.size() > 1);
-    sourceLine_->setEnabled(idle && frameLine_ > 0 && editor_->toPlainText() == runCode_);
-    scrubber_->setEnabled(idle && frames_.size() > 1);
+    const bool multiStep = frames_.size() > 1;
+    const bool sourceLink = matchingSource && frameLine_ > 0;
+    replay_->setVisible(idle && (multiStep || sourceLink));
+    framePicker_->setVisible(multiStep);
+    play_->setVisible(multiStep && playbackUseful_);
+    sourceLine_->setVisible(sourceLink);
+    frameTitle_->setVisible(idle && !multiStep && !frameTitle_->text().isEmpty());
 }

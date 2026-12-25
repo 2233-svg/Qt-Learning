@@ -9,16 +9,14 @@
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
-#include <QRegularExpression>
+#include <QTabWidget>
 #include <QSet>
 #include <QStandardPaths>
 #include <QTableWidget>
 #include <QThread>
 #include <QTextBlock>
-#include <QTreeWidget>
 #include <algorithm>
 #include <cstdio>
 
@@ -110,21 +108,15 @@ int main(int argc, char** argv)
     window.show();
     auto* run = window.findChild<QPushButton*>("runLesson");
     auto* status = window.findChild<QLabel*>("runStatus");
-    auto* timeline = window.findChild<QListWidget*>("runTimeline");
-    auto* values = window.findChild<QTableWidget*>("frameValues");
+    auto* timeline = window.findChild<QComboBox*>("framePicker");
+    auto* values = window.findChild<QWidget*>("observationCards");
     auto* log = window.findChild<QPlainTextEdit*>("runLog");
     auto* locate = window.findChild<QPushButton*>("frameSource");
     auto* source = window.findChild<QPlainTextEdit*>("codeEditor");
-    auto* reveal = window.findChild<QPushButton*>("revealExpected");
     auto* guide = window.findChild<QLabel*>("lessonGuide");
     if (!run || !status || !timeline || !values || !log || !run->isEnabled()
-        || !locate || !source || !reveal || !guide)
+        || !locate || !source || !guide)
         return fail(6, __LINE__);
-    if (guide->text().contains(QStringLiteral("对照结果")) || reveal->isChecked())
-        return fail(18, __LINE__);
-    reveal->click();
-    if (!guide->text().contains(QStringLiteral("对照结果")))
-        return fail(19, __LINE__);
 
     const auto runQuietly = [&app](QPushButton* action) {
         action->click();
@@ -146,10 +138,10 @@ int main(int argc, char** argv)
         auto* code = basics.findChild<QPlainTextEdit*>("codeEditor");
         auto* basicsGuide = basics.findChild<QLabel*>("lessonGuide");
         auto* basicsRun = basics.findChild<QPushButton*>("runLesson");
-        auto* observations = basics.findChild<QTableWidget*>("frameValues");
-        auto* steps = basics.findChild<QListWidget*>("runTimeline");
+        auto* observations = basics.findChild<QWidget*>("observationCards");
+        auto* steps = basics.findChild<QComboBox*>("framePicker");
         if (!chapters || !lessons || !code || !basicsGuide || !basicsRun || !observations || !steps
-            || chapters->count() != 8 || lessons->count() < 2 || basics.findChild<QTreeWidget*>("courseTree")
+            || chapters->count() != 8 || lessons->count() < 2 || basics.findChild<QTabWidget*>()
             || basicsGuide->text().contains(QStringLiteral("原题")))
             return fail(34, __LINE__);
 
@@ -165,11 +157,12 @@ int main(int argc, char** argv)
             return fail(36, __LINE__);
 
         runQuietly(basicsRun);
-        if (steps->count() != 2 || steps->currentRow() != 0)
+        if (steps->count() != 2 || steps->currentIndex() != 0)
             return fail(37, __LINE__);
-        steps->setCurrentRow(1);
-        if (observations->rowCount() != 1 || !observations->item(0, 1) || !observations->item(0, 2)
-            || observations->item(0, 1)->text() != "5" || observations->item(0, 2)->text() != "3")
+        steps->setCurrentIndex(1);
+        const auto* current = observations->findChild<QLabel*>("ioValue");
+        const auto* previous = observations->findChild<QLabel*>("ioPrevious");
+        if (!current || !previous || current->text() != "5" || !previous->text().endsWith("3"))
             return fail(38, __LINE__);
 
         lessons->activated(lessons->count() - 1);
@@ -184,14 +177,15 @@ int main(int argc, char** argv)
     }
 
     runQuietly(run);
-    if (timeline->count() != 2 || timeline->currentRow() != 0
-        || values->rowCount() != 1 || !values->item(0, 1)
-        || !values->item(0, 1)->text().contains("??")) {
+    const auto* unstaged = values->findChild<QLabel*>("ioValue");
+    if (timeline->count() != 2 || timeline->currentIndex() != 0 || !unstaged
+        || !unstaged->text().contains("??")) {
         std::fprintf(stderr, "%s\n", log->toPlainText().toUtf8().constData());
         return fail(7, __LINE__);
     }
-    timeline->setCurrentRow(1);
-    if (!values->item(0, 1)->text().startsWith("A "))
+    timeline->setCurrentIndex(1);
+    const auto* staged = values->findChild<QLabel*>("ioValue");
+    if (!staged || !staged->text().startsWith("A "))
         return fail(8, __LINE__);
     if (!locate->isEnabled())
         return fail(20, __LINE__);
@@ -203,55 +197,87 @@ int main(int argc, char** argv)
     io.setAttribute(Qt::WA_DontShowOnScreen);
     io.show();
     auto* ioRun = io.findChild<QPushButton*>("runLesson");
-    auto* ioFrames = io.findChild<QListWidget*>("runTimeline");
-    auto* ioValues = io.findChild<QTableWidget*>("frameValues");
+    auto* ioFrames = io.findChild<QComboBox*>("framePicker");
+    auto* ioSteps = io.findChild<QWidget*>("ioSteps");
+    auto* ioFiles = ioSteps;
     auto* ioCode = io.findChild<QPlainTextEdit*>("codeEditor");
-    auto* ioGuide = io.findChild<QLabel*>("lessonGuide");
+    auto* ioChapters = io.findChild<QComboBox*>("chapterPicker");
+    auto* ioLessons = io.findChild<QComboBox*>("lessonPicker");
+    auto* inputOptions = io.findChild<QPushButton*>("ioInputOptions");
     auto* stdinField = io.findChild<QPlainTextEdit*>("fileInput");
     auto* arguments = io.findChild<QLineEdit*>("fileArguments");
-    if (!ioRun || !ioFrames || !ioValues || !ioCode || !ioGuide || !stdinField || !arguments)
+    if (!ioRun || !ioFrames || !ioSteps || !ioFiles || !ioCode || !ioChapters || !ioLessons
+        || io.findChild<QTabWidget*>() || !inputOptions || !stdinField || !arguments || ioChapters->count() != 6
+        || ioLessons->count() != 4 || io.findChild<QTableWidget*>()
+        || stdinField->isVisible())
         return fail(9, __LINE__);
-    const QRegularExpression lessonLink("href=\"([0-9]+)\"");
-    const auto forward = lessonLink.match(ioGuide->text());
-    if (!ioGuide->text().contains(QStringLiteral("接着做原题")) || !forward.hasMatch())
-        return fail(29, __LINE__);
-    const auto starter = ioCode->toPlainText();
-    ioGuide->linkActivated(forward.captured(1));
-    const auto backward = lessonLink.match(ioGuide->text());
-    if (!ioCode->toPlainText().contains("01_write_text") || !backward.hasMatch()
-        || !ioGuide->text().contains(QStringLiteral("回看引导")))
-        return fail(30, __LINE__);
-    ioGuide->linkActivated(backward.captured(1));
-    if (ioCode->toPlainText() != starter)
-        return fail(31, __LINE__);
-    ioCode->setPlainText(QStringLiteral(R"cpp(#include <fstream>
+
+    ioCode->setPlainText(QStringLiteral(R"cpp(#include "lesson_trace.hpp"
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 int main(int argc, char** argv)
 {
     int value = 0;
     if (argc != 2 || !(std::cin >> value)) return 1;
-    std::ofstream out(argv[1]);
-    return (out << value) ? 0 : 2;
+    std::filesystem::path path(argv[1]);
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream out(path);
+    out << value;
+    out.close();
+    std::ofstream binary(path.parent_path() / "z-bytes.bin", std::ios::binary);
+    binary.write("A\0\n", 3);
+    binary.close();
+    lesson::step("Read standard input", {{"value", lesson::number(value)}});
+    return out && binary ? 0 : 2;
 }
 )cpp"));
+    inputOptions->click();
     stdinField->setPlainText("37");
-    arguments->setText("\"lesson output.txt\"");
+    arguments->setText("\"reports/lesson output.txt\"");
     runQuietly(ioRun);
-    if (ioFrames->count() != 1 || ioValues->rowCount() != 3 || !ioValues->item(0, 1)
-        || ioValues->item(0, 1)->text() != "lesson output.txt" || ioValues->item(2, 1)->text() != "37") {
-        std::fprintf(stderr, "%s\n", io.findChild<QPlainTextEdit*>("runLog")->toPlainText().toUtf8().constData());
-        return fail(10, __LINE__);
-    }
+
+    const auto ioFailure = [&io](int line) {
+        const auto* runLog = io.findChild<QPlainTextEdit*>("runLog");
+        if (runLog)
+            std::fprintf(stderr, "%s\n", runLog->toPlainText().toUtf8().constData());
+        return fail(10, line);
+    };
+    const auto cards = ioFiles->findChildren<QWidget*>("ioFileCard");
+    const auto* value = ioSteps->findChild<QLabel*>("ioValue");
+    if (ioFrames->count() != 1 || !value || value->text() != "37" || cards.size() != 2)
+        return ioFailure(__LINE__);
+    const auto* path = cards.at(0)->findChild<QLabel*>("ioFilePath");
+    auto* preview = cards.at(0)->findChild<QPlainTextEdit*>("ioFilePreview");
+    auto* expand = cards.at(1)->findChild<QPushButton*>("ioFileToggle");
+    if (!path || path->text() != "reports/lesson output.txt" || !preview || preview->toPlainText() != "37" || !expand)
+        return ioFailure(__LINE__);
+    expand->click();
+    const auto* bytes = cards.at(1)->findChild<QPlainTextEdit*>("ioFilePreview");
+    if (!bytes || !bytes->toPlainText().contains("41 00 0A"))
+        return ioFailure(__LINE__);
+
+    stdinField->setPlainText("42");
+    runQuietly(ioRun);
+    const auto* changed = ioFiles->findChild<QLabel*>("ioFileSize");
+    preview = ioFiles->findChild<QPlainTextEdit*>("ioFilePreview");
+    auto* history = ioFiles->findChild<QPushButton*>("ioFilePrevious");
+    if (!changed || !changed->text().contains(QStringLiteral("与上次不同"))
+        || !preview || preview->toPlainText() != "42" || !history)
+        return ioFailure(__LINE__);
+    history->click();
+    if (preview->toPlainText() != "37")
+        return ioFailure(__LINE__);
 
     {
         Workspace qt(QStringLiteral("qt"));
         qt.setAttribute(Qt::WA_DontShowOnScreen);
         qt.show();
         auto* action = qt.findChild<QPushButton*>("runLesson");
-        auto* steps = qt.findChild<QListWidget*>("runTimeline");
+        auto* steps = qt.findChild<QComboBox*>("framePicker");
         auto* preview = qt.findChild<QLabel*>("widgetPreview");
-        auto* tree = qt.findChild<QTreeWidget*>("courseTree");
-        if (!action || !steps || !preview || !tree || !tree->currentItem())
+        auto* chapters = qt.findChild<QComboBox*>("chapterPicker");
+        if (!action || !steps || !preview || !chapters)
             return fail(12, __LINE__);
         runQuietly(action);
         if (steps->count() != 2 || preview->pixmap().isNull()) {
@@ -259,14 +285,14 @@ int main(int argc, char** argv)
             return fail(13, __LINE__);
         }
         const auto before = preview->pixmap().toImage();
-        steps->setCurrentRow(1);
+        steps->setCurrentIndex(1);
         if (preview->pixmap().isNull() || preview->pixmap().toImage() == before)
             return fail(14, __LINE__);
-        tree->setCurrentItem(tree->topLevelItem(1)->child(0));
+        chapters->activated(1);
     }
     Workspace resume(QStringLiteral("qt"));
-    auto* resumedTree = resume.findChild<QTreeWidget*>("courseTree");
-    if (!resumedTree || resumedTree->currentItem() != resumedTree->topLevelItem(1)->child(0))
+    auto* resumedChapter = resume.findChild<QComboBox*>("chapterPicker");
+    if (!resumedChapter || resumedChapter->currentIndex() != 1)
         return fail(15, __LINE__);
 
     const QDir drafts(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
@@ -299,7 +325,7 @@ int main()
         auto* lessons = gtest.findChild<QComboBox*>("lessonPicker");
         if (!testCode || !testRun || !reports || !testStatus || !chapters || !lessons
             || chapters->count() != 5 || lessons->count() != 3
-            || gtest.findChild<QTreeWidget*>("courseTree") || gtest.findChild<QTableWidget*>())
+            || gtest.findChild<QTabWidget*>() || gtest.findChild<QTableWidget*>())
             return fail(22, __LINE__);
         const auto starter = testCode->toPlainText();
         if (!starter.contains("TEST(AdditionTest") || !starter.contains("EXPECT_EQ(expected, actual)"))
