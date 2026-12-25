@@ -1,6 +1,8 @@
 {
   "id": "vault",
   "title": "14.02 Local Knowledge Vault",
+  "navigation": "chapters",
+  "layout": {"editorShare": 47, "feedbackTitle": "检索与存储"},
   "view": [
     "检索与相关性",
     "文档 / 词项",
