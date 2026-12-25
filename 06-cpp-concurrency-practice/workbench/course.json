@@ -2,7 +2,7 @@
   "id": "concurrency",
   "title": "06 并发与进程",
   "navigation": "chapters",
-  "layout": {"editorShare": 49, "playback": true, "feedbackTitle": "执行顺序"},
+  "layout": {"editorShare": 42, "playback": true, "feedbackTitle": "进程与线程"},
   "view": [
     "执行时间线",
     "线程 / 任务",
@@ -116,12 +116,13 @@
       "id": "thread",
       "title": "启动线程再等待结果",
       "goal": "主线程在 join 之后读取工作线程写入的结果。",
-      "exercise": "把顶部的待平方数改成 6，对照主线程、工作线程和 join 三步。",
+      "exercise": "把待平方数改成 6，比较主线程进入 join、worker 写入结果和主线程恢复。",
       "inputLabel": "待平方数",
       "prediction": "输入为 6 时，主线程启动前和 `join` 之后各能看到什么值？",
       "expected": "初始值为 0，join 后得到 25。",
       "section": "1 · 线程与结果",
       "source": "workbench/lessons/thread.cpp",
+      "supersededStarterHashes": ["51d3fe56c02905cd98fe4e8fa84f24fbdb49d2ecc2e46c8b37d655faba9c6b00"],
       "practice": [
         {
           "source": "src/main.cpp",
@@ -132,6 +133,16 @@
       ]
     },
     {
+      "id": "live-workload",
+      "title": "看 CPU、内存和等待中的线程",
+      "goal": "观察一个进程中的工作线程持续计算并分批保留内存时，系统采样如何变化。",
+      "exercise": "运行时看 CPU 和内存曲线，把 phases 从 4 改成 2，再比较工作集和事件数。",
+      "prediction": "主线程在 join 等待时，工作线程继续计算，进程还会占用 CPU 吗？",
+      "expected": "工作线程分四次各保留 2 MiB；主线程等待它结束，系统工作集通常随分配增加。",
+      "section": "1 · 线程与结果",
+      "source": "workbench/lessons/live-workload.cpp"
+    },
+    {
       "id": "future",
       "title": "通过 future 接收结果",
       "goal": "观察异步任务的输入与返回值。",
@@ -140,6 +151,7 @@
       "expected": "get 等待工作完成，默认获得 21。",
       "section": "1 · 线程与结果",
       "source": "workbench/lessons/future.cpp",
+      "supersededStarterHashes": ["e644cc8bf2df456b82d1267890cfde52a3a224c79840c13e02290eb6719cf4a2"],
       "practice": [
         {
           "source": "src/main.cpp",
@@ -158,6 +170,7 @@
       "prediction": "两个线程的顺序会固定吗？总和应固定吗？",
       "expected": "默认最终为 6，顺序可能不同。",
       "source": "workbench/lessons/locked-counter.cpp",
+      "supersededStarterHashes": ["56cd5b35876723b0d78b11cc7e8d0b2cfefba5aad858d813a119a41828e3fc17"],
       "practice": [
         {
           "source": "src/main.cpp",
@@ -176,6 +189,7 @@
       "prediction": "消费者启动之前已经 notify，为什么仍能读到 7？",
       "expected": "两种顺序都读到 7，谓词为真时不再等待。",
       "source": "workbench/lessons/ready-predicate.cpp",
+      "supersededStarterHashes": ["24f3cfa44ac2b4c7de5afc4e139e102253d746e025a1280cf3b33a62e9abcfd2"],
       "practice": [
         {
           "source": "src/main.cpp",
@@ -194,6 +208,7 @@
       "prediction": "request_stop 能强行打断任意一条指令吗？",
       "expected": "完成 3 个工作单元后收到停止请求并退出。",
       "source": "workbench/lessons/stop-token.cpp",
+      "supersededStarterHashes": ["e2f5604c77f6cfde4d15e67028f58c062517c534fcd7056511223c90503797a8"],
       "practice": [
         {
           "source": "src/main.cpp",
@@ -212,6 +227,7 @@
       "prediction": "先提交的任务是否一定先完成？",
       "expected": "默认得到 9 和 36；结果属于各自的 future。",
       "source": "workbench/lessons/pool-jobs.cpp",
+      "supersededStarterHashes": ["ef65d943ef47e71ac29eaa252f0f2435683c1167ba15f19f9235068f8fccd7d2"],
       "include": [
         "include"
       ],
@@ -233,6 +249,7 @@
       "prediction": "工作线程抛出异常会从哪个调用点回到主线程？",
       "expected": "默认 get 抛出 invalid_argument，关闭 reject 后得到 12。",
       "source": "workbench/lessons/future-error.cpp",
+      "supersededStarterHashes": ["adcab0f5814a1d1e45d1141389ee5c4b5b5f833a7e5af90052b6b4616c43899d"],
       "practice": [
         {
           "source": "src/main.cpp",
@@ -247,10 +264,11 @@
       "title": "子进程输出与退出码",
       "section": "4 · 进程与通信",
       "goal": "启动本程序的子进程模式，通过管道收集输出并等待退出。",
-      "exercise": "把 childExit 改成 3，观察父进程收到的退出码。",
+      "exercise": "观察父子 PID 与管道事件，再把 childExit 改成 3，比较两次退出码。",
       "prediction": "启动成功是否等于任务执行成功？",
       "expected": "默认收到 child ready 与退出码 0；改成 3 后父进程仍能获取输出与失败状态。",
       "source": "workbench/lessons/child-process.cpp",
+      "supersededStarterHashes": ["92bf1191591691a20e89c816170f1ad24bdb446307e8e9d0ab329c4fb9139593"],
       "qt": [
         "Core"
       ],

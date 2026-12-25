@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTabWidget>
@@ -339,6 +340,67 @@ int main(int argc, char** argv)
     auto* resumedChapter = resume.findChild<QComboBox*>("chapterPicker");
     if (!resumedChapter || resumedChapter->currentIndex() != 1)
         return fail(15, __LINE__);
+
+    {
+        Workspace concurrency(QStringLiteral("concurrency"));
+        concurrency.setAttribute(Qt::WA_DontShowOnScreen);
+        concurrency.show();
+        auto* action = concurrency.findChild<QPushButton*>("runLesson");
+        auto* chapters = concurrency.findChild<QComboBox*>("chapterPicker");
+        auto* tree = concurrency.findChild<QTreeWidget*>("concurrencyTree");
+        auto* events = concurrency.findChild<QListWidget*>("concurrencyTimeline");
+        if (!action || !chapters || !tree || !events)
+            return fail(39, __LINE__);
+
+        runQuietly(action);
+        const auto findRow = [tree](const QString& name) -> const QTreeWidgetItem* {
+            for (QTreeWidgetItemIterator item(tree); *item; ++item) {
+                if ((*item)->text(0) == name)
+                    return *item;
+            }
+            return nullptr;
+        };
+        const auto* main = findRow(QStringLiteral("主线程"));
+        const auto* worker = findRow(QStringLiteral("工作线程"));
+        const auto* root = tree->topLevelItem(0);
+        if (!action->isEnabled() || events->count() != 5 || !root || root->text(1).toLongLong() <= 0
+            || !main || !worker || main->parent() != root || worker->parent() != root
+            || main->text(1).toLongLong() <= 0 || worker->text(1).toLongLong() <= 0 || main->text(1) == worker->text(1))
+            return fail(40, __LINE__);
+        for (int index = 0; index < events->count(); ++index) {
+            if (events->item(index)->text().contains(QStringLiteral("调用 join()"))) {
+                events->setCurrentRow(index);
+                break;
+            }
+        }
+        main = findRow(QStringLiteral("主线程"));
+        if (!main || main->text(2) != QStringLiteral("等待中"))
+            return fail(41, __LINE__);
+
+        chapters->activated(3);
+        action->click();
+        QElapsedTimer elapsed;
+        elapsed.start();
+        bool sawLiveChild = false;
+        while (!action->isEnabled() && elapsed.elapsed() < 65000) {
+            app.processEvents(QEventLoop::AllEvents, 20);
+            const auto* childMain = findRow(QStringLiteral("子进程主线程"));
+            sawLiveChild |= childMain && childMain->parent() && childMain->text(2) == QStringLiteral("等待中");
+            QThread::msleep(10);
+        }
+        root = tree->topLevelItem(0);
+        const auto* childMain = findRow(QStringLiteral("子进程主线程"));
+        const auto* child = childMain ? childMain->parent() : nullptr;
+        if (!action->isEnabled() || !sawLiveChild || !root || !child || child->parent() != root
+            || child->text(1).toLongLong() <= 0 || child->text(1) == root->text(1)
+            || child->text(2) != QStringLiteral("已退出 (0)") || findRow(QStringLiteral("子进程")) != child)
+            return fail(42, __LINE__);
+#ifdef Q_OS_WIN
+        const auto* memory = concurrency.findChild<QWidget*>("concurrencyMemory");
+        if (!memory || !memory->accessibleDescription().endsWith(QStringLiteral(" MiB")))
+            return fail(43, __LINE__);
+#endif
+    }
 
     const QDir drafts(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
     if (!drafts.mkpath("exercises/gtest"))

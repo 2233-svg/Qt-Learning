@@ -1,25 +1,51 @@
-// 学习目标：启动本程序的子进程模式，通过管道收集输出并等待退出。
-// 动手实验：把 childExit 改成 3，观察父进程收到的退出码。
-// 运行前预测：启动成功是否等于任务执行成功？
-// 验收：默认收到 child ready 与退出码 0；改成 3 后父进程仍能获取输出与失败状态。
-
-#include "lesson_trace.hpp"
+#include "concurrency_trace.hpp"
 
 #include <QCoreApplication>
 #include <QProcess>
+#include <chrono>
 #include <iostream>
-#ifdef Q_OS_WIN
-#include <qt_windows.h>
-#endif
-int main(int argc,char** argv){
-    QCoreApplication app(argc,argv);const int childExit=0;
-    if(argc>1){std::cout<<"child ready\n";return childExit;}
+#include <thread>
+
+int main(int argc, char** argv)
+{
+    QCoreApplication app(argc, argv);
+    const int childExit = 0;
+    if (argc > 1) {
+        lesson::threadEvent("子进程主线程", "运行中", "子进程启动");
+        std::cout << "child ready\n" << std::flush;
+        lesson::threadEvent("子进程主线程", "等待中", "模拟子进程的短暂等待");
+        std::this_thread::sleep_for(std::chrono::milliseconds(700));
+        lesson::threadEvent("子进程主线程", "即将退出", "返回退出码");
+        return childExit;
+    }
     QProcess process;
 #ifdef Q_OS_WIN
-    process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* options){options->flags|=CREATE_NO_WINDOW;});
+    process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
+        args->flags |= CREATE_NO_WINDOW;
+    });
 #endif
-    process.start(QCoreApplication::applicationFilePath(),{"--child"});
-    if(!process.waitForFinished(5000))return 1;
-    lesson::step("等待与管道结果",{{"输出",process.readAllStandardOutput().trimmed().toStdString()},
-        {"退出码",lesson::number(process.exitCode())}});
+    QByteArray output;
+    const auto readPipe = [&] {
+        while (process.canReadLine()) {
+            const auto line = process.readLine();
+            if (line.startsWith("TRACE "))
+                std::cout << line.toStdString() << std::flush;
+            else
+                output += line;
+        }
+    };
+    QObject::connect(&process, &QProcess::readyReadStandardOutput, &process, readPipe);
+    lesson::threadEvent("父进程主线程", "运行中", "创建子进程");
+    process.start(QCoreApplication::applicationFilePath(), {"--child"});
+    if (!process.waitForStarted())
+        return 1;
+    const auto childPid = process.processId();
+    lesson::threadEvent("父进程主线程", "等待中", "通过管道读取并等待子进程",
+                        {{"子进程 PID", lesson::number(childPid)}});
+    if (process.state() != QProcess::NotRunning && !process.waitForFinished(5000))
+        return 1;
+    readPipe();
+    lesson::childExited(childPid, process.exitCode(), process.exitStatus() == QProcess::NormalExit,
+                        output.trimmed().toStdString());
+    lesson::threadEvent("父进程主线程", "运行中", "回收子进程后继续执行");
 }

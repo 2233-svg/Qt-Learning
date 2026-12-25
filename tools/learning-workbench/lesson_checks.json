@@ -278,11 +278,23 @@
       }
     ]
   },
+  "concurrency/thread": {
+    "contains": ["开始计算平方", "调用 join()", "[\"result\", \"25\"]"],
+    "frames": 5
+  },
+  "concurrency/live-workload": {
+    "contains": ["[\"保留内存（MiB）\", \"8\"]", "结束计算并释放内存", "等待工作线程 join"],
+    "frames": 7,
+    "mutations": [
+      {"from": "phases = 4", "to": "phases = 2", "frames": 5,
+        "contains": ["[\"保留内存（MiB）\", \"4\"]"]}
+    ]
+  },
   "concurrency/locked-counter": {
     "contains": [
       "[\"总计\", \"6\"]"
     ],
-    "frames": 7,
+    "frames": 16,
     "mutations": [
       {
         "from": "repeats = 3",
@@ -291,7 +303,7 @@
           "[\"总计\", \"10\"]"
         ],
         "exit": 0,
-        "frames": 11
+        "frames": 24
       }
     ]
   },
@@ -314,7 +326,11 @@
     "contains": [
       "[\"停止已请求\", \"是\"]"
     ],
-    "frames": 4
+    "frames": 7,
+    "mutations": [
+      {"from": "limit = 3", "to": "limit = 5", "frames": 9,
+        "contains": ["[\"编号\", \"5\"]", "[\"停止已请求\", \"是\"]"]}
+    ]
   },
   "concurrency/pool-jobs": {
     "contains": [
@@ -1400,13 +1416,15 @@
   },
   "concurrency/child-process": {
     "contains": [
+      "子进程启动",
+      "通过管道读取并等待子进程",
       "[\"输出\", \"child ready\"]",
       "[\"退出码\", \"0\"]"
     ],
     "mutations": [
       {
-        "from": "childExit=0",
-        "to": "childExit=3",
+        "from": "childExit = 0",
+        "to": "childExit = 3",
         "contains": [
           "[\"退出码\", \"3\"]"
         ],
