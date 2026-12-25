@@ -1220,9 +1220,18 @@ auto PriceHistoryWidget::paintEvent(QPaintEvent*) -> void
         painter.setPen(QPen(QColor(108, 226, 248, 190), 1.0, Qt::DashLine));
         painter.drawLine(QPointF(hoverPoint.x(), area.top()),
                          QPointF(hoverPoint.x(), area.bottom()));
+        painter.drawLine(QPointF(area.left(), hoverPoint.y()), QPointF(area.right(), hoverPoint.y()));
         painter.setBrush(m_hitColors.at(m_hoveredHit));
         painter.setPen(QPen(QColor(QStringLiteral("#e9fbff")), 2.0));
         painter.drawEllipse(hoverPoint, 6.0, 6.0);
+        const auto details = m_hitTexts.at(m_hoveredHit).split(QLatin1Char('\n'));
+        const auto text = details.value(2);
+        const int width = painter.fontMetrics().horizontalAdvance(text) + 14;
+        const auto y = qBound(area.top(), hoverPoint.y() - 10, area.bottom() - 22);
+        const QRectF chip(area.left() - 3, y, width, 22);
+        painter.fillRect(chip, QColor(QStringLiteral("#293d56")));
+        painter.setPen(QColor(QStringLiteral("#edf7ff")));
+        painter.drawText(chip.adjusted(7, 0, -7, 0), Qt::AlignVCenter, text);
     }
 
 }
