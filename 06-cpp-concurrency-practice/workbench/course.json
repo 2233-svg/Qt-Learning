@@ -1,6 +1,8 @@
 {
   "id": "concurrency",
   "title": "06 并发与进程",
+  "navigation": "chapters",
+  "layout": {"editorShare": 49, "playback": true, "feedbackTitle": "执行顺序"},
   "view": [
     "执行时间线",
     "线程 / 任务",
