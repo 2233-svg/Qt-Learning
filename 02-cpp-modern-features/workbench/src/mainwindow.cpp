@@ -600,6 +600,8 @@ void WorkbenchWindow::buildInterface()
     flowLayout->setContentsMargins(12, 8, 12, 10);
     flowLayout->setSpacing(6);
     runStatus_ = feedbackLabel({}, "runStatus");
+    resultChanges_ = feedbackLabel({}, "resultChanges");
+    resultChanges_->hide();
     reveal_ = new QPushButton(QStringLiteral("查看预期"));
     diagnostics_ = new QPushButton(QStringLiteral("查看诊断"));
     auto* runSummary = new QHBoxLayout;
@@ -607,6 +609,7 @@ void WorkbenchWindow::buildInterface()
     runSummary->addWidget(reveal_);
     runSummary->addWidget(diagnostics_);
     flowLayout->addLayout(runSummary);
+    flowLayout->addWidget(resultChanges_);
     outputLayout->addWidget(runFlow);
 
     resultFeed_ = new QScrollArea;
@@ -712,6 +715,7 @@ void WorkbenchWindow::buildInterface()
         #feedbackCard[tone="positive"] #cardValue { color: #a2e5c9; }
         #feedbackCard[tone="negative"] #cardValue { color: #ffc2ae; }
         #cardMeta, #previousValue, #feedHint { color: #b8c7df; }
+        #resultChanges { color: #cce2ff; background: #263951; padding: 3px 6px; }
         #cardTag {
             color: #c8d8ef; background: #343f54; border-radius: 3px;
             padding: 2px 6px;
@@ -803,6 +807,7 @@ void WorkbenchWindow::selectLesson(int chapter, int lesson)
     logPanel_->hide();
     diagnostics_->hide();
     lastResults_.reset();
+    resultChanges_->hide();
     clearCards(resultCards_);
     resultCards_->addWidget(feedbackLabel(QStringLiteral("运行本节后，输出会显示在这里。"), "feedHint"));
 
@@ -1336,6 +1341,7 @@ void WorkbenchWindow::showResults(const QList<QPair<QString, QString>>& results)
     const QList<QPair<QString, QString>> empty;
     const auto& previous = lastResults_ ? *lastResults_ : empty;
     QList<bool> matched(previous.size(), false);
+    int modified = 0, addedCount = 0;
 
     for (const auto& [label, value] : results) {
         qsizetype index = 0;
@@ -1344,6 +1350,8 @@ void WorkbenchWindow::showResults(const QList<QPair<QString, QString>>& results)
         const bool found = index < previous.size();
         const bool changed = found && value != previous[index].second;
         const bool added = lastResults_.has_value() && !found;
+        modified += changed;
+        addedCount += added;
         if (found)
             matched[index] = true;
 
@@ -1386,6 +1394,12 @@ void WorkbenchWindow::showResults(const QList<QPair<QString, QString>>& results)
 
     if (resultCards_->count() == 0)
         resultCards_->addWidget(feedbackLabel(QStringLiteral("程序运行后没有输出。"), "feedHint"));
+    if (lastResults_) {
+        const auto removed = std::ranges::count(matched, false);
+        resultChanges_->setText(QStringLiteral("与上次相比　新增 %1 · 变化 %2 · 未输出 %3")
+                                    .arg(addedCount).arg(modified).arg(removed));
+        resultChanges_->show();
+    }
     resultFeed_->verticalScrollBar()->setValue(0);
 }
 

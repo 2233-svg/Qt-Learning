@@ -76,6 +76,7 @@ private:
     QPlainTextEdit* code_ = nullptr;
     QPlainTextEdit* log_ = nullptr;
     QLabel* runStatus_ = nullptr;
+    QLabel* resultChanges_ = nullptr;
     QScrollArea* resultFeed_ = nullptr;
     QVBoxLayout* resultCards_ = nullptr;
     QVBoxLayout* taskCards_ = nullptr;
