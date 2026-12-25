@@ -1,6 +1,8 @@
 {
   "id": "studio",
   "title": "13 Qt Learning Studio",
+  "navigation": "chapters",
+  "layout": {"editorShare": 42, "feedbackTitle": "界面与会话"},
   "view": [
     "界面与会话状态",
     "窗口 / 模型",
