@@ -2,7 +2,7 @@
   "id": "edge",
   "title": "14.01 Edge Observatory",
   "navigation": "chapters",
-  "layout": {"editorShare": 37, "feedbackTitle": "遥测状态"},
+  "layout": {"editorShare": 37, "playback": true, "feedbackTitle": "遥测状态"},
   "view": [
     "采样走势与帧状态",
     "遥测字段",
@@ -67,6 +67,7 @@
         "src"
       ],
       "source": "workbench/lessons/split-frame.cpp",
+      "supersededStarterHashes": ["e0616e5e3aec4ff323570477860a6a9a8c9631569f87fbe18402c0c0c8a33b06"],
       "practice": [
         "tests/telemetry_tests.cpp"
       ]
