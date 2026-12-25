@@ -1,150 +1,181 @@
 {
   "id": "gtest",
   "title": "04 GoogleTest",
+  "navigation": "chapters",
   "view": [
-    "断言结果",
-    "检查项",
-    "实际结果",
-    "timeline"
-  ],
-  "materials": [
-    "**/README.md",
-    "CMakeLists.txt",
-    "README.md",
-    "tests/*.cpp",
-    "tests/**/*.cpp",
-    "workbench/课程设计.md"
-  ],
-  "originals": [
-    {
-      "source": "tests/test_assertions.cpp",
-      "title": "原题 · 基础断言",
-      "gtest": true,
-      "args": [
-        "--gtest_color=no"
-      ],
-      "expected": "首次配置可获取 GoogleTest。测试按实际报告显示；还没有写 TEST 时会报告 0 项。"
-    },
-    {
-      "source": "tests/test_fixture.cpp",
-      "title": "原题 · Fixture",
-      "gtest": true,
-      "args": [
-        "--gtest_color=no"
-      ],
-      "expected": "首次配置可获取 GoogleTest。测试按实际报告显示；还没有写 TEST 时会报告 0 项。"
-    },
-    {
-      "source": "tests/test_parameterized.cpp",
-      "title": "原题 · 参数化",
-      "gtest": true,
-      "args": [
-        "--gtest_color=no"
-      ],
-      "expected": "首次配置可获取 GoogleTest。测试按实际报告显示；还没有写 TEST 时会报告 0 项。"
-    },
-    {
-      "source": "tests/test_trace_and_exceptions.cpp",
-      "title": "原题 · 异常与跟踪",
-      "gtest": true,
-      "args": [
-        "--gtest_color=no"
-      ],
-      "expected": "首次配置可获取 GoogleTest。测试按实际报告显示；还没有写 TEST 时会报告 0 项。"
-    }
+    "测试结果",
+    "观测项",
+    "实际值",
+    "cards"
   ],
   "lessons": [
     {
       "id": "expectations",
-      "title": "第一条单元测试：TEST 与 EXPECT_EQ",
-      "goal": "用 TEST 定义用例，用 EXPECT_EQ 检查 add 的实际返回值是否符合事先写好的期望值。lesson::step 只负责显示数据。",
-      "exercise": "先运行原代码。再只把 add 中的 + 改成 -，保持期望值不变。查看第一个用例的期望值、实际值和断言位置，最后改回 +。",
-      "prediction": "加法写成减法后，add(3, 4) 实际返回多少？右侧记录的期望值会跟着变吗？",
-      "expected": "原代码的两个用例都通过。改成减法后，正数用例期望 7、实际 -1。两个用例都会运行，结果分别记录。",
-      "section": "1 · 断言与用例",
+      "section": "1 · 断言与执行顺序",
+      "title": "用 EXPECT_EQ 比较实际值",
+      "goal": "写一个 TEST，明确输入、期望和实际返回值。",
+      "prediction": "把加法改成减法后，add(3, 4) 会返回几？",
+      "exercise": "只把 add 里的 + 改成 -，再运行。",
+      "expected": "初始两项通过。改动后正数用例期望 7，实际 -1。",
+      "source": "workbench/lessons/expectations.cpp",
+      "gtest": true,
       "supersededStarterHashes": [
         "21a958974964e5a97621be82e38a31e1c683f3b3d0dc150497fac9df20234c8d",
-        "6463f35d12e8fb973f0b2404c24a8e12a30677f6d4f42327a6913bcc9a4de3c2"
-      ],
-      "gtest": true,
-      "source": "workbench/lessons/expectations.cpp",
-      "practice": [
-        "tests/test_assertions.cpp"
+        "6463f35d12e8fb973f0b2404c24a8e12a30677f6d4f42327a6913bcc9a4de3c2",
+        "8add01356d43b60e81f9882b49643f3c26c67178586fdbeb7451f529b8739327"
       ]
     },
     {
       "id": "assert-flow",
-      "title": "EXPECT 与 ASSERT 怎样影响后续执行",
-      "section": "1 · 断言与用例",
-      "goal": "对比非致命与致命失败后能否继续当前测试。",
-      "exercise": "按注释制造失败，对照两个用例是否执行末尾观测点。",
-      "prediction": "ASSERT 失败会停止整个测试程序还是当前测试函数？",
-      "expected": "默认用例通过；失败实验中 EXPECT 继续、ASSERT 提前返回。",
+      "section": "1 · 断言与执行顺序",
+      "title": "EXPECT 与 ASSERT 失败后怎么走",
+      "goal": "比较两种断言失败后是否继续当前函数。",
+      "prediction": "ASSERT 失败后，其他测试还会运行吗？",
+      "exercise": "把两个 input 都从 2 改成 0，再展开两张失败卡。",
+      "expected": "EXPECT 用例仍有后续观测，ASSERT 用例提前返回。",
       "source": "workbench/lessons/assert-flow.cpp",
+      "gtest": true
+    },
+    {
+      "id": "a97c7dcca50618e032fb",
+      "section": "1 · 断言与执行顺序",
+      "title": "为算术边界补一条测试",
+      "goal": "为指定行为独立编写一个可运行的 TEST。",
+      "prediction": "0 和负数能否揭示整数计算里的符号错误？",
+      "exercise": "新增一个测试覆盖负温度或零度，并用 EXPECT_EQ 写下手算预期。",
+      "expected": "已有用例通过，新增用例会出现独立卡片。",
+      "source": "workbench/lessons/arithmetic-cases.cpp",
       "gtest": true,
-      "practice": [
-        "tests/test_assertions.cpp"
+      "supersededStarterHashes": [
+        "113e1ea8cb5d0e899d9cbab178f77d438f28469b329c7377bf0acca11eeb6966"
       ]
     },
     {
       "id": "fixture",
-      "title": "用 TEST_F 准备独立的初始数据",
-      "goal": "看清 SetUp 什么时候执行，以及两个测试为什么互不影响。",
-      "exercise": "在第一个用例中改变队列，观察第二个用例的初始元素数。",
-      "prediction": "第一个测试已经弹出了队头，第二个测试的队头还会是 10 吗？",
-      "expected": "每个 TEST_F 获得自己的队列，第二个用例仍从 10、20 两个元素开始。",
-      "section": "2 · 夹具与隔离",
-      "gtest": true,
+      "section": "2 · 夹具与状态隔离",
+      "title": "让 TEST_F 各自获得初始数据",
+      "goal": "观察 SetUp 为每个用例创建独立队列。",
+      "prediction": "第一个用例弹出 10 后，第二个还会看到 10 吗？",
+      "exercise": "在第一个用例多弹出一次，查看第二个用例是否受影响。",
+      "expected": "即使第一个用例失败，第二个的初始元素数仍为 2。",
       "source": "workbench/lessons/fixture.cpp",
-      "practice": [
-        "tests/test_fixture.cpp"
+      "gtest": true
+    },
+    {
+      "id": "fixture-lifecycle",
+      "section": "2 · 夹具与状态隔离",
+      "title": "观察 SetUp、测试体和 TearDown",
+      "goal": "用三个观测点核对夹具的运行顺序。",
+      "prediction": "把测试体里的断言改错后，TearDown 还会执行吗？",
+      "exercise": "把 ASSERT_TRUE(active) 改成 ASSERT_FALSE(active)，展开本项的观测。",
+      "expected": "依次执行 SetUp、测试体、TearDown，断言失败后仍执行 TearDown。",
+      "source": "workbench/lessons/fixture-lifecycle.cpp",
+      "gtest": true
+    },
+    {
+      "id": "be9ddc7152d33a506254",
+      "section": "2 · 夹具与状态隔离",
+      "title": "检验空队列重新入队",
+      "goal": "从 SetUp 提供的空队列验证一次状态变化。",
+      "prediction": "弹空以后再入队，队头应该是谁？",
+      "exercise": "补写一个 TEST_F，入队后弹空，再入队 7 并验证队头。",
+      "expected": "新增用例用自己的队列，队头为 7。",
+      "source": "workbench/lessons/fixture-empty.cpp",
+      "gtest": true,
+      "supersededStarterHashes": [
+        "cdef0bf3102c8a0ac57433fb6834e70c21c863f99b02c7c13b3d846b963eca93"
       ]
     },
     {
       "id": "cases",
-      "title": "TEST_P 参数化边界测试",
-      "goal": "用同一份 TEST_P 逻辑运行多组真实参数。",
-      "exercise": "改动零或负数对应的期望，观察 GoogleTest 报出的参数化测试名。",
-      "prediction": "只改 `0` 这一组的期望，其他组会受影响吗？",
-      "expected": "GoogleTest 分别运行五组输入，每个参数都有独立的断言结果。",
-      "section": "3 · 参数化输入",
+      "section": "3 · 参数化测试",
+      "title": "让 TEST_P 逐项运行五组输入",
+      "goal": "用 GetParam 获取当前输入和期望。",
+      "prediction": "只改零的期望会影响其余四组吗？",
+      "exercise": "把 std::pair{0, false} 改成 std::pair{0, true}，查看失败卡中的参数。",
+      "expected": "初始五组通过，改动后只有输入 0 的用例失败。",
+      "source": "workbench/lessons/cases.cpp",
+      "gtest": true,
       "supersededStarterHashes": [
         "166ffbce9962006b285e40912470109a4e85cad59c9aca53955d644bc299eeae",
-        "8e713eaf425b891daeb3392f9b196f00b2456e38fb1c73859d2fb445111a43f6"
-      ],
+        "8e713eaf425b891daeb3392f9b196f00b2456e38fb1c73859d2fb445111a43f6",
+        "fc164b7bf2542e6827812d39e2c44c693fc6b3b6df308e11eff0ac827dd4391d"
+      ]
+    },
+    {
+      "id": "e703d76fc86e72d86155",
+      "section": "3 · 参数化测试",
+      "title": "给闰年测试增加世纪边界",
+      "goal": "在同一份 TEST_P 中覆盖 100 和 400 的整除规则。",
+      "prediction": "1900 和 2000 都能被 4 整除，预期一样吗？",
+      "exercise": "手算 2100 和 2400，再把两组参数加进 Values。",
+      "expected": "初始四个参数通过，补充以后会出现六张卡片。",
+      "source": "workbench/lessons/leap-year.cpp",
       "gtest": true,
-      "source": "workbench/lessons/cases.cpp",
-      "practice": [
-        "tests/test_parameterized.cpp"
+      "supersededStarterHashes": [
+        "0c3121054212c0b730173981cfeab076b81a294a69cbd324cc56a144b55f4431"
       ]
     },
     {
       "id": "exceptions",
-      "title": "用异常和容差验证行为",
-      "goal": "练习 EXPECT_THROW、EXPECT_NEAR 和失败上下文。",
-      "exercise": "把第一个用例的输入改成 0，打开失败用例并找出 SCOPED_TRACE 写入的输入值。",
-      "prediction": "函数抛出了期望类型的异常时，测试会通过还是失败？",
-      "expected": "初始两个用例通过。输入变为 0 后函数不抛异常，只有异常用例失败。",
-      "section": "4 · 异常与失败线索",
-      "gtest": true,
+      "section": "4 · 异常与数值容差",
+      "title": "验证抛出的异常类型",
+      "goal": "用 EXPECT_THROW 检查负输入抛出指定类型。",
+      "prediction": "输入为 0 时还会抛异常吗？",
+      "exercise": "把 input 从 -1.0 改成 0.0，查看断言和输入上下文。",
+      "expected": "默认用例通过，输入为 0 时失败。",
       "source": "workbench/lessons/exceptions.cpp",
-      "practice": [
-        "tests/test_trace_and_exceptions.cpp"
+      "gtest": true,
+      "supersededStarterHashes": [
+        "d498267c8de576b4432f657f0bb7e277b570ed4d94392a4a3b0d37b581caad40"
       ]
     },
     {
-      "id": "trace-loop",
-      "title": "循环失败如何指向具体输入",
-      "section": "4 · 异常与失败线索",
-      "goal": "用 SCOPED_TRACE 为循环内相同断言添加上下文。",
-      "exercise": "把 samples 中的 100 改成 101，查看失败记录里的 index 与 sample。",
-      "prediction": "多组数据在同一行断言，怎样区分失败来源？",
-      "expected": "原版全部通过；改成 101 后，上界断言失败，报告包含 index=2、sample=101。",
-      "source": "workbench/lessons/trace-loop.cpp",
+      "id": "16ea63692ec1ebce507f",
+      "section": "4 · 异常与数值容差",
+      "title": "验证合法输入不抛异常",
+      "goal": "用 ASSERT_NO_THROW 保护随后对返回值的断言。",
+      "prediction": "前置断言失败后，还会读取计算结果吗？",
+      "exercise": "把输入从 4.0 改成 -1.0，对照失败位置。",
+      "expected": "合法输入返回 2；负输入在前置断言失败。",
+      "source": "workbench/lessons/no-throw.cpp",
       "gtest": true,
-      "practice": [
-        "tests/test_trace_and_exceptions.cpp"
+      "supersededStarterHashes": [
+        "b16a6d8d9a0027e02aa6a2b268938c9b61a13043b3b2ebdb909e8cbb258cec21"
       ]
+    },
+    {
+      "id": "tolerance",
+      "section": "4 · 异常与数值容差",
+      "title": "检查浮点结果的容差",
+      "goal": "用 EXPECT_NEAR 指定可接受的绝对误差。",
+      "prediction": "1e-6 和 1e-8 都能容纳近似值 1.414214 的误差吗？",
+      "exercise": "只把容差 1e-6 改成 1e-8，查看实际差值。",
+      "expected": "默认通过，缩小容差后失败。",
+      "source": "workbench/lessons/tolerance.cpp",
+      "gtest": true
+    },
+    {
+      "id": "trace-loop",
+      "section": "5 · 失败线索与跳过",
+      "title": "定位循环中失败的输入",
+      "goal": "用 SCOPED_TRACE 标出发生失败的迭代。",
+      "prediction": "多组输入共用一行断言，怎样识别失败的那一组？",
+      "exercise": "把 100 改成 101，在失败报告查找 index 和 sample。",
+      "expected": "失败报告指出 index=2、sample=101。",
+      "source": "workbench/lessons/trace-loop.cpp",
+      "gtest": true
+    },
+    {
+      "id": "skip-case",
+      "section": "5 · 失败线索与跳过",
+      "title": "用 GTEST_SKIP 报告不可测条件",
+      "goal": "在测试前置条件不满足时记录跳过原因。",
+      "prediction": "跳过会被计为通过还是失败吗？",
+      "exercise": "把 inputAvailable 改为 true，对照结果计数。",
+      "expected": "默认显示跳过原因；有输入后测试通过。",
+      "source": "workbench/lessons/skip-case.cpp",
+      "gtest": true
     }
   ]
 }

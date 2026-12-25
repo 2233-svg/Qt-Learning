@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gtest_results.hpp"
 #include "lesson_catalog.hpp"
 
 #include <QJsonObject>
@@ -9,6 +10,7 @@
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <array>
 #include <memory>
 
 class CodeEditor;
@@ -52,7 +54,8 @@ private:
     void readOutput(bool flush = false);
     void addFrame(const QJsonObject& frame);
     void collectFileOutputs();
-    QString collectTestResults();
+    void updateTestStages(int active, bool failed = false);
+    void locateSource(int line);
     void showFrame(int index);
     void updateControls();
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -72,6 +75,8 @@ private:
     QPushButton* reveal_ = nullptr;
     QLabel* status_ = nullptr;
     QLabel* frameTitle_ = nullptr;
+    std::array<QLabel*, 3> testStages_{};
+    GtestResults* testResults_ = nullptr;
     QPushButton* previous_ = nullptr;
     QPushButton* next_ = nullptr;
     QPushButton* run_ = nullptr;
@@ -100,7 +105,9 @@ private:
     QByteArray pending_;
     QString runCode_;
     QString activeTest_;
-    QHash<QString, QJsonObject> testObservations_;
+    QHash<QString, QList<QJsonObject>> testObservations_;
+    std::optional<GtestReport> priorTestReport_;
+    qsizetype testObservationCount_ = 0;
     int frameLine_ = 0;
     Stage stage_ = Stage::Idle;
     QString cancellation_;

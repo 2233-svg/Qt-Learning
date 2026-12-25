@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -135,7 +136,11 @@ def main():
         runtime = scratch / 'runs' / target
         runtime.mkdir(parents=True, exist_ok=True)
         executable = build / 'bin' / args.configuration / (target + ('.exe' if os.name == 'nt' else ''))
-        process_args = ['--gtest_color=no'] if lesson.get('gtest') else lesson.get('args', [])
+        gtest = lesson.get('gtest')
+        xml_report = runtime / 'gtest-results.xml'
+        if gtest:
+            xml_report.unlink(missing_ok=True)
+        process_args = ['--gtest_color=no', '--gtest_output=xml:gtest-results.xml'] if gtest else lesson.get('args', [])
         result = subprocess.run([str(executable), *process_args], cwd=runtime, capture_output=True,
                                 env=env, creationflags=flags, timeout=20)
         output = result.stdout.decode('utf-8', errors='replace')
@@ -143,7 +148,15 @@ def main():
         report = dict(exit_code=result.returncode, frames=frames, stdout=output,
                       stderr=result.stderr.decode('utf-8', errors='replace'))
         (runtime / 'result.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
-        if result.returncode != expectation.get('exit', 0) or not frames:
+        if gtest:
+            try:
+                tests = ET.parse(xml_report).findall('.//testcase[@status="run"]')
+            except (OSError, ET.ParseError) as error:
+                raise ValueError(f'{target}: missing or invalid GoogleTest report; see {runtime}') from error
+            has_observations = bool(tests)
+        else:
+            has_observations = bool(frames)
+        if result.returncode != expectation.get('exit', 0) or not has_observations:
             raise ValueError(f'{target}: unexpected exit {result.returncode} or missing observations; see {runtime}')
         flattened = json.dumps(frames, ensure_ascii=False) + '\n' + output
         for evidence in expectation.get('contains', []):

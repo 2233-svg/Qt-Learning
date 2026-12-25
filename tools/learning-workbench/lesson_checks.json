@@ -242,6 +242,12 @@
     "contains": ["[\"可获取\", \"是\"]", "[\"可获取\", \"否\"]"],
     "frames": 2
   },
+  "gtest/expectations": {"contains": ["[  PASSED  ] 2 tests", "[\"实际\", \"7\"]"], "frames": 2, "mutations": [{"from": "return left + right;", "to": "return left - right;", "exit": 1, "contains": ["[\"实际\", \"-1\"]", "Expected equality"], "frames": 2}]},
+  "gtest/fixture-lifecycle": {"contains": ["SetUp 打开会话", "进入测试体", "TearDown 关闭会话"], "frames": 3, "mutations": [{"from": "ASSERT_TRUE(active)", "to": "ASSERT_FALSE(active)", "exit": 1, "contains": ["SetUp 打开会话", "进入测试体", "TearDown 关闭会话"], "frames": 3}]},
+  "gtest/cases": {"contains": ["[  PASSED  ] 5 tests"], "frames": 5, "mutations": [{"from": "std::pair{0, false}", "to": "std::pair{0, true}", "exit": 1, "contains": ["[  PASSED  ] 4 tests", "GetParam() = (0, true)"], "frames": 5}]},
+  "gtest/exceptions": {"contains": ["[  PASSED  ] 1 test"], "mutations": [{"from": "input = -1.0", "to": "input = 0.0", "exit": 1, "contains": ["input = 0"]}]},
+  "gtest/tolerance": {"contains": ["[  PASSED  ] 1 test"], "mutations": [{"from": "tolerance = 1e-6", "to": "tolerance = 1e-8", "exit": 1, "contains": ["exceeds tolerance"]}]},
+  "gtest/skip-case": {"contains": ["[  SKIPPED ] 1 test", "ConditionalTest.UsesAvailableInput"], "mutations": [{"from": "inputAvailable = false", "to": "inputAvailable = true", "contains": ["[  PASSED  ] 1 test"]}]},
   "gtest/assert-flow": {
     "contains": [],
     "frames": 2,

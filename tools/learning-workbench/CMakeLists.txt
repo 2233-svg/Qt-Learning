@@ -8,7 +8,7 @@ include("${repository}/cmake/QtLearningQt.cmake")
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 
 set(dsa "${repository}/03-cpp-data-structures-and-algorithms/workbench/src")
-add_library(learning_workspace STATIC workspace.cpp lesson_catalog.cpp git_practice.cpp
+add_library(learning_workspace STATIC workspace.cpp lesson_catalog.cpp git_practice.cpp gtest_results.cpp
     "${dsa}/code_editor.cpp" "${dsa}/visual_canvas.cpp")
 target_compile_features(learning_workspace PUBLIC cxx_std_20)
 target_include_directories(learning_workspace PUBLIC "${dsa}" "${CMAKE_CURRENT_SOURCE_DIR}")

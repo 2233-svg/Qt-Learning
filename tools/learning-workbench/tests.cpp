@@ -19,6 +19,7 @@
 #include <QThread>
 #include <QTextBlock>
 #include <QTreeWidget>
+#include <algorithm>
 #include <cstdio>
 
 int fail(int code, int line)
@@ -292,33 +293,80 @@ int main()
         gtest.show();
         auto* testCode = gtest.findChild<QPlainTextEdit*>("codeEditor");
         auto* testRun = gtest.findChild<QPushButton*>("runLesson");
-        auto* testCases = gtest.findChild<QListWidget*>("runTimeline");
         auto* testStatus = gtest.findChild<QLabel*>("runStatus");
-        auto* testValues = gtest.findChild<QTableWidget*>("frameValues");
-        if (!testCode || !testRun || !testCases || !testStatus || !testValues)
+        auto* reports = gtest.findChild<QWidget*>("gtestResults");
+        auto* chapters = gtest.findChild<QComboBox*>("chapterPicker");
+        auto* lessons = gtest.findChild<QComboBox*>("lessonPicker");
+        if (!testCode || !testRun || !reports || !testStatus || !chapters || !lessons
+            || chapters->count() != 5 || lessons->count() != 3
+            || gtest.findChild<QTreeWidget*>("courseTree") || gtest.findChild<QTableWidget*>())
             return fail(22, __LINE__);
         const auto starter = testCode->toPlainText();
         if (!starter.contains("TEST(AdditionTest") || !starter.contains("EXPECT_EQ(expected, actual)"))
             return fail(26, __LINE__);
 
-        // 用已下载的 GoogleTest 验证课堂要求的修改确实能在结果表中看见。
         if (!qEnvironmentVariableIsEmpty("QT_LEARNING_GOOGLETEST_SOURCE")) {
+            const auto hasText = [reports](const char* role, const QString& fragment) {
+                const auto labels = reports->findChildren<QLabel*>(QString::fromLatin1(role));
+                return std::any_of(labels.cbegin(), labels.cend(), [&](const QLabel* label) {
+                    return label->text().contains(fragment);
+                });
+            };
+            const auto cardCount = [reports] { return reports->findChildren<QWidget*>("gtestCase").size(); };
+            const auto reportFailure = [&gtest](int line) {
+                const auto* testLog = gtest.findChild<QPlainTextEdit*>("runLog");
+                if (testLog)
+                    std::fprintf(stderr, "%s\n", testLog->toPlainText().toUtf8().constData());
+                return fail(23, line);
+            };
+            runQuietly(testRun);
+            if (cardCount() != 2 || !testStatus->text().contains(QStringLiteral("通过 2")))
+                return reportFailure(__LINE__);
             auto code = starter;
             code.replace("return left + right;", "return left - right;");
             testCode->setPlainText(code);
             runQuietly(testRun);
-            if (testCases->count() != 2 || testCases->currentRow() != 0
-                || !testStatus->text().contains(QStringLiteral("失败 2"))
-                || !testCases->item(0)->text().contains("AddsPositiveNumbers")
-                || testValues->rowCount() < 6 || testValues->item(3, 1)->text() != "7"
-                || testValues->item(4, 1)->text() != "-1"
-                || !testValues->item(5, 1)->text().contains("Expected equality")) {
-                const auto* testLog = gtest.findChild<QPlainTextEdit*>("runLog");
-                if (testLog)
-                    std::fprintf(stderr, "%s\n", testLog->toPlainText().toUtf8().constData());
-                return fail(23, __LINE__);
-            }
+            if (cardCount() != 2 || !testStatus->text().contains(QStringLiteral("失败 2"))
+                || !hasText("gtestName", "AddsPositiveNumbers")
+                || !hasText("gtestChanged", QStringLiteral("上次 通过 → 本次 失败"))
+                || !hasText("gtestChanged", QStringLiteral("实际  -1  · 上次 7"))
+                || !hasText("gtestDiagnostic", "Expected equality"))
+                return reportFailure(__LINE__);
+            auto* locate = reports->findChild<QPushButton*>("gtestSource");
+            if (!locate || !locate->isEnabled())
+                return reportFailure(__LINE__);
+            locate->click();
+            if (!testCode->textCursor().block().text().contains("EXPECT_EQ"))
+                return reportFailure(__LINE__);
+
+            chapters->activated(1);
+            lessons->activated(1);
+            if (!testCode->toPlainText().contains("TearDown"))
+                return reportFailure(__LINE__);
+            testCode->setPlainText(testCode->toPlainText().replace("ASSERT_TRUE(active)", "ASSERT_FALSE(active)"));
+            runQuietly(testRun);
+            if (cardCount() != 1 || !testStatus->text().contains(QStringLiteral("失败 1"))
+                || !hasText("gtestObservationTitle", "SetUp")
+                || !hasText("gtestObservationTitle", QStringLiteral("进入测试体"))
+                || !hasText("gtestObservationTitle", "TearDown"))
+                return reportFailure(__LINE__);
+
+            chapters->activated(2);
+            testCode->setPlainText(testCode->toPlainText().replace("std::pair{0, false}", "std::pair{0, true}"));
+            runQuietly(testRun);
+            if (cardCount() != 5 || !testStatus->text().contains(QStringLiteral("通过 4 · 失败 1"))
+                || !hasText("gtestParameter", "(0, true)") || !hasText("gtestDiagnostic", "Expected equality"))
+                return reportFailure(__LINE__);
+
+            chapters->activated(4);
+            lessons->activated(1);
+            runQuietly(testRun);
+            if (cardCount() != 1 || !testStatus->text().contains(QStringLiteral("跳过 1"))
+                || !hasText("gtestDiagnostic", "This example has no input yet."))
+                return reportFailure(__LINE__);
         }
+        chapters->activated(0);
+
     }
     const auto editedStarter = oldStarter + "\n// My notes.\n";
     if (!saved.open(QIODevice::WriteOnly | QIODevice::Truncate)

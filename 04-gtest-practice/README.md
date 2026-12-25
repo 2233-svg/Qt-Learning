@@ -1,14 +1,14 @@
 # GoogleTest 动手练习
 
-工作台现有 **6 节引导**，按“预测 → 改一处 → 观察 → 独立做原题”推进。[课程设计与原题衔接](workbench/课程设计.md)列出每节目标和对应任务。
+工作台提供 **5 章 13 节**。用顶部的章节和小节下拉框选课，左侧一次编辑一节代码，切换时保存草稿。[课程目录](workbench/课程设计.md)
 
-从仓库根目录运行 `.\tools\build.ps1 -Practice gtest -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-gtest/Debug/Debug/gtest_practice.exe`。
+从仓库根目录运行 `.\tools\build.ps1 -Practice gtest -Configuration Debug`。Visual Studio 生成器默认输出 `.build/numbered/practice-gtest/Debug/Debug/gtest_practice.exe`。
 
-工作台提供四节可运行的引导课。从 `TEST` 与 `EXPECT_EQ` 开始，依次练习 `TEST_F` 的状态隔离、`TEST_P` 的边界输入、异常和浮点容差。结果区每个测试占一条，能直接查看失败用例、参数和断言差异。
+用 **Ctrl+Enter** 运行。右侧从 GoogleTest 的 XML 报告读取结果，每项测试显示为一张卡片。展开卡片可看参数、观测顺序、断言诊断或跳过原因，并定位当前代码中的对应行。同一节重新运行时，卡片会标出状态和观测值的变化。
 
-四道原题可以在工作台里编辑独立副本，并用实际 GoogleTest 运行。`test_assertions.cpp` 保留已有的加法断言练习；Fixture、参数化、异常与跟踪三个文件保留逐步完成的任务说明。首次运行需要可用的 GoogleTest，或联网获取仓库固定的 GoogleTest 版本。
+在「用 EXPECT_EQ 比较实际值」中，先运行，再把 `add` 的加号改成减号。保持预期值为 7，查看失败卡中的实际值 −1 和断言位置。
 
-在「第一条单元测试」里，先运行两个用例，再把被测函数 `add` 的加号改成减号。保持预期值为 7，观察 `EXPECT_EQ` 怎样报告实际的 −1 和失败位置，最后改回加号。`lesson::step` 负责在工作台显示数据，断言由 GoogleTest 执行。
+首次运行需要可用的 GoogleTest 1.14.0，或联网获取固定版本。
 
 ## 练习顺序
 
