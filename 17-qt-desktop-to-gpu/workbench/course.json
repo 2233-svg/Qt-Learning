@@ -1,6 +1,8 @@
 {
   "id": "gpu",
   "title": "17 Qt 桌面到 GPU",
+  "navigation": "chapters",
+  "layout": {"editorShare": 37, "feedbackTitle": "图形与资源"},
   "view": [
     "顶点与资源状态",
     "坐标 / 资源",
