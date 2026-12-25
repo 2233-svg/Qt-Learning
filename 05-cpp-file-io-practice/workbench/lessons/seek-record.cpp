@@ -1,4 +1,4 @@
-#include "lesson_trace.hpp"
+#include "file_trace.hpp"
 
 #include <fstream>
 
@@ -19,11 +19,12 @@ int main()
     const std::streamoff offset = 2 + index * 2;
     std::ifstream file("records.bin", std::ios::binary);
     file.seekg(offset);
-    lesson::step("跳到记录起始位置", {{"记录号", lesson::number(index)},
-        {"偏移", lesson::number(file.tellg())}});
+    const auto position = static_cast<std::streamoff>(file.tellg());
+    lesson::fileEvent("seek", "records.bin", "跳到记录起始位置", {{"记录号", lesson::number(index)},
+        {"偏移", lesson::number(position)}}, {position, -1, -1, 8}, !file);
     char record[2]{};
     if (!file.read(record, sizeof record))
         return 1;
-    lesson::step("读出两个字段", {{"编号", lesson::number(static_cast<unsigned char>(record[0]))},
-        {"数值", lesson::number(static_cast<unsigned char>(record[1]))}});
+    lesson::fileEvent("read", "records.bin", "读出两个字段", {{"编号", lesson::number(static_cast<unsigned char>(record[0]))},
+        {"数值", lesson::number(static_cast<unsigned char>(record[1]))}}, {position, 2, file.gcount(), 8, {record, 2}});
 }

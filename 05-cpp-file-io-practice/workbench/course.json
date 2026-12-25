@@ -19,6 +19,7 @@
       "section": "1 · 文本读写基础",
       "source": "workbench/lessons/write-read.cpp",
       "supersededStarterHashes": [
+        "9f2a60485954b2358bb06498cb6a676d9878008ebcfcc2913e92018870390e75",
         "29dc75b58bf93c2ddab232db141e1ce8889773b7581d859d50872a89d61457ae",
         "9455c80ff2a1bf24537ffe73ec127fcf42bf417da4de74fe8e7f064d53d90205",
         "ce875aeb30e449d9b4fae68cc6a45ba60d36f535c12ee9863c9eb5dca4733539"
@@ -36,6 +37,7 @@
       "source": "workbench/lessons/read-lines.cpp",
       "draftFrom": "exercises/02_read_lines.cpp",
       "supersededStarterHashes": [
+        "47297202636f959986898132cde3c43c535678124d96a763f3c9ae7b18ca435e",
         "b2d30b801679a190e80c2c2e534b49d9b55e5fb83db09ffdeae606c6e6d89be4"
       ]
     },
@@ -50,6 +52,7 @@
       "source": "workbench/lessons/open-modes.cpp",
       "draftFrom": "exercises/03_append_modes.cpp",
       "supersededStarterHashes": [
+        "44f21585e1b0d0865cbb1e9289083419063f34c2a7726b1b8d892207c6699e80",
         "7e730896b24930bae92a04e32a446f23971e3f760fbbea28446cf8ceab8339ec"
       ]
     },
@@ -64,6 +67,7 @@
       "source": "workbench/lessons/mixed-input.cpp",
       "draftFrom": "exercises/04_formatted_input.cpp",
       "supersededStarterHashes": [
+        "cf2b2583fb4aa9880295febf4e222e46b984609b71d7104ca0f4e87cf5b1d772",
         "492b62689bc11cb1e625ee93f7d609fb57ffcb393bc52742985b7583f931e774"
       ]
     },
@@ -75,7 +79,8 @@
       "prediction": "运行参数包含空格时，应传一个参数还是两个？",
       "exercise": "展开「输入与参数」，把文件名写成 \"hello world.txt\"，在标准输入填一行文本。",
       "expected": "输出文件卡显示文件名和实际写入的内容。",
-      "source": "workbench/lessons/stdin-file.cpp"
+      "source": "workbench/lessons/stdin-file.cpp",
+      "supersededStarterHashes": ["fe041b41170c7f1dc394c09818abda952c291c3f272b3e87515375e822bcff00"]
     },
     {
       "id": "flow-state",
@@ -87,6 +92,7 @@
       "section": "2 · 失败、资源与二进制",
       "source": "workbench/lessons/flow-state.cpp",
       "supersededStarterHashes": [
+        "157bf9205397bad93e1637b0480af8bbae2ea3c1b052737bcb87e55ccb158317",
         "689d07d1e72515435882fd02dbbfcf83efbf58cfcf4f12749aa5b47d92b27b86",
         "f4d71bdb76d71f3fb993ae8c536967c8e65eda03c26f7bb55686c9a9e02bac13",
         "d0d07634a3957367d68a3afcc1bade24fbdfe16b64c552c18130fb2026ecfcc6"
@@ -104,6 +110,7 @@
       "source": "workbench/lessons/empty-or-error.cpp",
       "draftFrom": "exercises/06_raii_exceptions.cpp",
       "supersededStarterHashes": [
+        "9a4a32c05ba0707b64bea8dad59ac6e93f001f09cc53662663cefa55fca3320e",
         "18fbd8ab0c7ce12488fe0264465d5cd8b5dcfd00534ba3812644abaceeebb081"
       ]
     },
@@ -118,6 +125,7 @@
       "source": "workbench/lessons/binary-chunks.cpp",
       "draftFrom": "exercises/07_binary_copy.cpp",
       "supersededStarterHashes": [
+        "0a055896196eb0afeb1fc10832003409428096d0db78bcdcacdd73f0a420c13f",
         "cf9abdf0971345607b298fa4ba041c3fdea5f234aa51ad263c1a9c3fc593b0a0"
       ]
     },
@@ -129,7 +137,8 @@
       "prediction": "请求 5 字节只剩 3 字节时，failbit 与 gcount 各是什么？",
       "exercise": "把 requested 改成 3，比较读到的字节数和两个状态位。",
       "expected": "请求 5 字节时实际读取 3 字节，eofbit 和 failbit 都为真。",
-      "source": "workbench/lessons/short-read.cpp"
+      "source": "workbench/lessons/short-read.cpp",
+      "supersededStarterHashes": ["1461aa775dd0e5dde2e2f3457b77a3f61ece02acef68fd0c94e1e9227bd50db6"]
     },
     {
       "id": "seek-record",
@@ -142,6 +151,7 @@
       "source": "workbench/lessons/seek-record.cpp",
       "draftFrom": "exercises/08_seek_records.cpp",
       "supersededStarterHashes": [
+        "35d9d21d5cd98088228247ae2f9e568c67b59f6457db6ad506d066c431548f5e",
         "d51b5b99577d8e9a43948667455aeb28517dd95a15c08224f585034300967de5"
       ]
     },
@@ -156,6 +166,7 @@
       "source": "workbench/lessons/paths.cpp",
       "draftFrom": "exercises/09_paths_directories.cpp",
       "supersededStarterHashes": [
+        "6422d31a8b0de5fd8ac11a787848c24df32fb156f2cb7befdfb27e226b59c51b",
         "4ea9a3f0b808d13f8805425a12e7de131ac294425b197605ff04f88d5b2631f9"
       ]
     },
@@ -167,7 +178,8 @@
       "prediction": "只打开 reports/daily/today.txt 能同时创建两层目录吗？",
       "exercise": "把 createParents 改成 false，再运行并查看打开状态。",
       "expected": "默认成功写出嵌套文件；不创建父目录时，打开失败。",
-      "source": "workbench/lessons/nested-output.cpp"
+      "source": "workbench/lessons/nested-output.cpp",
+      "supersededStarterHashes": ["d528718242cc0d58355b23169604b28d32f65303ad424ea901d27615bb90c700"]
     },
     {
       "id": "filter-directory",
@@ -180,6 +192,7 @@
       "source": "workbench/lessons/filter-directory.cpp",
       "draftFrom": "exercises/10_traverse_filter.cpp",
       "supersededStarterHashes": [
+        "fea154daa6324a8ecc0301e0a6bbf5b846ce29d1bda9ff3d5d96a151ee5de2c5",
         "c84814a9ad233a5ebcb0539b2eaab9b8f7fc74472f1ec8bf22c5713c3661633f"
       ]
     },
@@ -194,6 +207,7 @@
       "source": "workbench/lessons/newline-bytes.cpp",
       "draftFrom": "exercises/11_utf8_newlines.cpp",
       "supersededStarterHashes": [
+        "6d949ab8094f7bd41ff640a6146edefb112f8042241494f86f5cbe513c8df956",
         "a4c015092b3a58a1a6fb5e2c2f8aa1ffdadeb767f88a0f3fd2a81eb787a2622a"
       ]
     },
@@ -208,6 +222,7 @@
       "source": "workbench/lessons/csv-quotes.cpp",
       "draftFrom": "exercises/12_csv_parser.cpp",
       "supersededStarterHashes": [
+        "d21176d82d78f9daefe6c5e539fef917afdabf19846a6d6099ea85c2fdad9a2d",
         "f95e50942948595e33c875dd5070d566d128813bb3e352d6fe8ab9d8921ecbf5",
         "20f0b0d8d57ee23342b0b40d1ad077a074f515abad831cd4f553c3d78213fa68"
       ]
@@ -223,6 +238,7 @@
       "source": "workbench/lessons/config-commit.cpp",
       "draftFrom": "exercises/13_config_parser.cpp",
       "supersededStarterHashes": [
+        "4ae3f850c75a600d04c869cee5b37b659515b18d698a4d0be2ff743fa0c34d7f",
         "613011e58ffcdfd9729b81dc28ff44ce8169b2a8d386eb07f779751283a09156"
       ]
     },
@@ -237,6 +253,7 @@
       "source": "workbench/lessons/little-endian.cpp",
       "draftFrom": "exercises/14_binary_protocol.cpp",
       "supersededStarterHashes": [
+        "27734504a119816531ef4b4628d2c112457cbd6bdbbee48cacbd8593d2103dc4",
         "8cfe7381220f6a0e9676a7c62c4aaf4b6954c97f2948f085aa3592eeca9c875e"
       ]
     },
@@ -251,6 +268,7 @@
       "source": "workbench/lessons/merge-runs.cpp",
       "draftFrom": "exercises/15_external_sort.cpp",
       "supersededStarterHashes": [
+        "77ad1fa69e7102e0f2700c576e3bf6d0cd3265aa4396cca98c6c1da30658383f",
         "6aa963dfa1c34dadd3017bb65bab7085fc2ae5a5e647a8c4892732a60cf2afbd"
       ]
     },
@@ -265,6 +283,7 @@
       "source": "workbench/lessons/rotate-log.cpp",
       "draftFrom": "exercises/16_log_rotation.cpp",
       "supersededStarterHashes": [
+        "634806705ec5b3825f994852a11f7c3b263f507940124226c242493629ef8c19",
         "6c2f8ef56e3026d1359f04cd1eab524d5d75c3f3d7e721d29f95429ba7d707fc"
       ]
     },
@@ -279,6 +298,7 @@
       "source": "workbench/lessons/replace-file.cpp",
       "draftFrom": "exercises/17_safe_replace.cpp",
       "supersededStarterHashes": [
+        "623d01806c04deaaa4fb29fe87217094ce16da6f91ad54337363bb3a2544adb0",
         "08486369e9e5a6ccd8344bcaf6a6e3e4059b264ea69cc7c5e12a9cbf22590971"
       ]
     },
@@ -293,6 +313,7 @@
       "source": "workbench/lessons/bounded-pipeline.cpp",
       "draftFrom": "exercises/18_concurrent_pipeline.cpp",
       "supersededStarterHashes": [
+        "7302010496c94b8e8598148ffe0f65e255b6c1bf24131e7c2a455b32ae39a2c9",
         "83559b0385c1d3352a1fc7c0e09336e28a8f2090e48e940b67df99e1b94fdb46"
       ]
     },
@@ -307,6 +328,7 @@
       "source": "workbench/lessons/map-view.cpp",
       "draftFrom": "exercises/19_windows_mapping.cpp",
       "supersededStarterHashes": [
+        "a153c1c784628d4085cae9935e37adb48641ba0c5389c797e235bae81a8d00a0",
         "99b040bc2ad39a6aec811fe9a19f3f598d6aab01c3fa16d5161a824cde05fb27",
         "7df495ea079810edfcf6f1012f91dc10843e67756a223d38ce4b2088c7221193"
       ]
@@ -322,6 +344,7 @@
       "source": "workbench/lessons/flush-stages.cpp",
       "draftFrom": "exercises/20_durability.cpp",
       "supersededStarterHashes": [
+        "62b006d30d7fb569f3642c67d169c5a62d0dbc746f80d6bcefa464791809a173",
         "ed13199b604f46deea85ca9a6183e289c59c95d5570e16e69a9a29e4f2b98f75",
         "95b2b3eabfb50d6f55a1dc3684c6612cfb7c9a4fec898a9e6632b3b4e19569d8"
       ]
@@ -337,6 +360,7 @@
       "source": "workbench/lessons/check-header.cpp",
       "draftFrom": "exercises/21_hostile_input.cpp",
       "supersededStarterHashes": [
+        "c69c3d2a3e18bb233483943a22097d62954c26acfb3dd59e84869186a19e37fa",
         "42d806258f2d59fc6fbe6d56467f84aa6a1e2a14e83b18ac2d130853b89195dd"
       ]
     },
@@ -351,6 +375,7 @@
       "source": "workbench/lessons/read-cost.cpp",
       "draftFrom": "exercises/22_io_benchmark.cpp",
       "supersededStarterHashes": [
+        "0a40c39bc5dab9349789523f0a98aac7b71995b595ef74bdc2bd19cd132e3d21",
         "f2f9c8e9d6bb2c79aff4dfcd677ac726e7f6519e8462cb2c581659f750585ac3"
       ]
     },
@@ -365,6 +390,7 @@
       "source": "workbench/lessons/backup-preview.cpp",
       "draftFrom": "exercises/23_capstone_sync.cpp",
       "supersededStarterHashes": [
+        "2078105bd15e8138de05e8aff3328d89deaddb267e02d0a128b5623f1ca9775c",
         "6854b5fee2ae5a059f01e5fc1f0a6f8f1a757352aebb426452b0d2b8170b7c14"
       ]
     },
@@ -379,6 +405,7 @@
       "source": "workbench/lessons/replay-log.cpp",
       "draftFrom": "exercises/24_capstone_store.cpp",
       "supersededStarterHashes": [
+        "c75d4320a4552c738cd52cd88094d9ce68d82e513d1129cdc9597e9f9e2655eb",
         "05f0b9df6fbdb35d4b93feb4f8e8435862c7c21c173a3fe88bd733e408aa4f17"
       ]
     }

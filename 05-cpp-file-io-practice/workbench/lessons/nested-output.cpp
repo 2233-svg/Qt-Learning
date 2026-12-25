@@ -1,4 +1,4 @@
-#include "lesson_trace.hpp"
+#include "file_trace.hpp"
 #include <filesystem>
 #include <fstream>
 
@@ -10,7 +10,8 @@ int main()
         std::filesystem::create_directories(path.parent_path());
 
     std::ofstream output(path);
-    lesson::check(output.is_open(), "打开嵌套路径", {{"路径", path.generic_string()}});
+    lesson::fileEvent("open", path.generic_string(), "打开嵌套路径",
+                      {{"路径", path.generic_string()}}, {}, !output);
     if (!output)
         return 1;
 

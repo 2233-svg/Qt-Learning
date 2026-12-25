@@ -1,4 +1,4 @@
-#include "lesson_trace.hpp"
+#include "file_trace.hpp"
 #include "practice_paths.h"
 
 #include <filesystem>
@@ -14,8 +14,8 @@ int main()
         return 1;
     const std::string bytes{std::istreambuf_iterator<char>(input), {}};
     const bool hasBom = bytes.starts_with("\xEF\xBB\xBF");
-    lesson::step("读取原始字节", {{"素材", sample}, {"原始字节数", lesson::number(bytes.size())},
-        {"开头有 UTF-8 BOM", lesson::yes(hasBom)}});
+    lesson::fileEvent("read", sample, "读取原始字节", {{"素材", sample}, {"原始字节数", lesson::number(bytes.size())},
+        {"开头有 UTF-8 BOM", lesson::yes(hasBom)}}, {0, -1, static_cast<long long>(bytes.size()), -1, bytes});
 
     int crlf = 0;
     int cr = 0;
@@ -33,11 +33,12 @@ int main()
         }
         normalized += '\n';
     }
-    lesson::step("统计转换后的字节", {{"CRLF 组数", lesson::number(crlf)}, {"单独 CR", lesson::number(cr)},
-        {"末尾有 LF", lesson::yes(normalized.ends_with('\n'))},
-        {"结果字节数", lesson::number(normalized.size())}});
     std::ofstream out("normalized.txt", std::ios::binary);
     out << normalized;
     out.close();
+    lesson::fileEvent("write", "normalized.txt", "统计转换后的字节", {{"CRLF 组数", lesson::number(crlf)}, {"单独 CR", lesson::number(cr)},
+        {"末尾有 LF", lesson::yes(normalized.ends_with('\n'))},
+        {"结果字节数", lesson::number(normalized.size())}},
+        {0, -1, out ? static_cast<long long>(normalized.size()) : -1, -1, normalized}, !out);
     return out ? 0 : 1;
 }

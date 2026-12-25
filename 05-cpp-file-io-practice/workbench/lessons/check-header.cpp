@@ -1,4 +1,4 @@
-#include "lesson_trace.hpp"
+#include "file_trace.hpp"
 #include "practice_paths.h"
 
 #include <array>
@@ -16,7 +16,7 @@ int main()
         return 1;
     std::array<unsigned char, 12> header{};
     if (!input.read(reinterpret_cast<char*>(header.data()), header.size())) {
-        lesson::step("拒绝：文件头被截断", {{"读到的头部字节", lesson::number(input.gcount())}});
+        lesson::fileEvent("read", "huge_count.bin", "拒绝：文件头被截断", {{"读到的头部字节", lesson::number(input.gcount())}});
         return 0;
     }
     const std::string_view magic(reinterpret_cast<const char*>(header.data()), 4);
@@ -30,7 +30,8 @@ int main()
     const auto possible = remaining / 14; // FIO1 每条记录至少 14 字节。
     const bool valid = magic == "FIO1" && version == 1 && flags == 0
         && count <= 100000 && count <= possible;
-    lesson::step(valid ? "头部通过初筛" : "拒绝：头部与格式或文件大小不符",
+    lesson::fileEvent("verify", "huge_count.bin", valid ? "头部通过初筛" : "拒绝：头部与格式或文件大小不符",
         {{"魔数", std::string(magic)}, {"声明记录数", lesson::number(count)},
-         {"剩余字节", lesson::number(remaining)}, {"最多容纳记录数", lesson::number(possible)}});
+         {"剩余字节", lesson::number(remaining)}, {"最多容纳记录数", lesson::number(possible)}},
+        {0, 12, input.gcount(), -1, {reinterpret_cast<const char*>(header.data()), header.size()}});
 }

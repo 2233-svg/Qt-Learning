@@ -1,4 +1,4 @@
-#include "lesson_trace.hpp"
+#include "file_trace.hpp"
 
 #include <fstream>
 
@@ -28,9 +28,9 @@ int main()
     while (hasA || hasB) {
         const bool takeLeft = hasA && (!hasB || a <= b);
         const int picked = takeLeft ? a : b;
-        lesson::step("取较小的段首", {{"左段候选", hasA ? lesson::number(a) : "结束"},
+        lesson::fileEvent("copy", takeLeft ? "left.run" : "right.run", "取较小的段首", {{"左段候选", hasA ? lesson::number(a) : "结束"},
             {"右段候选", hasB ? lesson::number(b) : "结束"},
-            {"选中", lesson::number(picked)}, {"推进的段", takeLeft ? "左段" : "右段"}});
+            {"选中", lesson::number(picked)}, {"推进的段", takeLeft ? "左段" : "右段"}}, {}, false, "merged.txt");
         output << picked << '\n';
         if (takeLeft)
             hasA = bool(left >> a);

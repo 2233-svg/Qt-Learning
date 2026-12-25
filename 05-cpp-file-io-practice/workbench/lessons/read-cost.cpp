@@ -1,4 +1,4 @@
-#include "lesson_trace.hpp"
+#include "file_trace.hpp"
 
 #include <array>
 #include <fstream>
@@ -20,12 +20,18 @@ int main()
             return 1;
         std::array<char, 64> buffer{};
         int reads = 0;
+        std::streamsize offset = 0;
         int sum = 0;
         while (stream) {
             stream.read(buffer.data(), size);
             const auto count = stream.gcount();
-            if (count > 0)
+            if (count > 0) {
                 ++reads;
+                lesson::fileEvent("read", "sample.bin", "读取一个块",
+                                  {{"读到数据的调用次数", lesson::number(reads)}},
+                                  {offset, size, count, 11, {buffer.data(), static_cast<std::size_t>(count)}});
+                offset += count;
+            }
             for (std::streamsize index = 0; index < count; ++index)
                 sum += static_cast<unsigned char>(buffer[index]);
         }

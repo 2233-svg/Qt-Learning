@@ -1,4 +1,4 @@
-#include "lesson_trace.hpp"
+#include "file_trace.hpp"
 #include "practice_paths.h"
 
 #include <filesystem>
@@ -22,6 +22,6 @@ int main()
     const bool useDataRoot = true;
     const auto candidate = useDataRoot ? complete : relative;
     std::ifstream input(candidate);
-    lesson::step("尝试打开", {{"传入路径", display(candidate)},
+    lesson::fileEvent("open", display(candidate), "尝试打开", {{"传入路径", display(candidate)},
         {"已打开", lesson::yes(input.is_open())}});
 }

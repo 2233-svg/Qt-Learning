@@ -1,4 +1,4 @@
-#include "lesson_trace.hpp"
+#include "file_trace.hpp"
 
 #include <fstream>
 #include <optional>
@@ -24,7 +24,7 @@ int main()
         return 1;
     for (const auto* path : {"empty.txt", "missing.txt"}) {
         const auto first = readFirstLine(path); // 函数返回时，局部文件流已经析构。
-        lesson::step(first ? "读到了有效结果" : "文件读取失败",
+        lesson::fileEvent("read", path, first ? "读到了有效结果" : "文件读取失败",
             {{"文件", path}, {"结果", first ? "[" + *first + "]" : "无结果"}});
     }
 }

@@ -1,4 +1,4 @@
-#include "lesson_trace.hpp"
+#include "file_trace.hpp"
 
 int main()
 {
@@ -11,17 +11,17 @@ int main()
         if (value == '"') {
             quoted = !quoted;
         } else if (value == ',' && !quoted) {
-            lesson::step("遇到字段分隔逗号", {{"列号", lesson::number(++index)}, {"字段", field}});
+            lesson::fileEvent("read", "CSV 记录", "遇到字段分隔逗号", {{"列号", lesson::number(++index)}, {"字段", field}});
             field.clear();
         } else {
             field += value;
             if (value == ',')
-                lesson::step("将引号内的逗号保留在字段里", {{"字段目前是", field}});
+                lesson::fileEvent("read", "CSV 记录", "将引号内的逗号保留在字段里", {{"字段目前是", field}});
         }
     }
     if (quoted) {
         lesson::check(false, "引号未关闭", {{"未完成字段", field}});
         return 1;
     }
-    lesson::step("记录末尾提交最后一个字段", {{"列号", lesson::number(++index)}, {"字段", field}});
+    lesson::fileEvent("read", "CSV 记录", "记录末尾提交最后一个字段", {{"列号", lesson::number(++index)}, {"字段", field}});
 }

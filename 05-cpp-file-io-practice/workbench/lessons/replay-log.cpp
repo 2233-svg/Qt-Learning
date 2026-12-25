@@ -1,4 +1,4 @@
-#include "lesson_trace.hpp"
+#include "file_trace.hpp"
 
 #include <fstream>
 #include <map>
@@ -20,7 +20,7 @@ int main()
     std::ifstream input("operations.log", std::ios::binary);
     for (std::string line; std::getline(input, line);) {
         if (input.eof()) {
-            lesson::step("未完成的尾部不重放", {{"尾部内容", line}});
+            lesson::fileEvent("verify", "operations.log", "未完成的尾部不重放", {{"尾部内容", line}});
             break;
         }
         std::istringstream record(line);
@@ -31,7 +31,7 @@ int main()
             return 1;
         }
         state[key] = value;
-        lesson::step("应用一条完整记录", {{"键", key}, {"现在的值", lesson::number(value)}});
+        lesson::fileEvent("read", "operations.log", "应用一条完整记录", {{"键", key}, {"现在的值", lesson::number(value)}});
     }
     const auto stock = state.find("stock");
     lesson::step("恢复结果", {{"stock", stock == state.end() ? "无记录" : lesson::number(stock->second)}});

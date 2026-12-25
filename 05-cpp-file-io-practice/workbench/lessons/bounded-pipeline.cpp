@@ -1,4 +1,4 @@
-#include "lesson_trace.hpp"
+#include "file_trace.hpp"
 
 #include <condition_variable>
 #include <fstream>
@@ -23,7 +23,7 @@ int main()
             std::unique_lock lock(mutex);
             changed.wait(lock, [&] { return pending.size() < capacity; });
             pending.push(value);
-            lesson::step("生产者入队", {{"值", lesson::number(value)},
+            lesson::fileEvent("queue", "待写队列", "生产者入队", {{"值", lesson::number(value)},
                 {"队列占用", lesson::number(pending.size())}, {"容量", lesson::number(capacity)}});
             changed.notify_one();
         }
@@ -39,8 +39,8 @@ int main()
             break;
         const int value = pending.front();
         pending.pop();
-        lesson::step("写入端取下一项", {{"值", lesson::number(value)},
-            {"队列占用", lesson::number(pending.size())}, {"容量", lesson::number(capacity)}});
+        lesson::fileEvent("copy", "待写队列", "写入端取下一项", {{"值", lesson::number(value)},
+            {"队列占用", lesson::number(pending.size())}, {"容量", lesson::number(capacity)}}, {}, false, "pipeline.txt");
         lock.unlock();
         changed.notify_one();
         destination << value << '\n';

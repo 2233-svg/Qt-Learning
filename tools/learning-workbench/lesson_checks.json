@@ -1436,7 +1436,8 @@
     "frames": 1
   },
   "io/short-read": {
-    "contains": ["[\"请求字节\", \"5\"]", "[\"实际字节\", \"3\"]", "[\"failbit\", \"是\"]"],
+    "contains": ["[\"请求字节\", \"5\"]", "[\"实际字节\", \"3\"]", "[\"failbit\", \"是\"]",
+      "\"operation\": \"read\"", "\"offset\": 0", "\"hex\": \"414243\""],
     "mutations": [
       {"from": "requested = 5", "to": "requested = 3",
         "contains": ["[\"实际字节\", \"3\"]", "[\"eofbit\", \"否\"]", "[\"failbit\", \"否\"]"]}

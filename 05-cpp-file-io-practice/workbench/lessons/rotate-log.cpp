@@ -1,4 +1,4 @@
-#include "lesson_trace.hpp"
+#include "file_trace.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -22,7 +22,8 @@ int main()
                 lesson::check(false, "日志轮转失败", {{"错误码", lesson::number(error.value())}});
                 return 1;
             }
-            lesson::step("旧日志移到历史文件", {{"历史文件", previous}, {"保留字节", lesson::number(current)}});
+            lesson::fileEvent("rename", active, "旧日志移到历史文件",
+                              {{"历史文件", previous}, {"保留字节", lesson::number(current)}}, {}, false, previous);
             current = 0;
         }
         std::ofstream out(active, std::ios::app | std::ios::binary);
@@ -31,7 +32,9 @@ int main()
         if (!out)
             return 1;
         current += line.size();
-        lesson::step("成条追加", {{"本条 UTF-8 字节", lesson::number(line.size())},
-            {"当前活跃文件字节", lesson::number(current)}});
+        lesson::fileEvent("write", active, "成条追加", {{"本条 UTF-8 字节", lesson::number(line.size())},
+            {"当前活跃文件字节", lesson::number(current)}},
+            {static_cast<long long>(current - line.size()), static_cast<long long>(line.size()),
+             static_cast<long long>(line.size()), static_cast<long long>(current), line});
     }
 }

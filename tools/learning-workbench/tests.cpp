@@ -18,6 +18,7 @@
 #include <QTableWidget>
 #include <QThread>
 #include <QTextBlock>
+#include <QTreeWidget>
 #include <algorithm>
 #include <cstdio>
 
@@ -211,6 +212,8 @@ int main(int argc, char** argv)
     auto* ioRun = io.findChild<QPushButton*>("runLesson");
     auto* ioFrames = io.findChild<QComboBox*>("framePicker");
     auto* ioSteps = io.findChild<QWidget*>("ioSteps");
+    auto* ioOperations = io.findChild<QTreeWidget*>("fileIoOperations");
+    auto* ioBytes = io.findChild<QLabel*>("fileIoBytes");
     auto* ioFiles = ioSteps;
     auto* ioCode = io.findChild<QPlainTextEdit*>("codeEditor");
     auto* ioChapters = io.findChild<QComboBox*>("chapterPicker");
@@ -218,7 +221,7 @@ int main(int argc, char** argv)
     auto* inputOptions = io.findChild<QPushButton*>("ioInputOptions");
     auto* stdinField = io.findChild<QPlainTextEdit*>("fileInput");
     auto* arguments = io.findChild<QLineEdit*>("fileArguments");
-    if (!ioRun || !ioFrames || !ioSteps || !ioFiles || !ioCode || !ioChapters || !ioLessons
+    if (!ioRun || !ioFrames || !ioSteps || !ioFiles || !ioCode || !ioChapters || !ioLessons || !ioOperations || !ioBytes
         || io.findChild<QTabWidget*>() || !inputOptions || !stdinField || !arguments || ioChapters->count() != 6
         || ioLessons->count() != 5 || io.findChild<QTableWidget*>()
         || stdinField->isVisible())
@@ -287,6 +290,28 @@ int main(int argc, char** argv)
         return ioFailure(__LINE__);
     history->click();
     if (preview->toPlainText() != "37")
+        return ioFailure(__LINE__);
+
+    ioChapters->activated(1);
+    for (int index = 0; index < ioLessons->count(); ++index) {
+        if (ioLessons->itemText(index).contains(QStringLiteral("最后一小块"))) {
+            ioLessons->activated(index);
+            break;
+        }
+    }
+    runQuietly(ioRun);
+    QTreeWidgetItem* shortRead = nullptr;
+    for (int index = 0; index < ioOperations->topLevelItemCount(); ++index) {
+        auto* event = ioOperations->topLevelItem(index);
+        if (event->text(2) == QStringLiteral("4 / 3 B")) {
+            shortRead = event;
+            break;
+        }
+    }
+    if (!shortRead || shortRead->text(3) != QStringLiteral("短读写"))
+        return ioFailure(__LINE__);
+    ioOperations->setCurrentItem(shortRead);
+    if (!ioBytes->isVisible() || !ioBytes->text().contains(QStringLiteral("46 47 48")))
         return ioFailure(__LINE__);
 
     {

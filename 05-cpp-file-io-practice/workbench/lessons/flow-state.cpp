@@ -1,4 +1,4 @@
-#include "lesson_trace.hpp"
+#include "file_trace.hpp"
 #include <sstream>
 
 int main()
@@ -10,11 +10,11 @@ int main()
     for (;;) {
         if (input >> value) {
             ++count;
-            lesson::step("读到整数", {{"成功次数", lesson::number(count)},
+            lesson::fileEvent("read", "整数输入流", "读到整数", {{"成功次数", lesson::number(count)},
                 {"读到的值", lesson::number(value)}, {"eofbit", lesson::yes(input.eof())}});
             continue;
         }
-        lesson::step("整数提取停止", {{"eofbit", lesson::yes(input.eof())},
+        lesson::fileEvent("read", "整数输入流", "整数提取停止", {{"eofbit", lesson::yes(input.eof())},
             {"failbit", lesson::yes(input.fail())}, {"badbit", lesson::yes(input.bad())}});
         if (!recover || input.eof() || input.bad())
             break;
@@ -23,6 +23,6 @@ int main()
         std::string rejected;
         if (!(input >> rejected))
             break;
-        lesson::step("跳过非法 token", {{"坏数据", rejected}});
+        lesson::fileEvent("read", "整数输入流", "跳过非法 token", {{"坏数据", rejected}});
     }
 }
