@@ -15,6 +15,7 @@ add_executable(modern_cpp_workbench
     "${editor}/code_editor.hpp"
     src/feature_canvas.cpp
     src/feature_canvas.hpp
+    src/feature_chapters.hpp
     src/feature_guidance.hpp
     src/main.cpp
     src/mainwindow.cpp

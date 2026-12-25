@@ -991,28 +991,9 @@ std::string run(Planner&)
 }
 )code",
         R"code(#include "scenario_context.hpp"
-#include <coroutine>
-#include <exception>
+#include "generator.hpp"
 
-struct IdGenerator {
-    struct promise_type {
-        int current = 0;
-        IdGenerator get_return_object() {
-            return IdGenerator{std::coroutine_handle<promise_type>::from_promise(*this)};
-        }
-        std::suspend_always initial_suspend() noexcept { return {}; }
-        std::suspend_always final_suspend() noexcept { return {}; }
-        std::suspend_always yield_value(int id) noexcept { current = id; return {}; }
-        void return_void() noexcept {}
-        void unhandled_exception() { std::terminate(); }
-    };
-    std::coroutine_handle<promise_type> handle;
-    ~IdGenerator() { if (handle) handle.destroy(); }
-    bool next() { if (handle.done()) return false; handle.resume(); return !handle.done(); }
-    int value() const { return handle.promise().current; }
-};
-
-IdGenerator ids()
+reference20::Generator ids()
 {
     // TODO: 依次 co_yield 1、2、3。
     co_return;

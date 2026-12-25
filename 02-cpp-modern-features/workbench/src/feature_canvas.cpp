@@ -8,19 +8,19 @@
 #include <cmath>
 
 namespace {
-const QColor canvasBackground("#1e1e1e");
-const QColor panelBackground("#29292d");
-const QColor inactiveFill("#333337");
-const QColor textColor("#e7e7ed");
-const QColor mutedColor("#9999a4");
-const QColor accentColor("#a78bfa");
-const QColor successColor("#89d185");
-const QColor lineColor("#666670");
+const QColor canvasBackground("#1e2330");
+const QColor panelBackground("#263248");
+const QColor inactiveFill("#2a3548");
+const QColor textColor("#e8effb");
+const QColor mutedColor("#b2c3da");
+const QColor accentColor("#8abaff");
+const QColor successColor("#9ce4c4");
+const QColor lineColor("#586b8b");
 
 QRectF centeredCard(QPainter& painter, const QRectF& box, const QString& label,
                     bool active = false, const QColor& border = lineColor)
 {
-    painter.setBrush(active ? QColor("#393247") : inactiveFill);
+    painter.setBrush(active ? QColor("#314a68") : inactiveFill);
     painter.setPen(QPen(active ? accentColor : border, active ? 2 : 1));
     painter.drawRoundedRect(box, 7, 7);
     painter.setPen(textColor);
@@ -76,7 +76,7 @@ QString kindFor(const QString& id)
 }
 
 void drawDiagram(QPainter& painter, const QRectF& area, const QString& kind,
-                 const QString& name, const QString& expected)
+                 const QString& name, bool application)
 {
     const qreal centerY = area.center().y();
     if (kind == QStringLiteral("ownership")) {
@@ -94,7 +94,7 @@ void drawDiagram(QPainter& painter, const QRectF& area, const QString& kind,
                                            QStringLiteral("共享计数\nowners = 2"));
         arrow(painter, {first.right(), first.center().y()}, {resource.left(), resource.top() + 15});
         arrow(painter, {second.right(), second.center().y()}, {resource.left(), resource.bottom() - 15});
-        centeredCard(painter, QRectF(area.left() + 174, centerY + 120, 180, 42),
+        centeredCard(painter, QRectF(area.right() - 196, centerY + 48, 180, 54),
                      QStringLiteral("weak_ptr 观察，不增加 owners"), false, successColor);
     } else if (kind == QStringLiteral("move")) {
         const auto source = centeredCard(painter, QRectF(area.left() + 18, centerY - 42, 180, 78),
@@ -238,14 +238,16 @@ void drawDiagram(QPainter& painter, const QRectF& area, const QString& kind,
         arrow(painter, {area.left() + 210, centerY + 50}, {area.center().x() - 66, centerY + 26});
         arrow(painter, {area.center().x() + 66, centerY + 6}, {area.right() - 175, centerY + 6});
     } else if (kind == QStringLiteral("module")) {
-        centeredCard(painter, QRectF(area.left() + 35, centerY - 42, 210, 84),
-                     QStringLiteral("study.plan\nexport 的接口"), true);
-        centeredCard(painter, QRectF(area.center().x() - 85, centerY - 42, 170, 84),
-                     QStringLiteral("module\n实现单元"));
-        centeredCard(painter, QRectF(area.right() - 225, centerY - 42, 190, 84),
-                     QStringLiteral("main.cpp\nimport study.plan;"));
-        arrow(painter, {area.left() + 245, centerY}, {area.center().x() - 85, centerY});
-        arrow(painter, {area.center().x() + 85, centerY}, {area.right() - 225, centerY});
+        const QString module = application ? QStringLiteral("study.plan")
+                                           : QStringLiteral("practice.math");
+        const auto provider = centeredCard(
+            painter, QRectF(area.left() + 25, centerY - 42, 215, 84),
+            QStringLiteral("%1\n模块接口与 export").arg(module), true);
+        const auto consumer = centeredCard(
+            painter, QRectF(area.right() - 240, centerY - 42, 215, 84),
+            QStringLiteral("main.cpp\nimport %1;").arg(module));
+        arrow(painter, {consumer.left(), centerY}, {provider.right(), centerY},
+              QStringLiteral("导入"));
     } else if (kind == QStringLiteral("compile")) {
         centeredCard(painter, QRectF(area.left() + 20, centerY - 50, area.width() / 2 - 32, 100),
                      QStringLiteral("编译期\nconstexpr / consteval\n静态检查与常量计算"), true);
@@ -281,11 +283,12 @@ void drawDiagram(QPainter& painter, const QRectF& area, const QString& kind,
                          Qt::AlignCenter, QStringLiteral("组合路径对象，不自动读写文件"));
     } else {
         centeredCard(painter, QRectF(area.left() + 15, centerY - 38, 175, 76),
-                     QStringLiteral("场景输入\n%1").arg(name));
+                     application ? QStringLiteral("学习计划\n任务与属性")
+                                 : QStringLiteral("示例输入\n变量与表达式"));
         centeredCard(painter, QRectF(area.center().x() - 86, centerY - 38, 172, 76),
                      QStringLiteral("当前特性\n%1").arg(name), true);
         centeredCard(painter, QRectF(area.right() - 190, centerY - 38, 175, 76),
-                     QStringLiteral("预期结果\n%1").arg(expected));
+                     QStringLiteral("运行输出\n观察代码行为"));
         arrow(painter, {area.left() + 190, centerY}, {area.center().x() - 86, centerY});
         arrow(painter, {area.center().x() + 86, centerY}, {area.right() - 190, centerY});
     }
@@ -297,13 +300,13 @@ FeatureCanvas::FeatureCanvas(QWidget* parent) : QWidget(parent)
     setMinimumSize(400, 260);
 }
 
-void FeatureCanvas::setScenario(const QString& id, const QString& name,
-                                const QString& situation, const QString& expected)
+void FeatureCanvas::setLesson(const QString& id, const QString& name,
+                              const QString& situation, bool application)
 {
     id_ = id;
     name_ = name;
     situation_ = situation;
-    expected_ = expected;
+    application_ = application;
     actual_.clear();
     status_ = QStringLiteral("待运行");
     executionStage_ = -1;
@@ -340,7 +343,7 @@ void FeatureCanvas::paintEvent(QPaintEvent*)
 
     const QRectF diagramArea(area.left(), area.top() + 78, area.width(), area.height() - 165);
     painter.fillRect(diagramArea, canvasBackground);
-    drawDiagram(painter, diagramArea, kindFor(id_), name_, expected_);
+    drawDiagram(painter, diagramArea, kindFor(id_), name_, application_);
 
     const QStringList stages{QStringLiteral("配置"), QStringLiteral("编译"), QStringLiteral("运行")};
     const qreal totalWidth = qMin(area.width(), 350.0);
@@ -349,7 +352,7 @@ void FeatureCanvas::paintEvent(QPaintEvent*)
     for (int index = 0; index < stages.size(); ++index) {
         const QRectF stage(area.left() + index * stageWidth, stageTop,
                            stageWidth - 8, 28);
-        painter.setBrush(index == executionStage_ ? QColor("#393247") : panelBackground);
+        painter.setBrush(index == executionStage_ ? QColor("#314a68") : panelBackground);
         painter.setPen(QPen(index == executionStage_ ? accentColor : lineColor,
                             index == executionStage_ ? 2 : 1));
         painter.drawRoundedRect(stage, 4, 4);
@@ -362,8 +365,7 @@ void FeatureCanvas::paintEvent(QPaintEvent*)
     painter.setPen(QPen(executionStage_ == 3 ? successColor : lineColor, 1));
     painter.drawRoundedRect(resultBox, 4, 4);
     const QString resultText = actual_.isEmpty()
-        ? QStringLiteral("预期：%1 · %2").arg(expected_, status_)
-        : QStringLiteral("实际：%1 · %2").arg(actual_, status_);
+        ? status_ : QStringLiteral("实际：%1 · %2").arg(actual_, status_);
     painter.setPen(executionStage_ == 3 ? successColor : textColor);
     painter.drawText(resultBox.adjusted(8, 0, -8, 0), Qt::AlignLeft | Qt::AlignVCenter,
                      painter.fontMetrics().elidedText(resultText, Qt::ElideRight,
