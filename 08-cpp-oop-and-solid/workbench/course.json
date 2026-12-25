@@ -1,6 +1,8 @@
 {
   "id": "solid",
   "title": "08 面向对象与 SOLID",
+  "navigation": "chapters",
+  "layout": {"editorShare": 56, "feedbackTitle": "调用结果"},
   "view": [
     "对象与职责",
     "接口 / 属性",
