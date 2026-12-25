@@ -424,6 +424,27 @@ int main()
     if (!preserved || preserved->toPlainText() != QString::fromUtf8(editedStarter))
         return fail(28, __LINE__);
 
+    // All course launchers use the same chapter selectors, with output chosen by what the code emits.
+    for (const auto& course : courses) {
+        Workspace courseWindow(course.id);
+        auto* chapter = courseWindow.findChild<QComboBox*>("chapterPicker");
+        auto* lesson = courseWindow.findChild<QComboBox*>("lessonPicker");
+        const auto* editor = courseWindow.findChild<QPlainTextEdit*>("codeEditor");
+        if (!chapter || !lesson || chapter->count() < 2 || !editor
+            || courseWindow.findChild<QTabWidget*>() || courseWindow.findChild<QTableWidget*>())
+            return fail(18, __LINE__);
+        qsizetype listed = 0;
+        for (int index = 0; index < chapter->count(); ++index) {
+            chapter->activated(index);
+            listed += lesson->count();
+        }
+        const auto guided = std::ranges::count_if(course.lessons, [](const auto& entry) {
+            return entry.runnable && !entry.projectTask;
+        });
+        if (listed != guided)
+            return fail(19, __LINE__);
+    }
+
     std::printf("Verified %lld course directories, %lld editable lessons and %lld entries; Git, file I/O, Qt preview and lesson resume passed.\n",
                 static_cast<long long>(courses.size()), static_cast<long long>(runnable),
                 static_cast<long long>(total));
