@@ -1,6 +1,8 @@
 {
   "id": "qt",
   "title": "12 Qt 基础",
+  "navigation": "chapters",
+  "layout": {"editorShare": 37, "feedbackTitle": "控件与状态"},
   "view": [
     "控件与信号",
     "对象 / 信号",
