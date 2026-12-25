@@ -4,6 +4,7 @@
 #include "feature_chapters.hpp"
 #include "feature_guidance.hpp"
 #include "scenario_context.hpp"
+#include "../../../common/qt_workbench_panel.hpp"
 
 static_assert(featureGuidance.size() == scenarios.size());
 static_assert([] {
@@ -41,7 +42,8 @@ static_assert([] {
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QStyle>
-#include <QTabWidget>
+#include <QMenu>
+#include <QToolButton>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QVBoxLayout>
@@ -104,23 +106,14 @@ QLabel* feedbackLabel(const QString& text, const char* name)
     return label;
 }
 
-QScrollArea* cardFeed(QVBoxLayout*& cards, const char* name)
+QWidget* cardFeed(QVBoxLayout*& cards)
 {
-    auto* scroll = new QScrollArea;
-    scroll->setObjectName(QString::fromLatin1(name));
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setWidgetResizable(true);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-
     auto* content = new QWidget;
     content->setObjectName(QStringLiteral("cardFeed"));
     cards = new QVBoxLayout(content);
     cards->setContentsMargins(12, 10, 12, 12);
     cards->setSpacing(8);
-    cards->setAlignment(Qt::AlignTop);
-    cards->setSizeConstraint(QLayout::SetMinAndMaxSize);
-    scroll->setWidget(content);
-    return scroll;
+    return content;
 }
 
 void clearCards(QVBoxLayout* feed)
@@ -592,6 +585,13 @@ void WorkbenchWindow::buildInterface()
     outputHeader->addWidget(outputTitle);
     outputHeader->addStretch();
     outputHeader->addWidget(mastered_);
+    auto* more = new QToolButton;
+    more->setText(QStringLiteral("⋯"));
+    more->setAccessibleName(QStringLiteral("反馈选项"));
+    more->setPopupMode(QToolButton::InstantPopup);
+    auto* options = new QMenu(more);
+    more->setMenu(options);
+    outputHeader->addWidget(more);
     outputLayout->addLayout(outputHeader);
 
     auto* runFlow = new QWidget;
@@ -601,35 +601,42 @@ void WorkbenchWindow::buildInterface()
     flowLayout->setSpacing(6);
     runStatus_ = feedbackLabel({}, "runStatus");
     reveal_ = new QPushButton(QStringLiteral("查看预期"));
+    diagnostics_ = new QPushButton(QStringLiteral("查看诊断"));
     auto* runSummary = new QHBoxLayout;
     runSummary->addWidget(runStatus_, 1);
     runSummary->addWidget(reveal_);
+    runSummary->addWidget(diagnostics_);
     flowLayout->addLayout(runSummary);
-    auto* steps = new QHBoxLayout;
-    steps->setSpacing(5);
-    const std::array phases{QStringLiteral("配置"), QStringLiteral("编译"), QStringLiteral("运行")};
-    for (std::size_t index = 0; index < phases.size(); ++index) {
-        if (index > 0) {
-            auto* arrow = new QLabel(QStringLiteral("→"));
-            arrow->setObjectName(QStringLiteral("flowArrow"));
-            steps->addWidget(arrow);
-        }
-        auto* step = new QLabel(phases[index]);
-        step->setObjectName(QStringLiteral("runStep"));
-        step->setAlignment(Qt::AlignCenter);
-        runSteps_[index] = step;
-        steps->addWidget(step, 1);
-    }
-    flowLayout->addLayout(steps);
     outputLayout->addWidget(runFlow);
 
-    resultFeed_ = cardFeed(resultCards_, "results");
+    resultFeed_ = new QScrollArea;
+    resultFeed_->setObjectName(QStringLiteral("results"));
+    resultFeed_->setWidgetResizable(true);
+    resultFeed_->setFrameShape(QFrame::NoFrame);
+    resultFeed_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* content = new QWidget;
+    auto* cards = new QVBoxLayout(content);
+    cards->setContentsMargins(0, 0, 0, 0);
+    cards->setSpacing(0);
+    cards->setSizeConstraint(QLayout::SetMinAndMaxSize);
+    cards->addWidget(cardFeed(resultCards_));
+    taskPage_ = cardFeed(taskCards_);
+    cards->addWidget(taskPage_);
+    cards->addStretch(1);
+    resultFeed_->setWidget(content);
 
     log_ = new QPlainTextEdit;
     log_->setObjectName(QStringLiteral("outputLog"));
     log_->setReadOnly(true);
     log_->setMaximumBlockCount(3000);
     log_->setPlaceholderText(QStringLiteral("运行后可查看 CMake、编译器和程序的输出。"));
+    logPanel_ = workbenchPanel(this, QStringLiteral("运行日志"), log_);
+    connect(diagnostics_, &QPushButton::clicked, logPanel_, [this] { openWorkbenchPanel(logPanel_); });
+    auto* logAction = options->addAction(QStringLiteral("运行日志"), logPanel_,
+                                        [this] { openWorkbenchPanel(logPanel_); });
+    connect(options, &QMenu::aboutToShow, logAction, [this, logAction] {
+        logAction->setEnabled(!log_->document()->isEmpty());
+    });
 
     featureCanvas_ = new FeatureCanvas;
     featureCanvas_->setMinimumSize(640, 420);
@@ -637,16 +644,10 @@ void WorkbenchWindow::buildInterface()
     diagram->setFrameShape(QFrame::NoFrame);
     diagram->setWidgetResizable(true);
     diagram->setWidget(featureCanvas_);
-
-    taskPage_ = cardFeed(taskCards_, "tasks");
-
-    outputTabs_ = new QTabWidget;
-    outputTabs_->setObjectName(QStringLiteral("outputTabs"));
-    outputTabs_->addTab(resultFeed_, QStringLiteral("结果"));
-    outputTabs_->addTab(log_, QStringLiteral("运行日志"));
-    outputTabs_->addTab(diagram, QStringLiteral("特性图示"));
-    outputTabs_->addTab(taskPage_, QStringLiteral("任务数据"));
-    outputLayout->addWidget(outputTabs_, 1);
+    auto* featurePanel = workbenchPanel(this, QStringLiteral("特性图示"), diagram);
+    options->addAction(QStringLiteral("特性图示"), featurePanel,
+                       [featurePanel] { openWorkbenchPanel(featurePanel); });
+    outputLayout->addWidget(resultFeed_, 1);
     split->addWidget(outputPanel);
     split->setStretchFactor(0, 1);
     split->setStretchFactor(1, 1);
@@ -682,13 +683,8 @@ void WorkbenchWindow::buildInterface()
         QPushButton#runLesson:enabled { background: #1e4d43; border-color: #56a88a; color: #d9fff0; }
         QPushButton#runLesson:hover:enabled { background: #285e51; }
         QCheckBox { color: #b9e8d1; spacing: 6px; }
-        QTabWidget::pane { background: #1e2330; border: 1px solid #353e51; }
-        QTabBar::tab {
-            background: #252b39; color: #b6c7df; border-bottom: 2px solid transparent;
-            padding: 7px 12px;
-        }
-        QTabBar::tab:selected { background: #313d51; color: #eef6ff; border-bottom-color: #8abaff; }
-        QTabBar::tab:hover:!selected { color: #ffffff; }
+        QToolButton { background: #2a3244; color: #edf4ff; border: 1px solid #4a5873; padding: 4px 8px; }
+        QMenu { background: #252c3d; color: #edf4ff; selection-background-color: #395779; }
         QPlainTextEdit#codeEditor, QPlainTextEdit#outputLog {
             background: #1c202b; color: #e8effb; border: 1px solid #343d50;
             selection-background-color: #345677;
@@ -702,14 +698,6 @@ void WorkbenchWindow::buildInterface()
         #runStatus[state="active"] { color: #b7d9ff; }
         #runStatus[state="done"] { color: #a2e5c9; }
         #runStatus[state="failed"] { color: #ffc2ae; }
-        #flowArrow { color: #8598b7; }
-        #runStep {
-            color: #abb9d0; background: #293449; border: 1px solid #3c4963;
-            border-radius: 4px; padding: 3px 7px;
-        }
-        #runStep[state="active"] { background: #29496b; border-color: #79b3ec; color: #e9f5ff; }
-        #runStep[state="done"] { background: #243c3c; border-color: #437268; color: #a2e5c9; }
-        #runStep[state="failed"] { background: #493337; border-color: #9c6466; color: #ffc2ae; }
         #results, #tasks, #cardFeed { background: #1e2330; }
         #feedbackCard {
             background: #252e3f; border: 1px solid #39465e;
@@ -812,13 +800,14 @@ void WorkbenchWindow::selectLesson(int chapter, int lesson)
         ? QString::fromUtf8(draft.readAll()) : starterCode());
     code_->document()->setModified(false);
     log_->clear();
+    logPanel_->hide();
+    diagnostics_->hide();
     lastResults_.reset();
     clearCards(resultCards_);
     resultCards_->addWidget(feedbackLabel(QStringLiteral("运行本节后，输出会显示在这里。"), "feedHint"));
 
     const bool application = lessonKind_ == LessonKind::Application;
-    outputTabs_->setCurrentIndex(0);
-    outputTabs_->setTabVisible(outputTabs_->indexOf(taskPage_), application);
+    taskPage_->setVisible(application);
     if (application)
         showTasks(samplePlanner().tasks, false);
 
@@ -1164,7 +1153,8 @@ void WorkbenchWindow::startRun()
         showTasks(samplePlanner().tasks, false);
     log_->clear();
     executionOutput_.clear();
-    outputTabs_->setCurrentIndex(0);
+    diagnostics_->hide();
+    logPanel_->hide();
     processStep_ = ProcessStep::Configure;
     featureCanvas_->setActualResult({});
     setBusy(true);
@@ -1305,7 +1295,7 @@ void WorkbenchWindow::finishRun(int exitCode, bool success)
 
     appendOutput(QStringLiteral("\n%1（退出码 %2）\n").arg(status).arg(exitCode));
     updateRunState(success ? RunState::Completed : RunState::Failed, status);
-    outputTabs_->setCurrentIndex(!success && !checkFailed ? 1 : 0);
+    diagnostics_->setVisible(!success && !checkFailed);
     setBusy(false);
 }
 
@@ -1328,15 +1318,6 @@ void WorkbenchWindow::updateRunState(RunState state, const QString& status)
     case RunState::Failed: appearance = "failed"; break;
     }
     setAppearance(runStatus_, appearance);
-
-    for (int index = 0; index < static_cast<int>(runSteps_.size()); ++index) {
-        const char* step = "idle";
-        if (state == RunState::Completed || (state != RunState::Idle && index < stage))
-            step = "done";
-        else if (state != RunState::Idle && index == stage)
-            step = appearance;
-        setAppearance(runSteps_[index], step);
-    }
 
     if (state != RunState::Idle) {
         int diagramStage = stage;
@@ -1426,7 +1407,6 @@ void WorkbenchWindow::showTasks(const std::vector<StudyTask>& tasks, bool afterR
             details += QStringLiteral(" · ") + fromUtf8(task.topic);
         card->addWidget(feedbackLabel(details, "cardMeta"));
     }
-    taskPage_->verticalScrollBar()->setValue(0);
 }
 
 void WorkbenchWindow::readStandardOutput()

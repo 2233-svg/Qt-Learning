@@ -6,18 +6,17 @@
 #include <QProcess>
 #include <QSet>
 
-#include <array>
 #include <optional>
 #include <vector>
 
 class QCheckBox;
 class QCloseEvent;
 class QComboBox;
+class QDialog;
 class QLabel;
 class QPlainTextEdit;
 class QPushButton;
 class QScrollArea;
-class QTabWidget;
 class QVBoxLayout;
 class FeatureCanvas;
 struct StudyTask;
@@ -77,17 +76,17 @@ private:
     QPlainTextEdit* code_ = nullptr;
     QPlainTextEdit* log_ = nullptr;
     QLabel* runStatus_ = nullptr;
-    std::array<QLabel*, 3> runSteps_{};
     QScrollArea* resultFeed_ = nullptr;
     QVBoxLayout* resultCards_ = nullptr;
     QVBoxLayout* taskCards_ = nullptr;
-    QScrollArea* taskPage_ = nullptr;
+    QWidget* taskPage_ = nullptr;
+    QDialog* logPanel_ = nullptr;
+    QPushButton* diagnostics_ = nullptr;
     QPushButton* run_ = nullptr;
     QPushButton* previous_ = nullptr;
     QPushButton* next_ = nullptr;
     QPushButton* reveal_ = nullptr;
     QPushButton* reset_ = nullptr;
-    QTabWidget* outputTabs_ = nullptr;
 
     QProcess process_;
     QSet<QString> masteredScenarios_;
