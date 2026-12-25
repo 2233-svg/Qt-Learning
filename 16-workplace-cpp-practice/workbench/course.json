@@ -52,7 +52,8 @@
     "include/**/*.hpp",
     "README.md",
     "templates/**/*.md",
-    "tools/**/*.ps1"
+    "tools/**/*.ps1",
+    "workbench/课程设计.md"
   ],
   "lessons": [
     {
@@ -62,8 +63,24 @@
       "exercise": "把 upperBound 从 9 改成 10，再观察边界用例。",
       "prediction": "上限是 9 和 10 的两种实现，用哪个输入才能区分？",
       "expected": "默认 10 触发可复现的差异，其他用例有各自结果。",
-      "section": "最小复现",
-      "source": "workbench/lessons/triage.cpp"
+      "section": "1 · 复现与回归",
+      "source": "workbench/lessons/triage.cpp",
+      "practice": [
+        "01-debugging-and-triage/main.cpp"
+      ]
+    },
+    {
+      "id": "regression-table",
+      "title": "一个修复同时满足正常与边界用例",
+      "section": "1 · 复现与回归",
+      "goal": "分别比较有缺陷函数和修复函数，不改期望来迁就结果。",
+      "exercise": "把 upper 从 10 改回 9，观察哪些用例失败。",
+      "prediction": "只用 5 一个输入能证明边界修复吗？",
+      "expected": "0、9、10 合法，11 非法；上界 9 时只有 10 用例暴露问题。",
+      "source": "workbench/lessons/regression-table.cpp",
+      "practice": [
+        "02-regression-tests/main.cpp"
+      ]
     },
     {
       "id": "idempotent",
@@ -72,8 +89,84 @@
       "exercise": "让第三次请求使用新 ID，再对比余额。",
       "prediction": "同一个请求 ID 第三次出现，余额应再次增加吗？",
       "expected": "默认重复 ID 只有第一次更新余额。",
-      "section": "失败与重试",
-      "source": "workbench/lessons/idempotent.cpp"
+      "section": "2 · 诊断与失败处理",
+      "source": "workbench/lessons/idempotent.cpp",
+      "practice": [
+        "04-retry-and-idempotency/main.cpp"
+      ]
+    },
+    {
+      "id": "structured-log",
+      "title": "日志字段需要正确转义",
+      "section": "2 · 诊断与失败处理",
+      "goal": "用 JSON 库编码带换行和引号的字段，再解析回原值。",
+      "exercise": "将 detail 改成带反斜杠的路径，比较单行编码。",
+      "prediction": "直接拼接引号会产生什么无效日志？",
+      "expected": "编码为合法单行 JSON，解析后恢复原文本。",
+      "source": "workbench/lessons/structured-log.cpp",
+      "qt": [
+        "Core"
+      ],
+      "practice": [
+        "03-structured-logging/main.cpp"
+      ]
+    },
+    {
+      "id": "retry-budget",
+      "title": "有限重试与退避计划",
+      "section": "2 · 诊断与失败处理",
+      "goal": "按失败分类决定重试，并为尝试次数设置上限。",
+      "exercise": "把 succeedsOn 改成 4 或 1；观察尝试次数。",
+      "prediction": "永久失败也一直重试会怎样？",
+      "expected": "默认第二次成功；第 4 次才成功时预算耗尽，总共尝试 3 次。",
+      "source": "workbench/lessons/retry-budget.cpp",
+      "practice": [
+        "04-retry-and-idempotency/main.cpp"
+      ]
+    },
+    {
+      "id": "transaction",
+      "title": "用事务保证多步更改一起生效",
+      "section": "3 · 数据与交付",
+      "goal": "实际执行内存 SQLite 事务，检查回滚结果。",
+      "exercise": "将 commit 改为 true，比较最终行数。",
+      "prediction": "事务里能读到的数据，事务外一定保留吗？",
+      "expected": "默认回滚后 0 行；提交后 1 行。",
+      "source": "workbench/lessons/transaction.cpp",
+      "qt": [
+        "Sql"
+      ],
+      "practice": [
+        "05-sql-and-transactions/README.md"
+      ]
+    },
+    {
+      "id": "bounded-work",
+      "title": "队列满时必须有明确策略",
+      "section": "3 · 数据与交付",
+      "goal": "模拟有界队列的拒绝策略，记录接受与拒绝。",
+      "exercise": "将 capacity 改成 1，观察哪些任务未入队。",
+      "prediction": "拒绝任务后，队列里的旧任务会被自动覆盖吗？",
+      "expected": "默认容量 2，前两项入队，第三项拒绝。",
+      "source": "workbench/lessons/bounded-work.cpp",
+      "practice": [
+        "07-qt-workflow/README.md",
+        "09-linux-and-os/README.md"
+      ]
+    },
+    {
+      "id": "exit-status",
+      "title": "让检查结果成为可自动验收的退出码",
+      "section": "3 · 数据与交付",
+      "goal": "将通过和失败映射为脚本能判断的退出状态。",
+      "exercise": "将 actual 改成 9，观察失败帧与进程退出码。",
+      "prediction": "程序打印失败但返回 0，自动构建会如何判断？",
+      "expected": "默认返回 0；改错后返回 1。构建与交付在原说明继续操作。",
+      "source": "workbench/lessons/exit-status.cpp",
+      "practice": [
+        "06-terminal-build-and-link/README.md",
+        "08-collaboration-and-delivery/README.md"
+      ]
     }
   ]
 }

@@ -11,6 +11,7 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
 #include <QTableWidget>
@@ -74,6 +75,15 @@ int main(int argc, char** argv)
                 return fail(3, __LINE__);
             }
             ids.insert(lesson.id);
+            if (lesson.source.contains(QStringLiteral("/workbench/lessons/"))
+                && lesson.runnable
+                && (lesson.goal.isEmpty() || lesson.exercise.isEmpty()
+                    || lesson.prediction.isEmpty() || lesson.expected.isEmpty()
+                    || lesson.practiceTargets.isEmpty())) {
+                std::fprintf(stderr, "Incomplete guided lesson: %s/%s.\n",
+                    course.id.toUtf8().constData(), lesson.id.toUtf8().constData());
+                return fail(32, __LINE__);
+            }
             if (lesson.runnable)
                 ++runnableInCourse;
             ++total;
@@ -82,6 +92,14 @@ int main(int argc, char** argv)
             return fail(4, __LINE__);
         runnable += runnableInCourse;
     }
+    // 多个实操可以使用同一个 main；关联必须匹配命令行参数。
+    LessonEntry sync;
+    sync.source = QStringLiteral("src/main.cpp");
+    sync.arguments = {QStringLiteral("sync")};
+    const PracticeTarget future{sync.source, {QStringLiteral("future")}};
+    const PracticeTarget anyArguments{sync.source, {}};
+    if (future.matches(sync) || !anyArguments.matches(sync))
+        return fail(33, __LINE__);
     if (runnable < 105 || total <= runnable)
         return fail(5, __LINE__);
 
@@ -138,10 +156,24 @@ int main(int argc, char** argv)
     auto* ioFrames = io.findChild<QListWidget*>("runTimeline");
     auto* ioValues = io.findChild<QTableWidget*>("frameValues");
     auto* ioCode = io.findChild<QPlainTextEdit*>("codeEditor");
+    auto* ioGuide = io.findChild<QLabel*>("lessonGuide");
     auto* stdinField = io.findChild<QPlainTextEdit*>("fileInput");
     auto* arguments = io.findChild<QLineEdit*>("fileArguments");
-    if (!ioRun || !ioFrames || !ioValues || !ioCode || !stdinField || !arguments)
+    if (!ioRun || !ioFrames || !ioValues || !ioCode || !ioGuide || !stdinField || !arguments)
         return fail(9, __LINE__);
+    const QRegularExpression lessonLink("href=\"([0-9]+)\"");
+    const auto forward = lessonLink.match(ioGuide->text());
+    if (!ioGuide->text().contains(QStringLiteral("接着做原题")) || !forward.hasMatch())
+        return fail(29, __LINE__);
+    const auto starter = ioCode->toPlainText();
+    ioGuide->linkActivated(forward.captured(1));
+    const auto backward = lessonLink.match(ioGuide->text());
+    if (!ioCode->toPlainText().contains("01_write_text") || !backward.hasMatch()
+        || !ioGuide->text().contains(QStringLiteral("回看引导")))
+        return fail(30, __LINE__);
+    ioGuide->linkActivated(backward.captured(1));
+    if (ioCode->toPlainText() != starter)
+        return fail(31, __LINE__);
     ioCode->setPlainText(QStringLiteral(R"cpp(#include <fstream>
 #include <iostream>
 int main(int argc, char** argv)

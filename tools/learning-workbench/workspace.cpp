@@ -127,6 +127,7 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
     guide_->setObjectName("lessonGuide");
     guide_->setWordWrap(true);
     guide_->setTextFormat(Qt::RichText);
+    guide_->setTextInteractionFlags(Qt::TextBrowserInteraction);
     reveal_ = new QPushButton(QStringLiteral("查看预期结果"));
     reveal_->setObjectName(QStringLiteral("revealExpected"));
     reveal_->setCheckable(true);
@@ -283,6 +284,14 @@ Workspace::Workspace(const QString& courseId, QWidget* parent) : QMainWindow(par
         updateControls();
     });
     connect(reveal_, &QPushButton::toggled, this, &Workspace::updateGuide);
+    connect(guide_, &QLabel::linkActivated, this, [this, lessonSearch](const QString& link) {
+        bool valid = false;
+        const int index = link.toInt(&valid);
+        if (!valid || index < 0 || index >= navigation_.size() || stage_ != Stage::Idle)
+            return;
+        lessonSearch->clear();
+        tree_->setCurrentItem(navigation_.at(index));
+    });
     connect(previous_, &QPushButton::clicked, this, [this] { moveLesson(-1); });
     connect(next_, &QPushButton::clicked, this, [this] { moveLesson(1); });
     connect(run_, &QPushButton::clicked, this, &Workspace::startRun);
@@ -481,16 +490,38 @@ void Workspace::updateGuide()
         return;
     reveal_->setVisible(lesson_->runnable && !lesson_->expected.isEmpty());
     reveal_->setText(reveal_->isChecked() ? QStringLiteral("收起预期结果") : QStringLiteral("查看预期结果"));
-    if (!lesson_->runnable) {
-        guide_->setText(QStringLiteral("<b>原项目资料</b><br>%1").arg(lesson_->source.toHtmlEscaped()));
-        return;
+    QString guide;
+    if (lesson_->runnable) {
+        guide = QStringLiteral("<b>学什么</b> %1<br><b>动手改一处</b> %2")
+            .arg(lesson_->goal.toHtmlEscaped(), lesson_->exercise.toHtmlEscaped());
+        if (!lesson_->prediction.isEmpty())
+            guide += QStringLiteral("<br><b>运行前想一想</b> %1").arg(lesson_->prediction.toHtmlEscaped());
+        if (reveal_->isChecked())
+            guide += QStringLiteral("<br><b>对照结果</b> %1").arg(lesson_->expected.toHtmlEscaped());
+    } else {
+        guide = QStringLiteral("<b>原项目资料</b><br>%1").arg(lesson_->source.toHtmlEscaped());
     }
-    QString guide = QStringLiteral("<b>学什么</b> %1<br><b>动手改一处</b> %2")
-        .arg(lesson_->goal.toHtmlEscaped(), lesson_->exercise.toHtmlEscaped());
-    if (!lesson_->prediction.isEmpty())
-        guide += QStringLiteral("<br><b>运行前想一想</b> %1").arg(lesson_->prediction.toHtmlEscaped());
-    if (reveal_->isChecked())
-        guide += QStringLiteral("<br><b>对照结果</b> %1").arg(lesson_->expected.toHtmlEscaped());
+    QStringList practiceLinks;
+    QStringList materialLinks;
+    for (qsizetype index = 0; index < course_.lessons.size(); ++index) {
+        const auto& other = course_.lessons.at(index);
+        const bool next = std::any_of(lesson_->practiceTargets.cbegin(), lesson_->practiceTargets.cend(),
+            [&other](const PracticeTarget& target) { return target.matches(other); });
+        const bool previous = std::any_of(other.practiceTargets.cbegin(), other.practiceTargets.cend(),
+            [this](const PracticeTarget& target) { return target.matches(*lesson_); });
+        if (next || previous) {
+            auto& links = other.runnable ? practiceLinks : materialLinks;
+            links.append(QStringLiteral("<a style=\"color:#d1c5ea\" href=\"%1\">%2</a>")
+                             .arg(index).arg(other.title.toHtmlEscaped()));
+        }
+    }
+    if (!practiceLinks.isEmpty()) {
+        guide += lesson_->practiceTargets.isEmpty() ? QStringLiteral("<br><b>回看引导</b> ")
+                                                    : QStringLiteral("<br><b>接着做原题</b> ");
+        guide += practiceLinks.join(QStringLiteral("　"));
+    }
+    if (!materialLinks.isEmpty())
+        guide += QStringLiteral("<br><b>原项目实作说明</b> ") + materialLinks.join(QStringLiteral("　"));
     guide_->setText(guide);
 }
 

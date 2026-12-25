@@ -2,7 +2,7 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice agent -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-agent/Debug/Debug/agent_practice.exe`。
 
-这一组观察原项目规划器输出的依赖顺序与缺失依赖原因。练习只做方案预览。
+工作台现有 **6 节引导**，按“预测 → 改一处 → 观察 → 独立做原题”推进。[课程设计与原题衔接](workbench/课程设计.md)列出每节目标和对应任务。
 
 为本地开发工具、模型调用和自动化任务提供可查看、可取消、可审计的控制台。MVP 用 DAG 展示计划，仅执行两条固定只读诊断命令；不把用户输入拼成 shell 命令，也不自动调用外部模型。后续逐步增加显式批准的工具插件。
 

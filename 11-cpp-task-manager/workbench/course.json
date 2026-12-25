@@ -25,7 +25,8 @@
     "CMakeLists.txt",
     "README.md",
     "src/*.cpp",
-    "src/**/*.cpp"
+    "src/**/*.cpp",
+    "workbench/课程设计.md"
   ],
   "lessons": [
     {
@@ -35,8 +36,24 @@
       "exercise": "改任务标题，检查由哪个成员决定展示。",
       "prediction": "列表为空时就已经有一条任务的 ID 了吗？",
       "expected": "先空列表，再显示已添加的任务。",
-      "section": "创建任务",
-      "source": "workbench/lessons/new-task.cpp"
+      "section": "1 · 命令边界",
+      "source": "workbench/lessons/new-task.cpp",
+      "practice": [
+        "src/main.cpp"
+      ]
+    },
+    {
+      "id": "parse-id",
+      "title": "ID 必须是完整的正整数",
+      "section": "1 · 命令边界",
+      "goal": "使用 from_chars 并检查末尾与范围。",
+      "exercise": "加入 2x、0 和很大的数，查看拒绝分支。",
+      "prediction": "从 2x 里读出 2，是否代表 ID 合法？",
+      "expected": "默认 2 合法，2x、0 和 -1 均不合法。",
+      "source": "workbench/lessons/parse-id.cpp",
+      "practice": [
+        "src/main.cpp"
+      ]
     },
     {
       "id": "complete",
@@ -47,8 +64,50 @@
       "inputDefault": 2,
       "prediction": "将 `target` 改为不存在的 ID 后，哪条任务会变化？",
       "expected": "默认只把 ID 为 2 的任务标记为已完成。",
-      "section": "状态变更",
-      "source": "workbench/lessons/complete.cpp"
+      "section": "2 · 查询与状态变更",
+      "source": "workbench/lessons/complete.cpp",
+      "practice": [
+        "src/main.cpp"
+      ]
+    },
+    {
+      "id": "remove-id",
+      "title": "删除后 ID 不等于数组位置",
+      "section": "2 · 查询与状态变更",
+      "goal": "根据稳定 ID 查找并删除，避免把 ID 当下标。",
+      "exercise": "把 target 改成 99，观察列表是否变化。",
+      "prediction": "删除 ID 2 以后，ID 3 应该变成 2 吗？",
+      "expected": "默认删除 2，余下 ID 为 1 和 3。",
+      "source": "workbench/lessons/remove-id.cpp",
+      "practice": [
+        "src/main.cpp"
+      ]
+    },
+    {
+      "id": "quoted-record",
+      "title": "带空格和引号的标题如何存储",
+      "section": "3 · 文件与恢复",
+      "goal": "用 quoted 写出再解析一条记录，检查完整消费。",
+      "exercise": "将 title 改为含空格和引号的文本，再给 encoded 追加多余字段。",
+      "prediction": "用空格直接分割标题会丢掉哪些内容？",
+      "expected": "默认标题完整往返；追加多余字段后完整校验失败。",
+      "source": "workbench/lessons/quoted-record.cpp",
+      "practice": [
+        "src/main.cpp"
+      ]
+    },
+    {
+      "id": "candidate-load",
+      "title": "坏记录出现时不提交半份状态",
+      "section": "3 · 文件与恢复",
+      "goal": "先读入候选集合，拒绝重复 ID 后再一次提交。",
+      "exercise": "把第二个 ID 改成 2，观察当前集合是否更新。",
+      "prediction": "第一条合法就立刻改正式列表，会留下什么半成品？",
+      "expected": "默认重复 ID 导致拒绝，正式集合仍只有原来的 ID 9。",
+      "source": "workbench/lessons/candidate-load.cpp",
+      "practice": [
+        "src/main.cpp"
+      ]
     }
   ]
 }

@@ -2,7 +2,7 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice edge -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-edge/Debug/Debug/edge_practice.exe`。
 
-这一组用连续读数画趋势，再把一条消息分段交给原解码器，观察完整帧何时到达。
+工作台现有 **6 节引导**，按“预测 → 改一处 → 观察 → 独立做原题”推进。[课程设计与原题衔接](workbench/课程设计.md)列出每节目标和对应任务。
 
 把智能家居、机器人或边缘设备的传感器数据汇成可解释的实时状态台。第一阶段用本地模拟数据模拟噪声、设备离线和突发异常；之后可接入 MQTT/HTTP/TCP 网关。重点是协议、可观测性与安全数据处理，不要求真实硬件。
 

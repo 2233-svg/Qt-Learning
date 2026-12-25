@@ -2,7 +2,7 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice vault -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-vault/Debug/Debug/vault_practice.exe`。
 
-这一组用原词项和排序实现观察查询结果中的文档与分数，再核对 SQLite 仓储。
+工作台现有 **6 节引导**，按“预测 → 改一处 → 观察 → 独立做原题”推进。[课程设计与原题衔接](workbench/课程设计.md)列出每节目标和对应任务。
 
 把个人笔记、代码和课程资料变成可检索的本地知识库。MVP 递归导入 UTF-8 文本，使用 BM25 检索并以 SQLite 保存索引；PDF、DOCX、图片等非文本资料保留目录项并用系统程序打开。后续增加 OCR/版面解析、向量混合检索和本地模型。
 

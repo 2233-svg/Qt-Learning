@@ -1,6 +1,15 @@
 #include "mainwindow.hpp"
 #include "code_editor.hpp"
 #include "feature_canvas.hpp"
+#include "feature_guidance.hpp"
+
+static_assert(featureGuidance.size() == scenarios.size());
+static_assert([] {
+    for (std::size_t index = 0; index < scenarios.size(); ++index)
+        if (featureGuidance[index].id != scenarios[index].id)
+            return false;
+    return true;
+}(), "Each scenario needs its own prediction and contrast experiment");
 
 #include <QCheckBox>
 #include <QCloseEvent>
@@ -843,8 +852,17 @@ void WorkbenchWindow::showSelectedScenario()
                                 fromUtf8(scenario.situation), fromUtf8(scenario.expected));
     referenceTabs_->setCurrentWidget(featureCanvas_);
     situation_->setText(lessonId(scenario) + QStringLiteral(" · ")
-        + fromUtf8(scenario.name) + QStringLiteral("\n练习：")
+        + fromUtf8(scenario.name) + QStringLiteral("\n接着做场景：")
         + fromUtf8(scenario.situation));
+    for (const auto& guide : featureGuidance) {
+        if (guide.id != scenario.id)
+            continue;
+        situation_->setText(lessonId(scenario) + QStringLiteral(" · ") + fromUtf8(scenario.name)
+            + QStringLiteral("\n运行前预测：") + fromUtf8(guide.prediction)
+            + QStringLiteral("\n先改特性示例：") + fromUtf8(guide.experiment)
+            + QStringLiteral("\n接着做右侧场景：") + fromUtf8(scenario.situation));
+        break;
+    }
 
     const QString directory = exampleDirectory(scenario);
     QFile example(QDir(directory).filePath(QStringLiteral("article_demo.hpp")));

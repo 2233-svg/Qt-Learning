@@ -32,7 +32,8 @@
     "tests/*.cpp",
     "tests/**/*.cpp",
     "tls/*.cpp",
-    "tls/**/*.cpp"
+    "tls/**/*.cpp",
+    "workbench/课程设计.md"
   ],
   "lessons": [
     {
@@ -42,14 +43,17 @@
       "exercise": "更改短消息，比较载荷长度和编码总长度。",
       "prediction": "空消息的载荷是 0 字节，它的编码也是 0 字节吗？",
       "expected": "编码增加长度头，解码完整消息得到原值。",
-      "section": "正常路径",
+      "section": "1 · 格式与正常路径",
       "extra": [
         "src/frame.cpp"
       ],
       "include": [
         "include"
       ],
-      "source": "workbench/lessons/length.cpp"
+      "source": "workbench/lessons/length.cpp",
+      "practice": [
+        "tests/security_tests.cpp"
+      ]
     },
     {
       "id": "bounds",
@@ -58,8 +62,87 @@
       "exercise": "把 minimum 改为 3，检查哪组输入满足前置条件。",
       "prediction": "当输入长度刚好等于最低要求时，应该进入读取分支吗？",
       "expected": "只有达到最小长度的输入才会进入读取分支。",
-      "section": "拒绝条件",
-      "source": "workbench/lessons/bounds.cpp"
+      "section": "2 · 长度与边界",
+      "source": "workbench/lessons/bounds.cpp",
+      "practice": [
+        "tests/security_tests.cpp"
+      ]
+    },
+    {
+      "id": "truncated",
+      "title": "截断的每个位置都应该拒绝",
+      "section": "2 · 长度与边界",
+      "goal": "对原解码器依次传入不同前缀，直到完整输入。",
+      "exercise": "将 payload 改成更长文本，对照首次被接受的位置。",
+      "prediction": "只有长度头而没有正文能算完整吗？",
+      "expected": "只有传入全部 7 字节才解出 abc。",
+      "source": "workbench/lessons/truncated.cpp",
+      "include": [
+        "include"
+      ],
+      "extra": [
+        "src/frame.cpp"
+      ],
+      "practice": [
+        "tests/security_tests.cpp"
+      ]
+    },
+    {
+      "id": "trailing-bytes",
+      "title": "完整一帧之后还有多余字节",
+      "section": "2 · 长度与边界",
+      "goal": "区别恰好一帧接口和流式解码器接口。",
+      "exercise": "将 appendExtra 改成 false，观察同一帧能否解出。",
+      "prediction": "忽略尾随字节会违背这个 decode 的哪项约定？",
+      "expected": "默认附加字节被拒绝，原始一帧可以解码。",
+      "source": "workbench/lessons/trailing-bytes.cpp",
+      "include": [
+        "include"
+      ],
+      "extra": [
+        "src/frame.cpp"
+      ],
+      "practice": [
+        "tests/security_tests.cpp"
+      ]
+    },
+    {
+      "id": "payload-limit",
+      "title": "在分配前限制声明长度",
+      "section": "3 · 资源上限与回归",
+      "goal": "将巨大声明头交给原解码器，避免按不可信长度先分配。",
+      "exercise": "把 header 改成四个 0，再对照空消息。",
+      "prediction": "四个头字节能要求程序分配四十亿字节吗？",
+      "expected": "FF FF FF FF 被拒绝；全 0 是合法空载荷。",
+      "source": "workbench/lessons/payload-limit.cpp",
+      "include": [
+        "include"
+      ],
+      "extra": [
+        "src/frame.cpp"
+      ],
+      "practice": [
+        "tests/security_tests.cpp"
+      ]
+    },
+    {
+      "id": "round-trip",
+      "title": "用往返性质检查多种输入",
+      "section": "3 · 资源上限与回归",
+      "goal": "对空串、NUL 和普通文本验证 decode(encode(x)) 等于 x。",
+      "exercise": "在 inputs 中加入中文，核对按字节的长度。",
+      "prediction": "含 NUL 的字符串能用 strlen 得到完整长度吗？",
+      "expected": "三组输入都逐字节还原；中间 NUL 不截断正文。",
+      "source": "workbench/lessons/round-trip.cpp",
+      "include": [
+        "include"
+      ],
+      "extra": [
+        "src/frame.cpp"
+      ],
+      "practice": [
+        "tests/security_tests.cpp"
+      ]
     }
   ]
 }

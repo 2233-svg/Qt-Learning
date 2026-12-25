@@ -2,7 +2,7 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice networking -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-networking/Debug/Debug/networking_practice.exe`。
 
-这一组先看本机 UDP 收发和接收缓冲区，再读原有双端网络项目。需要交互的服务端按原说明分端运行。
+工作台现有 **7 节引导**，按“预测 → 改一处 → 观察 → 独立做原题”推进。[课程设计与原题衔接](workbench/课程设计.md)列出每节目标和对应任务。
 
 一套可在 Windows（Winsock）和 Linux/macOS（BSD sockets）上编译的 C++17 socket 练习。先运行示例，再按每节的任务改造；网络编程的核心是理解字节流、连接生命周期、错误处理和并发，而不是只记 API。
 

@@ -76,7 +76,8 @@
     "docs/**/*.md",
     "include/**/*.hpp",
     "README.md",
-    "tools/**/*.ps1"
+    "tools/**/*.ps1",
+    "workbench/课程设计.md"
   ],
   "lessons": [
     {
@@ -86,11 +87,14 @@
       "exercise": "把 move 的 y 从 -1 改成 3，对照亮点落在起点的哪一侧。",
       "prediction": "从 (1, 2) 加上 (3, -1)，新位置在哪里？",
       "expected": "默认 x 增加 3，y 减少 1。",
-      "section": "位置更新",
+      "section": "1 · 数学与时间",
       "include": [
         "include"
       ],
-      "source": "workbench/lessons/vector.cpp"
+      "source": "workbench/lessons/vector.cpp",
+      "practice": [
+        "01-game-math/main.cpp"
+      ]
     },
     {
       "id": "timestep",
@@ -99,11 +103,126 @@
       "exercise": "对比一帧 0.01 秒和一帧 0.04 秒触发的更新次数。",
       "prediction": "一次渲染比上一次晚很多，游戏逻辑该执行几次更新？",
       "expected": "各次渲染间隔不同，但逻辑每次更新都用同一个 dt。",
-      "section": "逻辑时间步",
+      "section": "1 · 数学与时间",
       "include": [
         "include"
       ],
-      "source": "workbench/lessons/timestep.cpp"
+      "source": "workbench/lessons/timestep.cpp",
+      "practice": [
+        "02-fixed-step/main.cpp"
+      ]
+    },
+    {
+      "id": "cooldown",
+      "title": "发射、冷却与再次发射",
+      "section": "2 · 战斗与状态",
+      "goal": "实际调用原 Fighter，检查连续操作的状态前置条件。",
+      "exercise": "把 elapsed 改成 0.1，比较第三次发射。",
+      "prediction": "等待时间小于冷却时长，第三次能发射吗？",
+      "expected": "默认第一次成功、立即再试失败，推进 0.2 秒后成功。",
+      "source": "workbench/lessons/cooldown.cpp",
+      "include": [
+        "include"
+      ],
+      "practice": [
+        "03-combat-inventory/main.cpp"
+      ]
+    },
+    {
+      "id": "inventory",
+      "title": "购买失败不扣钱也不加物品",
+      "section": "2 · 战斗与状态",
+      "goal": "使用原 Inventory 验证容量、余额和原子状态变更。",
+      "exercise": "将 price 改成 30，比较首次购买前后余额。",
+      "prediction": "余额不足时能先扣钱再补回来吗？",
+      "expected": "默认每个 5 元，最多买 3 个，余 5 元；第 4 个被拒绝。",
+      "source": "workbench/lessons/inventory.cpp",
+      "include": [
+        "include"
+      ],
+      "practice": [
+        "03-combat-inventory/main.cpp"
+      ]
+    },
+    {
+      "id": "path",
+      "title": "绕墙寻路和无路可走",
+      "section": "3 · 寻路与同步",
+      "goal": "实际调用原 A*，输出路径节点，并验证障碍改变结果。",
+      "exercise": "把第二行中间的点改成墙，比较路径是否存在。",
+      "prediction": "返回空路径与起终点相同是什么区别？",
+      "expected": "默认路径绕过上方墙；封死通道后无路径。",
+      "source": "workbench/lessons/path.cpp",
+      "include": [
+        "include"
+      ],
+      "practice": [
+        "04-grid-pathfinding/main.cpp"
+      ]
+    },
+    {
+      "id": "snapshot",
+      "title": "丢弃旧包并在两帧之间插值",
+      "section": "3 · 寻路与同步",
+      "goal": "使用原 SnapshotBuffer 核对乱序拒绝、插值和断流保持。",
+      "exercise": "将 renderTick 改为 30，观察超过最后快照时的位置。",
+      "prediction": "旧包后到会把位置拉回去吗？",
+      "expected": "默认旧 tick 9 被拒绝；tick 15 的 x 为 5；tick 30 保持 x 为 10。",
+      "source": "workbench/lessons/snapshot.cpp",
+      "include": [
+        "include"
+      ],
+      "practice": [
+        "05-snapshot-sync/main.cpp"
+      ]
+    },
+    {
+      "id": "pool-handle",
+      "title": "同一槽位再次使用也不是同一对象",
+      "section": "4 · 资源与竞技场",
+      "goal": "调用原对象池，用 generation 拒绝释放后的旧句柄。",
+      "exercise": "将容量从 1 改成 2，观察仍然复用哪个空槽。",
+      "prediction": "槽位下标一样，旧句柄可以访问新对象吗？",
+      "expected": "默认复用同一槽位；旧句柄为空，新句柄读到 20。",
+      "source": "workbench/lessons/pool-handle.cpp",
+      "include": [
+        "include"
+      ],
+      "practice": [
+        "06-object-pool/main.cpp"
+      ]
+    },
+    {
+      "id": "collision",
+      "title": "快速运动不能只检查终点",
+      "section": "4 · 资源与竞技场",
+      "goal": "调用原线段与圆碰撞，比较穿过目标和偏离目标。",
+      "exercise": "将 y 改成 3，观察命中状态。",
+      "prediction": "子弹起点终点都不在圆内，是否可能仍穿过圆？",
+      "expected": "默认从左到右穿过半径 1 的圆，命中；y 为 3 时未命中。",
+      "source": "workbench/lessons/collision.cpp",
+      "include": [
+        "include"
+      ],
+      "practice": [
+        "07-qt-arena/rules_test.cpp"
+      ]
+    },
+    {
+      "id": "arena-end",
+      "title": "终局以后不再推进战局",
+      "section": "4 · 资源与竞技场",
+      "goal": "调用原 Arena，验证死亡后的终态不可继续推进。",
+      "exercise": "将 hp 改成 100，比较第一次与第二次 tick 的 elapsed。",
+      "prediction": "显示失败以后继续 tick，会再次移动角色吗？",
+      "expected": "默认第一次 tick 转为 lost，后续时间不再增加。",
+      "source": "workbench/lessons/arena-end.cpp",
+      "include": [
+        "include"
+      ],
+      "practice": [
+        "07-qt-arena/rules_test.cpp"
+      ]
     }
   ]
 }

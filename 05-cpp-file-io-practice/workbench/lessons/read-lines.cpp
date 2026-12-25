@@ -1,0 +1,30 @@
+#include "lesson_trace.hpp"
+#include "practice_paths.h"
+
+#include <filesystem>
+#include <fstream>
+
+int main()
+{
+    const auto root = std::filesystem::u8path(IO_PRACTICE_DATA_DIR_UTF8);
+    const char* sample = "lines_utf8.txt";
+    std::ifstream input(root / "text" / sample, std::ios::binary);
+    if (!input) {
+        lesson::check(false, "无法打开输入文件", {{"文件", sample}});
+        return 1;
+    }
+
+    int lines = 0;
+    int empty = 0;
+    std::string line;
+    while (std::getline(input, line)) {
+        ++lines;
+        empty += line.empty();
+        // 加方括号，方便看出空行和首尾空格。
+        lesson::step("成功读到一行", {{"行号", lesson::number(lines)}, {"内容", "[" + line + "]"},
+            {"字节数", lesson::number(line.size())}});
+    }
+    lesson::check(input.eof() && !input.bad(), "统计完成",
+        {{"总行数", lesson::number(lines)}, {"空行数", lesson::number(empty)}});
+    return input.eof() && !input.bad() ? 0 : 1;
+}

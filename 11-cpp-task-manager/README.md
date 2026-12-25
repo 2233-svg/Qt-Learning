@@ -2,7 +2,7 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice tasks -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-tasks/Debug/Debug/tasks_practice.exe`。
 
-这一组按任务字段和状态变化练添加与标记完成，原任务管理器的自检仍使用隔离数据。
+工作台现有 **6 节引导**，按“预测 → 改一处 → 观察 → 独立做原题”推进。[课程设计与原题衔接](workbench/课程设计.md)列出每节目标和对应任务。
 
 把算法练习之外的工程能力组合成一个可运行 CLI：`add/list/done/remove`、可配置数据库路径、严格的输入验证、有限文件/行/标题/记录大小、引号安全文本格式、临时文件写入后原子替换、操作日志、错误分类和重启后持久化。数据库行格式为 `id status "quoted title"`；损坏数据会拒绝启动，不静默覆盖。
 

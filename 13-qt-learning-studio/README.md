@@ -2,7 +2,7 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice studio -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-studio/Debug/Debug/studio_practice.exe`。
 
-这个练习入口提供空窗口和会话模型观察，原课程的界面设计、手敲顺序和主工程保持自己的节奏。
+工作台现有 **9 节引导**，按“预测 → 改一处 → 观察 → 独立做原题”推进。[课程设计与原题衔接](workbench/课程设计.md)列出每节目标和对应任务。
 
 这是一个学习工程，不是交付给你直接运行的成品。`src/` 只保留能编译的空窗口骨架和待完成文件；第 01–16 课的完整实现代码按阶段写在 `docs/` 中。请先看设计参考，再逐课阅读、理解并亲手输入，不要把整段代码一次性复制进工程。
 

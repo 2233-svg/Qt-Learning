@@ -55,7 +55,8 @@
     "src/**/*.cpp",
     "tests/*.cpp",
     "tests/**/*.cpp",
-    "vcpkg.json"
+    "vcpkg.json",
+    "workbench/课程设计.md"
   ],
   "lessons": [
     {
@@ -65,14 +66,69 @@
       "exercise": "将 99 改成仓库规则不接受的输入。",
       "prediction": "解析 `bad` 失败时，输出参数里原来的数字能当做新结果用吗？",
       "expected": "两个输入各出一帧，不能把失败值当成有效分数。",
-      "section": "库接口",
+      "section": "1 · 接口与实现",
       "extra": [
         "src/math.cpp"
       ],
       "include": [
         "include"
       ],
-      "source": "workbench/lessons/library.cpp"
+      "source": "workbench/lessons/library.cpp",
+      "practice": [
+        "examples/consumer.cpp",
+        "CMakeLists.txt"
+      ]
+    },
+    {
+      "id": "checked-add",
+      "title": "库接口如何报告溢出",
+      "section": "1 · 接口与实现",
+      "goal": "调用原库的 checked_add，检查成功标志后才使用输出。",
+      "exercise": "将 left 改成 20，再比较结果是否有效。",
+      "prediction": "输出参数还保留旧值时，能代表本次调用结果吗？",
+      "expected": "默认最大 int64 加 1 失败；20 加 1 返回 21。",
+      "source": "workbench/lessons/checked-add.cpp",
+      "include": [
+        "include"
+      ],
+      "extra": [
+        "src/math.cpp"
+      ],
+      "practice": [
+        "tests/core_tests.cpp"
+      ]
+    },
+    {
+      "id": "parse-boundaries",
+      "title": "给公共接口列出边界表",
+      "section": "1 · 接口与实现",
+      "goal": "用原 parse_score 的规则逐项探测边界和多余字符。",
+      "exercise": "在 cases 里加上 101 与 50x，运行后分类。",
+      "prediction": "只解析到开头数字算成功吗？",
+      "expected": "0、100 合法；空、-1、101、50x 均被拒绝。",
+      "source": "workbench/lessons/parse-boundaries.cpp",
+      "include": [
+        "include"
+      ],
+      "extra": [
+        "src/math.cpp"
+      ],
+      "practice": [
+        "tests/core_tests.cpp"
+      ]
+    },
+    {
+      "id": "operation-count",
+      "title": "先比较结果，再比较工作量",
+      "section": "2 · 验证与测量",
+      "goal": "给线性查找统计实际比较次数，避免把耗时当成正确性。",
+      "exercise": "将 target 改成 1 或 9，对照比较次数。",
+      "prediction": "没有找到目标为什么需要比较所有元素？",
+      "expected": "默认找到 7 用 4 次比较；1 用 1 次，9 用 4 次但未命中。",
+      "source": "workbench/lessons/operation-count.cpp",
+      "practice": [
+        "examples/algorithm_benchmark.cpp"
+      ]
     },
     {
       "id": "dependencies",
@@ -81,8 +137,12 @@
       "exercise": "先判断如果库变了，最终消费者为什么要重新链接。",
       "prediction": "只改库的实现文件，源码、库和消费者三者中哪些需要重建或重新链接？",
       "expected": "依次显示源文件到库、库到消费者的关系。",
-      "section": "构建依赖图",
-      "source": "workbench/lessons/dependencies.cpp"
+      "section": "3 · 构建与交付",
+      "source": "workbench/lessons/dependencies.cpp",
+      "practice": [
+        "examples/consumer.cpp",
+        "CMakeLists.txt"
+      ]
     }
   ]
 }

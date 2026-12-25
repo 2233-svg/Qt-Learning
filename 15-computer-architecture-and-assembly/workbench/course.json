@@ -38,7 +38,8 @@
     "include/**/*.hpp",
     "lessons.json",
     "README.md",
-    "tools/**/*.ps1"
+    "tools/**/*.ps1",
+    "workbench/课程设计.md"
   ],
   "collection": "architecture",
   "lessons": [
@@ -50,8 +51,11 @@
       "prediction": "十进制 13 写成二进制时，哪几个下标对应 1？",
       "inputLabel": "待拆分的数",
       "expected": "默认 5 的第 0、2 位为 1。",
-      "section": "数字表示",
-      "source": "workbench/lessons/bits.cpp"
+      "section": "1 · 表示与运算",
+      "source": "workbench/lessons/bits.cpp",
+      "practice": [
+        "01-number-representation/main.cpp"
+      ]
     },
     {
       "id": "memory",
@@ -60,8 +64,155 @@
       "exercise": "修改十六进制常量，预测哪几个字节变化。",
       "prediction": "多字节整数的最低有效字节，在本机最先看到还是最后看到？",
       "expected": "画布展示本机内存顺序，常见 x64 从最低有效字节开始。",
-      "section": "内存字节",
-      "source": "workbench/lessons/memory.cpp"
+      "section": "1 · 表示与运算",
+      "source": "workbench/lessons/memory.cpp",
+      "practice": [
+        "03-memory-layout/main.cpp"
+      ]
+    },
+    {
+      "id": "carry",
+      "title": "八位加法的结果与进位",
+      "section": "1 · 表示与运算",
+      "goal": "先用宽类型计算，再区分低八位结果和进位。",
+      "exercise": "把 a 改为 127、b 改为 1，对照进位与符号溢出。",
+      "prediction": "无符号进位和有符号溢出是同一件事吗？",
+      "expected": "255+1 的低八位为 0，进位为真，有符号溢出为假。",
+      "source": "workbench/lessons/carry.cpp",
+      "practice": [
+        "02-logic-and-alu/main.cpp"
+      ]
+    },
+    {
+      "id": "float-spacing",
+      "title": "浮点数的相邻间距不是固定的",
+      "section": "1 · 表示与运算",
+      "goal": "使用 nextafter 观察不同数量级的 float 精度。",
+      "exercise": "把 value 改成 1.0f，再看下一浮点数的差。",
+      "prediction": "在足够大的 float 上加 1 一定变大吗？",
+      "expected": "16777216 的下一 float 相差 2，加 1 后仍等于原数。",
+      "source": "workbench/lessons/float-spacing.cpp",
+      "practice": [
+        "04-floating-point/main.cpp"
+      ]
+    },
+    {
+      "id": "cpu-step",
+      "title": "指令指针决定下一条指令",
+      "section": "2 · 指令与执行",
+      "goal": "构造三条微型指令，逐步记录 PC 与累加器。",
+      "exercise": "将第二个操作数从 2 改成 4，预测每步状态。",
+      "prediction": "取指以后 PC 为什么要前进？",
+      "expected": "执行装入 3、加 2、停机，累加器为 5。",
+      "source": "workbench/lessons/cpu-step.cpp",
+      "practice": [
+        "05-fetch-decode-execute/main.cpp"
+      ]
+    },
+    {
+      "id": "forwarding",
+      "title": "后条指令需要尚未写回的结果",
+      "section": "2 · 指令与执行",
+      "goal": "用一个依赖关系比较寄存器旧值和前递的新值。",
+      "exercise": "将 forwarding 改成 false，对照结果为何错误；再在原课加入停顿。",
+      "prediction": "禁用前递时，正确处理应直接读旧值还是等待？",
+      "expected": "默认使用前递值 7 得到 8；直接读旧值会错误得到 1。",
+      "source": "workbench/lessons/forwarding.cpp",
+      "practice": [
+        "06-pipeline-hazards/main.cpp"
+      ]
+    },
+    {
+      "id": "cache-tags",
+      "title": "同一槽位不等于同一缓存块",
+      "section": "3 · 缓存、页表与 I/O",
+      "goal": "模拟直接映射缓存，比较索引与 tag。",
+      "exercise": "将地址序列改为 0、1、2、3，比较命中数。",
+      "prediction": "地址 0 与 8 映射到同一槽，是否代表缓存命中？",
+      "expected": "默认 0、1、8、0：一次命中、三次失效。",
+      "source": "workbench/lessons/cache-tags.cpp",
+      "practice": [
+        "07-cache-locality/main.cpp"
+      ]
+    },
+    {
+      "id": "page-translation",
+      "title": "页号、页内偏移与写权限",
+      "section": "3 · 缓存、页表与 I/O",
+      "goal": "先检查页是否映射及权限，再合成物理地址。",
+      "exercise": "将 write 改成 true；再将 virtualAddress 改成 520。",
+      "prediction": "物理页存在时，写操作一定被允许吗？",
+      "expected": "默认虚拟地址 300 映射到物理 812；写只读页或访问未映射页被拒绝。",
+      "source": "workbench/lessons/page-translation.cpp",
+      "practice": [
+        "08-virtual-memory/main.cpp"
+      ]
+    },
+    {
+      "id": "interrupt",
+      "title": "中断待处理位与清除",
+      "section": "3 · 缓存、页表与 I/O",
+      "goal": "通过设备状态模拟事件到达、处理和确认。",
+      "exercise": "将 acknowledge 改成 false，比较同一事件被处理几次。",
+      "prediction": "处理函数执行过就等于硬件待处理位自动清除吗？",
+      "expected": "默认一次处理；不确认则每轮都仍看到待处理。",
+      "source": "workbench/lessons/interrupt.cpp",
+      "practice": [
+        "09-io-and-interrupts/main.cpp"
+      ]
+    },
+    {
+      "id": "zero-extension",
+      "title": "写低 32 位后的零扩展模型",
+      "section": "4 · 连接真实汇编",
+      "goal": "用明确的整数转换预测 x64 写 32 位寄存器的行为，再去原汇编验证。",
+      "exercise": "将 low 改成 0x80000000u，对照无符号扩展。",
+      "prediction": "零扩展和保留高 32 位是一样的吗？",
+      "expected": "模型结果为 4294967295；原课通过真实指令验证。",
+      "source": "workbench/lessons/zero-extension.cpp",
+      "practice": [
+        "10-asm-registers/main.cpp"
+      ]
+    },
+    {
+      "id": "loop-branch",
+      "title": "条件跳转前先确定退出条件",
+      "section": "4 · 连接真实汇编",
+      "goal": "用有界循环跟踪计数和累加，为原汇编分支建立对照。",
+      "exercise": "把 count 改成 0 或 4，先预测循环次数。",
+      "prediction": "计数为 0 时应该先做一次累加吗？",
+      "expected": "默认累加 3、2、1 得到 6；0 次循环保持 0。",
+      "source": "workbench/lessons/loop-branch.cpp",
+      "practice": [
+        "11-asm-branches-and-loops/main.cpp"
+      ]
+    },
+    {
+      "id": "array-stride",
+      "title": "下标与元素字节大小共同决定地址",
+      "section": "4 · 连接真实汇编",
+      "goal": "以字节偏移验证数组元素地址，不假定 int 一定四字节。",
+      "exercise": "把元素类型换成 double，对照相邻元素间距。",
+      "prediction": "下标加一等于地址数值加一字节吗？",
+      "expected": "每个偏移等于下标乘 sizeof(int)。",
+      "source": "workbench/lessons/array-stride.cpp",
+      "practice": [
+        "12-asm-memory-and-arrays/main.cpp"
+      ]
+    },
+    {
+      "id": "call-value",
+      "title": "函数边界上的参数与返回值",
+      "section": "4 · 连接真实汇编",
+      "goal": "先确定函数的可见行为，再在原工程检查调用约定与反汇编。",
+      "exercise": "把第二个参数从 4 改成 8，比较调用前后 a。",
+      "prediction": "参数按值传入时，函数内部赋值会修改调用方吗？",
+      "expected": "默认返回 7，调用方 a 仍为 3；寄存器和栈位置要在原汇编中验证。",
+      "source": "workbench/lessons/call-value.cpp",
+      "practice": [
+        "13-asm-calling-convention/main.cpp",
+        "14-cpp-to-assembly/main.cpp"
+      ]
     }
   ]
 }

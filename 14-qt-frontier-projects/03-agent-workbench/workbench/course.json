@@ -27,7 +27,8 @@
     "src/**/*.cpp",
     "src/**/*.h",
     "tests/*.cpp",
-    "tests/**/*.cpp"
+    "tests/**/*.cpp",
+    "workbench/课程设计.md"
   ],
   "lessons": [
     {
@@ -37,14 +38,36 @@
       "exercise": "修改 reportPriority，观察箭头起点和两个节点实际排入计划的先后。",
       "prediction": "报告节点优先级再高，能排在它依赖的准备节点前面吗？",
       "expected": "准备节点先出现，依赖它的报告节点后出现。",
-      "section": "依赖顺序",
+      "section": "1 · 依赖与就绪队列",
       "extra": [
         "src/workflow.cpp"
       ],
       "include": [
         "src"
       ],
-      "source": "workbench/lessons/plan.cpp"
+      "source": "workbench/lessons/plan.cpp",
+      "practice": [
+        "tests/workflow_tests.cpp"
+      ]
+    },
+    {
+      "id": "ready-priority",
+      "title": "优先级只比较已经就绪的节点",
+      "section": "1 · 依赖与就绪队列",
+      "goal": "调用原规划器，对照独立节点优先级与依赖约束。",
+      "exercise": "将 bPriority 从 8 改成 0，观察前两项。",
+      "prediction": "依赖未完成的最高优先级节点能插队吗？",
+      "expected": "默认 b、a、c；c 必须等 a 完成。",
+      "source": "workbench/lessons/ready-priority.cpp",
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/workflow.cpp"
+      ],
+      "practice": [
+        "tests/workflow_tests.cpp"
+      ]
     },
     {
       "id": "invalid-plan",
@@ -53,14 +76,74 @@
       "exercise": "把 prerequisite 从 missing 改为列表里已有的 prepare，再运行。",
       "prediction": "已提供两个节点，依赖名称对不上时为什么仍无法安排报告？",
       "expected": "默认规划失败，并返回错误原因。",
-      "section": "计划校验",
+      "section": "2 · 规划失败与恢复",
       "extra": [
         "src/workflow.cpp"
       ],
       "include": [
         "src"
       ],
-      "source": "workbench/lessons/invalid-plan.cpp"
+      "source": "workbench/lessons/invalid-plan.cpp",
+      "practice": [
+        "tests/workflow_tests.cpp"
+      ]
+    },
+    {
+      "id": "cycle",
+      "title": "两个节点互相等待",
+      "section": "2 · 规划失败与恢复",
+      "goal": "调用原规划器区分依赖存在和依赖可完成。",
+      "exercise": "移除 b 的依赖 a，观察计划恢复。",
+      "prediction": "两个名字都存在，为什么仍不能安排？",
+      "expected": "默认报告环；移除一条依赖后可以完成。",
+      "source": "workbench/lessons/cycle.cpp",
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/workflow.cpp"
+      ],
+      "practice": [
+        "tests/workflow_tests.cpp"
+      ]
+    },
+    {
+      "id": "duplicate-node",
+      "title": "节点标签相同与 ID 相同",
+      "section": "2 · 规划失败与恢复",
+      "goal": "用唯一 ID 标识节点，拒绝重复节点键。",
+      "exercise": "把第二个 ID 改成 b，保留相同标签。",
+      "prediction": "两个相同标题可以是两项不同任务吗？",
+      "expected": "默认重复 ID 被拒绝；不同 ID、同标签可以排序。",
+      "source": "workbench/lessons/duplicate-node.cpp",
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/workflow.cpp"
+      ],
+      "practice": [
+        "tests/workflow_tests.cpp"
+      ]
+    },
+    {
+      "id": "join-dependencies",
+      "title": "等两个分支都完成再汇总",
+      "section": "3 · 综合工作流",
+      "goal": "观察菱形依赖下，汇总节点等待所有前置。",
+      "exercise": "去掉 report 对 b 的依赖，比较可能的顺序。",
+      "prediction": "完成其中一个依赖就能运行汇总吗？",
+      "expected": "prepare 最先，report 最后，中间两个分支各执行一次。",
+      "source": "workbench/lessons/join-dependencies.cpp",
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/workflow.cpp"
+      ],
+      "practice": [
+        "tests/workflow_tests.cpp"
+      ]
     }
   ]
 }

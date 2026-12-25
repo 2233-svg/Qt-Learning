@@ -16,7 +16,8 @@
     "seed/**/*.md",
     "seed/TODO.md",
     "seed/tools/**/*.ps1",
-    "tools/**/*.ps1"
+    "tools/**/*.ps1",
+    "workbench/课程设计.md"
   ],
   "lessons": [
     {
@@ -26,11 +27,52 @@
       "exercise": "把 add 那行暂时注释，再比较两帧。",
       "prediction": "同一个文件先创建再暂存，`git status --short` 会如何区分两次状态？",
       "expected": "未跟踪的 ?? 会在暂存后变成 A。",
-      "section": "工作区与暂存",
+      "section": "1 · 工作区、暂存与提交",
       "qt": [
         "Core"
       ],
-      "source": "workbench/lessons/status.cpp"
+      "source": "workbench/lessons/status.cpp",
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
+    },
+    {
+      "id": "diff-staged",
+      "title": "同一文件的三个版本",
+      "section": "1 · 工作区、暂存与提交",
+      "goal": "对照 HEAD、暂存区和工作区，明确两种 diff 比较谁。",
+      "exercise": "把 editAfterStaging 改成 false，再看两份 diff。",
+      "prediction": "暂存之后继续编辑，下一次 commit 会保存第二版还是第三版？",
+      "expected": "默认暂存 second、工作区 third；关闭再次编辑后未暂存 diff 为空。",
+      "source": "workbench/lessons/diff-staged.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
+    },
+    {
+      "id": "restore-index",
+      "title": "撤销暂存后编辑还在吗",
+      "section": "1 · 工作区、暂存与提交",
+      "goal": "只恢复 index，保留尚未提交的编辑。",
+      "exercise": "将 unstage 改成 false，比较暂存内容与工作区差异。",
+      "prediction": "把暂存区还原成 HEAD，工作区会一起丢失吗？",
+      "expected": "默认撤销暂存但保留工作区修改。",
+      "source": "workbench/lessons/restore-index.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
     },
     {
       "id": "branches",
@@ -39,8 +81,277 @@
       "exercise": "将 feature 的父提交从 0 改成 1，比较分叉与线性历史。",
       "prediction": "如果 feature 接在 main 的提交后面，两个分支还有独立的分叉点吗？",
       "expected": "默认两条分支各有一个提交，都来自共同祖先。",
-      "section": "分支与提交",
-      "source": "workbench/lessons/branches.cpp"
+      "section": "2 · 分支、合并与恢复",
+      "source": "workbench/lessons/branches.cpp",
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
+    },
+    {
+      "id": "merge-conflict",
+      "title": "制造、定位并解决同一行冲突",
+      "section": "2 · 分支、合并与恢复",
+      "goal": "在一次性仓库经历真实合并冲突、编辑、暂存和提交。",
+      "exercise": "把 resolve 改成 false，比较未合并路径。",
+      "prediction": "写好合并内容以后，为什么仍需要 add？",
+      "expected": "默认先出现 UU，解决并提交后状态为空。",
+      "source": "workbench/lessons/merge-conflict.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
+    },
+    {
+      "id": "undo-commit",
+      "title": "用新提交撤销一笔改动",
+      "section": "3 · 历史操作与协作",
+      "goal": "实际运行 revert，观察内容恢复但历史保留。",
+      "exercise": "把 undo 改成 false，比较日志行数和 HEAD 内容。",
+      "prediction": "revert 后原来的错误提交还在历史里吗？",
+      "expected": "默认内容回到 base，历史包含 base、change 和 revert 三笔提交。",
+      "source": "workbench/lessons/undo-commit.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
+    },
+    {
+      "id": "ignore",
+      "title": "忽略规则只影响未跟踪文件",
+      "section": "3 · 历史操作与协作",
+      "goal": "区分已跟踪内容和新文件的忽略行为。",
+      "exercise": "把规则 note.txt 改成 other.txt，对照两份状态。",
+      "prediction": "已提交过的文件写进 gitignore 后会停止跟踪吗？",
+      "expected": "note.txt 仍显示修改，other.txt 默认未跟踪。",
+      "source": "workbench/lessons/ignore.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
+    },
+    {
+      "id": "stash",
+      "title": "暂时收起编辑再原样恢复",
+      "section": "3 · 历史操作与协作",
+      "goal": "实际保存和恢复未提交的工作。",
+      "exercise": "将 restore 改成 false，比较最后工作区 diff。",
+      "prediction": "stash 后工作区内容变了，编辑是否就丢失了？",
+      "expected": "保存后工作区干净；pop 后恢复 edited 改动。",
+      "source": "workbench/lessons/stash.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
+    },
+    {
+      "id": "rebase",
+      "title": "个人提交重新接到新基线上",
+      "section": "3 · 历史操作与协作",
+      "goal": "实际形成分叉并 rebase；比较提交父节点。",
+      "exercise": "将 replay 改成 false，比较 HEAD 的父提交主题。",
+      "prediction": "rebase 会让原来的提交对象保持相同父节点吗？",
+      "expected": "默认 feature 提交父节点变成 primary update；跳过则仍是 base。",
+      "source": "workbench/lessons/rebase.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
+    },
+    {
+      "id": "fetch",
+      "title": "fetch 更新引用而不改工作区",
+      "section": "3 · 历史操作与协作",
+      "goal": "在临时目录创建本地裸仓库，分别观察远端引用和 HEAD。",
+      "exercise": "将 integrate 改成 true，比较本地 HEAD 与 upstream/main。",
+      "prediction": "fetch 完成是否意味着本地分支已经前进？",
+      "expected": "默认 upstream/main 是 remote update，本地 HEAD 仍是 base；合并后两者一致。",
+      "source": "workbench/lessons/fetch.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
+    },
+    {
+      "id": "tag",
+      "title": "分支前进时标签仍固定在原提交",
+      "section": "3 · 历史操作与协作",
+      "goal": "创建附注标签后再提交，比较两者所指内容。",
+      "exercise": "把 tagFirst 改成 false，观察标签指向哪版内容。",
+      "prediction": "标签会像当前分支那样随 commit 前进吗？",
+      "expected": "默认标签内容 base，HEAD 内容 next；推迟打标签后两者都是 next。",
+      "source": "workbench/lessons/tag.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
+    },
+    {
+      "id": "cherry-pick",
+      "title": "只引入某个提交的改动",
+      "section": "3 · 历史操作与协作",
+      "goal": "从另一分支选择一个提交应用到当前分支。",
+      "exercise": "将 pick 改成 false，比较当前提交内容。",
+      "prediction": "cherry-pick 会同时引入来源分支的所有后续提交吗？",
+      "expected": "默认 note.txt 为 feature；跳过则仍是 base。",
+      "source": "workbench/lessons/cherry-pick.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
+    },
+    {
+      "id": "reflog",
+      "title": "分支移走后从 reflog 找回提交",
+      "section": "3 · 历史操作与协作",
+      "goal": "仅在临时仓库移动分支，并恢复记录下的提交。",
+      "exercise": "将 recover 改成 false，比较 HEAD 内容。",
+      "prediction": "reset 后 log 看不到的提交，reflog 是否还能记录它？",
+      "expected": "默认先回到 base，再通过 HEAD@{1} 找回 saved。",
+      "source": "workbench/lessons/reflog.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
+    },
+    {
+      "id": "bisect",
+      "title": "用已知好坏边界缩小错误提交",
+      "section": "3 · 历史操作与协作",
+      "goal": "让 Git 在四笔提交里二分，并用确定规则标记好坏。",
+      "exercise": "将 badFrom 改成 2，比较最终找到哪笔提交。",
+      "prediction": "一次测试结果能直接判断整个历史上所有提交吗？",
+      "expected": "默认 c3 为首个坏提交；badFrom=2 时找到 c2。",
+      "source": "workbench/lessons/bisect.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
+    },
+    {
+      "id": "worktree",
+      "title": "两个工作树可以保留各自的编辑",
+      "section": "4 · 仓库组织与检查",
+      "goal": "在临时仓库创建第二个工作树，并检查它们的状态隔离。",
+      "exercise": "将 editSecond 改成 false，比较第二个工作树状态。",
+      "prediction": "另一个工作树里的编辑会出现在当前工作区 diff 吗？",
+      "expected": "默认主工作树干净，第二个工作树 note.txt 被修改。",
+      "source": "workbench/lessons/worktree.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
+    },
+    {
+      "id": "submodule",
+      "title": "父仓库记录子模块的哪一版",
+      "section": "4 · 仓库组织与检查",
+      "goal": "仅用本地临时源仓库添加子模块，查看 index 模式和提交号。",
+      "exercise": "将 source 的内容改动并提交后，观察父仓库是否自动更新记录。",
+      "prediction": "子仓库有新提交时，父仓库记录会自动前进吗？",
+      "expected": "父仓库 index 用 160000 记录一个确定提交，gitmodules 保存本地来源。",
+      "source": "workbench/lessons/submodule.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
+    },
+    {
+      "id": "hooks",
+      "title": "提交检查失败时不会生成新提交",
+      "section": "4 · 仓库组织与检查",
+      "goal": "在临时仓库安装最小 pre-commit，检查它如何阻止提交。",
+      "exercise": "将 reject 改成 false，比较提交是否生成。",
+      "prediction": "检查脚本打印了失败但返回 0 能阻止提交吗？",
+      "expected": "默认 Hook 返回 1，HEAD 保持 base；返回 0 时提交成功。",
+      "source": "workbench/lessons/hooks.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
+    },
+    {
+      "id": "sparse",
+      "title": "稀疏检出改变工作区而不删除历史",
+      "section": "4 · 仓库组织与检查",
+      "goal": "选择只检出一个目录，核对未检出的文件仍在提交中。",
+      "exercise": "将选择目录从 a 改成 b，比较两个目录的存在状态。",
+      "prediction": "工作区里看不到 b/file.txt，代表提交里也没有了吗？",
+      "expected": "默认只检出 a，HEAD 中 b/file.txt 内容仍可读取。",
+      "source": "workbench/lessons/sparse.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "practice": [
+        "docs/进阶练习路线.md"
+      ]
     }
   ]
 }

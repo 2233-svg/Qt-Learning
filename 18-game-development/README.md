@@ -2,7 +2,7 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice game -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-game/Debug/Debug/game_practice.exe`。
 
-这一组对照物体位移和固定步长更新的轨迹，再进入原数学、战斗、寻路和规则验证。可玩的 Qt 和 Unreal 内容沿用原工程。
+工作台现有 **9 节引导**，按“预测 → 改一处 → 观察 → 独立做原题”推进。[课程设计与原题衔接](workbench/课程设计.md)列出每节目标和对应任务。
 
 本模块接在已有 C++ / Qt 基础之后，推荐路线见[游戏开发学习路线](../游戏开发学习路线.md)。目标是把已有语言和工程知识用于游戏场景，再迁移到 Unreal。01–06 是可运行的参考实验，07 是可以操作的 Qt 俯视角射击原型，08 是要由你在 Unreal 编辑器中完成的作品任务书。
 

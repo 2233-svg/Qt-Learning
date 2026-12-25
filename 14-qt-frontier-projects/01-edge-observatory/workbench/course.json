@@ -30,7 +30,8 @@
     "src/**/*.cpp",
     "src/**/*.h",
     "tests/*.cpp",
-    "tests/**/*.cpp"
+    "tests/**/*.cpp",
+    "workbench/课程设计.md"
   ],
   "lessons": [
     {
@@ -40,8 +41,11 @@
       "exercise": "修改最后一次读数并检查对应记录。",
       "prediction": "如果最后一个读数增大，前面的采样点会移动吗？",
       "expected": "高亮会跟随本次追加的读数。",
-      "section": "实时样本",
-      "source": "workbench/lessons/samples.cpp"
+      "section": "1 · 采样与趋势",
+      "source": "workbench/lessons/samples.cpp",
+      "practice": [
+        "tests/telemetry_tests.cpp"
+      ]
     },
     {
       "id": "split-frame",
@@ -50,7 +54,7 @@
       "exercise": "把 split 从 2 改成 4，比较每次 feed 后的字节数、完整帧数和载荷。",
       "prediction": "有长度头但载荷还未到齐时，解码器能交付几条记录？",
       "expected": "前半段尚未输出完整帧，后半段到齐后得到一条。",
-      "section": "协议解析",
+      "section": "2 · 解码与资源上限",
       "qt": [
         "Core"
       ],
@@ -60,7 +64,98 @@
       "include": [
         "src"
       ],
-      "source": "workbench/lessons/split-frame.cpp"
+      "source": "workbench/lessons/split-frame.cpp",
+      "practice": [
+        "tests/telemetry_tests.cpp"
+      ]
+    },
+    {
+      "id": "multiple-frames",
+      "title": "一次输入中有两条完整帧",
+      "section": "2 · 解码与资源上限",
+      "goal": "用原 FrameDecoder 提取连续帧而不合并载荷。",
+      "exercise": "截掉最后一字节，观察本次只完成几帧。",
+      "prediction": "一次 feed 可以产出多条消息吗？",
+      "expected": "默认得到 12.5 和 18.0 两条帧；截断时只完成第一帧。",
+      "source": "workbench/lessons/multiple-frames.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/telemetry.cpp"
+      ],
+      "practice": [
+        "tests/telemetry_tests.cpp"
+      ]
+    },
+    {
+      "id": "decoder-reset",
+      "title": "拒绝非法头后开始新会话",
+      "section": "2 · 解码与资源上限",
+      "goal": "观察原解码器拒绝超长声明并清空无效缓冲。",
+      "exercise": "把 bad 改为 encodeFrame(\"8\")，比较第一步状态。",
+      "prediction": "出错缓冲保留到下一帧会产生什么影响？",
+      "expected": "非法头被拒绝，之后合法帧得到 8。",
+      "source": "workbench/lessons/decoder-reset.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/telemetry.cpp"
+      ],
+      "practice": [
+        "tests/telemetry_tests.cpp"
+      ]
+    },
+    {
+      "id": "reading-parse",
+      "title": "数值读数也有格式和有限性限制",
+      "section": "3 · 读数与告警",
+      "goal": "调用原 parseReading，失败时不使用输出值。",
+      "exercise": "把 12x 改为 12.0，再比较解析状态。",
+      "prediction": "nan 是文本形式的数，能作为有效趋势读数吗？",
+      "expected": "12.5 成功；12x 和 nan 被拒绝。",
+      "source": "workbench/lessons/reading-parse.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/telemetry.cpp"
+      ],
+      "practice": [
+        "tests/telemetry_tests.cpp"
+      ]
+    },
+    {
+      "id": "anomaly",
+      "title": "历史不够时先不判断异常",
+      "section": "3 · 读数与告警",
+      "goal": "调用真实告警规则，对比历史长度与当前偏差。",
+      "exercise": "将 current 改成 10.2，再比较两次判断。",
+      "prediction": "历史只有七个点时，大幅偏离会自动告警吗？",
+      "expected": "七点不告警；补足八点后 11.0 相对 10.0 历史告警。",
+      "source": "workbench/lessons/anomaly.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/telemetry.cpp"
+      ],
+      "practice": [
+        "tests/telemetry_tests.cpp"
+      ]
     }
   ]
 }

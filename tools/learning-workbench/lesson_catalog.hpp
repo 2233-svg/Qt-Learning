@@ -3,6 +3,14 @@
 #include <QList>
 #include <QStringList>
 
+struct LessonEntry;
+
+struct PracticeTarget {
+    QString source;
+    QStringList arguments;
+    bool matches(const LessonEntry& lesson) const;
+};
+
 struct LessonEntry {
     QString id;
     QString section;
@@ -19,6 +27,7 @@ struct LessonEntry {
     QStringList includes;
     QStringList arguments;
     QStringList supersededStarterHashes;
+    QList<PracticeTarget> practiceTargets;
     int standard = 20;
     bool googleTest = false;
     bool sockets = false;

@@ -129,6 +129,26 @@ void MainWindow::buildUi()
     lessonGuide_->setObjectName(QStringLiteral("lessonGuide"));
     lessonGuide_->setTextFormat(Qt::RichText);
     lessonGuide_->setWordWrap(true);
+    lessonGuide_->setTextInteractionFlags(Qt::TextBrowserInteraction);
+    connect(lessonGuide_, &QLabel::linkActivated, this, [this](const QString& link) {
+        if (processStep_ != ProcessStep::None)
+            return;
+        bool valid = false;
+        const int target = link.toInt(&valid);
+        if (!valid)
+            return;
+        for (qsizetype chapter = 0; chapter < curriculum::chapters.size(); ++chapter) {
+            const auto& lessons = curriculum::chapters.at(chapter).lessons;
+            for (qsizetype index = 0; index < lessons.size(); ++index) {
+                if (lessons.at(index).id() == target) {
+                    const QSignalBlocker blockChapterSignals(chapterPicker_);
+                    chapterPicker_->setCurrentIndex(static_cast<int>(chapter));
+                    loadChapter(static_cast<int>(chapter), static_cast<int>(index));
+                    return;
+                }
+            }
+        }
+    });
     layout->addWidget(lessonGuide_);
 
     auto* toolbar = new QWidget(root);
@@ -394,10 +414,21 @@ void MainWindow::loadExampleCode()
     const auto& lesson = curriculum::chapters.at(chapterPicker_->currentIndex())
                              .lessons.at(lessonPicker_->currentIndex());
     loadedLessonId_ = lesson.id();
-    lessonGuide_->setText(QStringLiteral("<b>本课目标</b>　%1<br><b>动手试试</b>　%2<br><b>画布观察</b>　%3")
+    QString guide = QStringLiteral("<b>本课目标</b>　%1<br><b>动手试试</b>　%2<br><b>画布观察</b>　%3")
                               .arg(QString::fromUtf8(lesson.goal).toHtmlEscaped(),
                                    QString::fromUtf8(lesson.exercise).toHtmlEscaped(),
-                                   QString::fromUtf8(lesson.observation).toHtmlEscaped()));
+                                   QString::fromUtf8(lesson.observation).toHtmlEscaped());
+    const auto& chapter = curriculum::chapters.at(chapterPicker_->currentIndex()).lessons;
+    const auto addLink = [&guide, &chapter](int index, const QString& label) {
+        if (index < 0 || index >= chapter.size())
+            return;
+        const auto& target = chapter.at(index);
+        guide += QStringLiteral("<br><b>%1</b> <a style=\"color:#d1c5ea\" href=\"%2\">%3</a>")
+            .arg(label).arg(target.id()).arg(QString::fromUtf8(target.title).toHtmlEscaped());
+    };
+    addLink(lessonPicker_->currentIndex() - 1, QStringLiteral("回看前一步"));
+    addLink(lessonPicker_->currentIndex() + 1, QStringLiteral("接着挑战"));
+    lessonGuide_->setText(guide);
     QFile file(codePath(loadedLessonId_));
     QString source = exampleCode();
     if (file.open(QIODevice::ReadOnly)) {

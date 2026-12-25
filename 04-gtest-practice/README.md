@@ -1,5 +1,7 @@
 # GoogleTest 动手练习
 
+工作台现有 **6 节引导**，按“预测 → 改一处 → 观察 → 独立做原题”推进。[课程设计与原题衔接](workbench/课程设计.md)列出每节目标和对应任务。
+
 从仓库根目录运行 `.\tools\build.ps1 -Practice gtest -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-gtest/Debug/Debug/gtest_practice.exe`。
 
 工作台提供四节可运行的引导课。从 `TEST` 与 `EXPECT_EQ` 开始，依次练习 `TEST_F` 的状态隔离、`TEST_P` 的边界输入、异常和浮点容差。结果区每个测试占一条，能直接查看失败用例、参数和断言差异。

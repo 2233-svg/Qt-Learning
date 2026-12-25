@@ -24,7 +24,8 @@
     "src/**/*.cpp",
     "src/**/*.h",
     "tests/**/*.cpp",
-    "tests/**/*.md"
+    "tests/**/*.md",
+    "workbench/课程设计.md"
   ],
   "lessons": [
     {
@@ -34,11 +35,31 @@
       "exercise": "修改窗口尺寸，观察宽高字段。",
       "prediction": "修改宽度后，标题会跟着改变吗？",
       "expected": "属性反映实际窗口对象的状态。",
-      "section": "界面起步",
+      "section": "1 · 窗口与交互",
       "qt": [
         "Widgets"
       ],
-      "source": "workbench/lessons/widget.cpp"
+      "source": "workbench/lessons/widget.cpp",
+      "practice": [
+        "docs/01-环境与空窗口.md",
+        "docs/02-大模型式界面布局.md"
+      ]
+    },
+    {
+      "id": "send-input",
+      "title": "空白输入不触发发送动作",
+      "section": "1 · 窗口与交互",
+      "goal": "用真实 textChanged 更新按钮可用性，发送入口再验证输入。",
+      "exercise": "将 text 改成只有空格，比较按钮可用与发送次数。",
+      "prediction": "禁用按钮以后，业务入口还需要验证参数吗？",
+      "expected": "默认正文使按钮可用，发送一次；空白输入不发送。",
+      "source": "workbench/lessons/send-input.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "practice": [
+        "docs/03-信号槽与交互.md"
+      ]
     },
     {
       "id": "conversation",
@@ -47,11 +68,109 @@
       "exercise": "在 transcript 加入第三条消息，检查它的行索引和读回的内容。",
       "prediction": "插入两条相同的文本，模型会把它们看成一行吗？",
       "expected": "两条相同文本各占一行，索引为 0 和 1，模型不会自动去重。",
-      "section": "会话状态",
+      "section": "2 · 会话与应用用例",
       "qt": [
         "Core"
       ],
-      "source": "workbench/lessons/conversation.cpp"
+      "source": "workbench/lessons/conversation.cpp",
+      "practice": [
+        "docs/04-课程资料树与ModelView.md",
+        "docs/05-会话与练习任务.md"
+      ]
+    },
+    {
+      "id": "send-state",
+      "title": "只允许合法的发送状态转换",
+      "section": "2 · 会话与应用用例",
+      "goal": "先判断状态，再修改会话；终态不能再次完成。",
+      "exercise": "把 completeTwice 改成 false，比较第二次转换。",
+      "prediction": "已经完成的请求再次到达完成回调时怎么办？",
+      "expected": "第一次 Pending→Sent 成功，第二次被拒绝。",
+      "source": "workbench/lessons/send-state.cpp",
+      "practice": [
+        "docs/05-会话与练习任务.md",
+        "docs/08-SOLID与应用分层.md"
+      ]
+    },
+    {
+      "id": "versioned-json",
+      "title": "会话文件先验证版本再加载",
+      "section": "3 · 文件与数据边界",
+      "goal": "先读取 version 与 messages 类型，合法后再生成状态。",
+      "exercise": "将 version 从 1 改成 2，或将 messages 改为字符串。",
+      "prediction": "JSON 能解析是否意味着当前程序能理解这个版本？",
+      "expected": "默认版本 1 和数组通过；未知版本或错误字段类型被拒绝。",
+      "source": "workbench/lessons/versioned-json.cpp",
+      "qt": [
+        "Core"
+      ],
+      "practice": [
+        "docs/06-文件处理与资料导入.md"
+      ]
+    },
+    {
+      "id": "atomic-save",
+      "title": "取消一次保存后旧文件仍可读",
+      "section": "3 · 文件与数据边界",
+      "goal": "调用 QSaveFile 的 commit 或 cancelWriting，检查正式文件。",
+      "exercise": "将 commit 改成 true，对照正式内容。",
+      "prediction": "写入临时文件就等于替换正式文件了吗？",
+      "expected": "默认取消后仍是 old；提交后变成 new。",
+      "source": "workbench/lessons/atomic-save.cpp",
+      "qt": [
+        "Core"
+      ],
+      "practice": [
+        "docs/06-文件处理与资料导入.md",
+        "docs/11-SQLite本地存储.md"
+      ]
+    },
+    {
+      "id": "stale-result",
+      "title": "取消旧搜索后丢弃迟到结果",
+      "section": "4 · 异步与取消",
+      "goal": "用请求代数区分当前请求和已经过期的返回。",
+      "exercise": "将 incoming 改成 current，观察可见内容是否更新。",
+      "prediction": "旧请求完成得更晚，它应该覆盖新结果吗？",
+      "expected": "默认过期结果被忽略，切到当前代数后才更新。",
+      "source": "workbench/lessons/stale-result.cpp",
+      "practice": [
+        "docs/09-QtNetwork与模型API.md",
+        "docs/10-并发与取消机制.md"
+      ]
+    },
+    {
+      "id": "display-text",
+      "title": "用户文本怎样变成安全的显示文本",
+      "section": "5 · 显示、测试与交付",
+      "goal": "使用 Qt 的 HTML 转义保留用户输入字面内容。",
+      "exercise": "将 text 改为带 & 与尖括号的文本，观察编码。",
+      "prediction": "用户输入的 b 标签是否应该成为界面样式？",
+      "expected": "尖括号和 & 被转义；文本不会作为标签解释。",
+      "source": "workbench/lessons/display-text.cpp",
+      "qt": [
+        "Core"
+      ],
+      "practice": [
+        "docs/12-安全与TLS.md",
+        "docs/13-自动化测试.md",
+        "docs/15-QtQuick与QML.md",
+        "docs/16-CMake部署与维护.md"
+      ]
+    },
+    {
+      "id": "search-count",
+      "title": "目录搜索与性能结论先核对结果",
+      "section": "5 · 显示、测试与交付",
+      "goal": "计算实际匹配集合，再记录扫描量，为后续索引实验准备基线。",
+      "exercise": "把 query 改成 cpp，比较命中数与扫描数。",
+      "prediction": "命中少是否代表扫描工作也少？",
+      "expected": "默认只命中 qt 一项，但仍检查全部三项。",
+      "source": "workbench/lessons/search-count.cpp",
+      "practice": [
+        "docs/07-现代C++11至23.md",
+        "docs/14-算法与性能.md"
+      ]
     }
   ]
 }

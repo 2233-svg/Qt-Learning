@@ -2,7 +2,7 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice git -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-git/Debug/Debug/git_practice.exe`。
 
-这一组先看工作区和暂存区的真实差异，再用提交关系图理解分支。运行使用临时 Git 仓库，不会在课程仓库内创建提交。
+工作台现有 **18 节引导**，按“预测 → 改一处 → 观察 → 独立做原题”推进。[课程设计与原题衔接](workbench/课程设计.md)列出每节目标和对应任务。
 
 这套练习在独立沙盒里学 Git。启动脚本在仓库根目录的 `.build/git-learning/时间戳/` 下创建 `work` 工作仓库和 `remote.git` 本地远端，不改主项目的分支、remote 或全局配置，也不连接 GitHub。`.build/` 已被主项目忽略。
 

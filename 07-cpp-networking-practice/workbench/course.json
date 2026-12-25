@@ -15,7 +15,8 @@
     "include/**/*.hpp",
     "README.md",
     "src/*.cpp",
-    "src/**/*.cpp"
+    "src/**/*.cpp",
+    "workbench/课程设计.md"
   ],
   "lessons": [
     {
@@ -25,11 +26,27 @@
       "exercise": "修改 payload，核对接收侧的内容和字节数。",
       "prediction": "换成一段 UTF-8 中文以后，字符数和收到的字节数还相等吗？",
       "expected": "在本机临时端口发送并收到同一消息。",
-      "section": "实际数据报",
+      "section": "1 · 字节与协议",
       "qt": [
         "Network"
       ],
-      "source": "workbench/lessons/loopback.cpp"
+      "source": "workbench/lessons/loopback.cpp",
+      "practice": [
+        "EXERCISES.md"
+      ]
+    },
+    {
+      "id": "network-order",
+      "title": "长度字段怎样变成四个字节",
+      "section": "1 · 字节与协议",
+      "goal": "显式用大端编码长度，不直接传 C++ 对象布局。",
+      "exercise": "将 length 改成 258，对照每个字节和读回值。",
+      "prediction": "258 的两个非零字节在哪些位置？",
+      "expected": "默认 5 编码为 0、0、0、5；258 编码为 0、0、1、2。",
+      "source": "workbench/lessons/network-order.cpp",
+      "practice": [
+        "EXERCISES.md"
+      ]
     },
     {
       "id": "stream",
@@ -38,8 +55,11 @@
       "exercise": "把分块列表改成只含一个 \"ping\"，对照还缺字节和可交付内容。",
       "prediction": "只有前两字节时，接收端能交付整条消息吗？",
       "expected": "先收到 2 字节，累计 4 字节后才完整。",
-      "section": "分块与边界",
-      "source": "workbench/lessons/stream.cpp"
+      "section": "2 · 接收与分帧",
+      "source": "workbench/lessons/stream.cpp",
+      "practice": [
+        "EXERCISES.md"
+      ]
     },
     {
       "id": "framed-tcp",
@@ -48,11 +68,56 @@
       "exercise": "修改 payload 长度，观察 4 字节头与实际载荷长度的关系。",
       "prediction": "载荷换成更长的文本后，长度头本身会变宽吗？",
       "expected": "服务端读满长度头后再读载荷，响应返回相同消息。",
-      "section": "真实 TCP 协议实验",
+      "section": "2 · 接收与分帧",
       "source": "workbench/lessons/framed-loopback.cpp",
       "sockets": true,
       "include": [
         "include"
+      ],
+      "practice": [
+        "EXERCISES.md"
+      ]
+    },
+    {
+      "id": "line-buffer",
+      "title": "一次收到两行和半行",
+      "section": "2 · 接收与分帧",
+      "goal": "提取所有完整行，并把半行留给下一次接收。",
+      "exercise": "将分块改为 p、ing\\npong\\n；比较交付的消息。",
+      "prediction": "一次 recv 得到两条消息时，只处理一次够吗？",
+      "expected": "先交付 ping，保留 po，随后交付 pong；分块方式不改变消息。",
+      "source": "workbench/lessons/line-buffer.cpp",
+      "practice": [
+        "EXERCISES.md"
+      ]
+    },
+    {
+      "id": "request-id",
+      "title": "响应顺序不同也能找到请求",
+      "section": "3 · 请求与失败",
+      "goal": "通过请求 ID 关联响应，而不是依赖返回次序。",
+      "exercise": "把响应 ID 2 改成 99，观察未知响应的分支。",
+      "prediction": "第二个请求先返回，应该更新第一个请求吗？",
+      "expected": "默认先匹配请求 2，再匹配请求 1；未知 ID 不插入新请求。",
+      "source": "workbench/lessons/request-id.cpp",
+      "practice": [
+        "EXERCISES.md"
+      ]
+    },
+    {
+      "id": "read-outcome",
+      "title": "EOF、超时和数据是不同结果",
+      "section": "3 · 请求与失败",
+      "goal": "通过本机 UDP 的实际等待结果识别超时；零字节数据报仍是消息。",
+      "exercise": "把 sendEmpty 改成 true，比较 pendingDatagrams 与字节数。",
+      "prediction": "0 字节数据报等同于没有数据报吗？",
+      "expected": "默认等待 30ms 后超时；发送空报文后可读，载荷长度为 0。",
+      "source": "workbench/lessons/read-outcome.cpp",
+      "qt": [
+        "Network"
+      ],
+      "practice": [
+        "EXERCISES.md"
       ]
     }
   ]

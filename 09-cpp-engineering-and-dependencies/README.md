@@ -2,7 +2,7 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice engineering -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-engineering/Debug/Debug/engineering_practice.exe`。
 
-这一组把库调用结果和源码、库、消费者的依赖关系放在编译流程旁，用小改动比对组件边界。
+工作台现有 **5 节引导**，按“预测 → 改一处 → 观察 → 独立做原题”推进。[课程设计与原题衔接](workbench/课程设计.md)列出每节目标和对应任务。
 
 本项目将一个小型库 `practice_core` 拆成 public header + implementation，提供 alias target、安装导出、版本兼容 package config、consumer、Preset、CI 和可选 sanitizer。
 

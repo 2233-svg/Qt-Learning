@@ -1,0 +1,1658 @@
+{
+  "git/diff-staged": {
+    "contains": [
+      "second",
+      "third"
+    ],
+    "frames": 2,
+    "mutations": [
+      {
+        "from": "editAfterStaging = true",
+        "to": "editAfterStaging = false",
+        "contains": [
+          "[\"未暂存\", \"\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "git/restore-index": {
+    "contains": [
+      "[\"暂存内容\", \"base\"]"
+    ],
+    "mutations": [
+      {
+        "from": "unstage = true",
+        "to": "unstage = false",
+        "contains": [
+          "[\"暂存内容\", \"keep this edit\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "git/merge-conflict": {
+    "contains": [
+      "[\"未合并\", \"\"]",
+      "UU"
+    ],
+    "mutations": [
+      {
+        "from": "resolve = true",
+        "to": "resolve = false",
+        "contains": [
+          "[\"未合并\", \"note.txt\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "git/undo-commit": {
+    "contains": [
+      "[\"HEAD 内容\", \"base\"]",
+      "Revert"
+    ],
+    "mutations": [
+      {
+        "from": "undo = true",
+        "to": "undo = false",
+        "contains": [
+          "[\"HEAD 内容\", \"change\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "basics/reference": {
+    "contains": [
+      "[\"调用方的 score\", \"7\"]",
+      "[\"调用方的 score\", \"9\"]"
+    ]
+  },
+  "basics/constructor": {
+    "contains": [
+      "[\"first\", \"1\"]",
+      "[\"second\", \"4\"]"
+    ]
+  },
+  "basics/copy": {
+    "contains": [
+      "[\"source.title\", \"原记录\"]",
+      "[\"copy.title\", \"修改后的标题\"]"
+    ],
+    "mutations": [
+      {
+        "from": "editAlias = false",
+        "to": "editAlias = true",
+        "contains": [
+          "[\"source.title\", \"修改后的标题\"]",
+          "[\"copy.title\", \"原记录\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "basics/lifetime": {
+    "contains": [
+      "析构资源对象",
+      "[\"仍在作用域内\", \"外层\"]"
+    ],
+    "frames": 7
+  },
+  "basics/operators": {
+    "contains": [
+      "[\"combined\", \"7\"]",
+      "[\"类共享的调用数\", \"1\"]"
+    ]
+  },
+  "basics/virtual-call": {
+    "contains": [
+      "[\"引用调用\", \"5\"]",
+      "[\"副本调用\", \"10\"]"
+    ]
+  },
+  "basics/checked-access": {
+    "contains": [
+      "捕获越界异常",
+      "[\"元素数\", \"3\"]"
+    ],
+    "mutations": [
+      {
+        "from": "index = 3",
+        "to": "index = 2",
+        "contains": [
+          "读取成功",
+          "[\"值\", \"8\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "basics/ordered-keys": {
+    "contains": [
+      "[\"插入成功\", \"否\"]"
+    ],
+    "frames": 4
+  },
+  "basics/move-owner": {
+    "contains": [
+      "[\"first 非空\", \"否\"]",
+      "[\"second 非空\", \"是\"]"
+    ],
+    "mutations": [
+      {
+        "from": "transfer = true",
+        "to": "transfer = false",
+        "contains": [
+          "[\"first 非空\", \"是\"]",
+          "[\"second 非空\", \"否\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "basics/singleton": {
+    "contains": [
+      "[\"同一地址\", \"是\"]",
+      "[\"first.visits\", \"3\"]"
+    ]
+  },
+  "basics/inheritance": {
+    "contains": [],
+    "frames": 6
+  },
+  "basics/templates": {
+    "contains": [
+      "[\"int\", \"7\"]",
+      "[\"string\", \"zoo\"]"
+    ],
+    "mutations": [
+      {
+        "from": "std::string(\"zoo\")",
+        "to": "std::string(\"apple\")",
+        "contains": [
+          "[\"string\", \"book\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "basics/tree-order": {
+    "contains": [
+      "[\"新增\", \"否\"]",
+      "[\"size\", \"3\"]"
+    ],
+    "frames": 7
+  },
+  "gtest/assert-flow": {
+    "contains": [],
+    "frames": 2,
+    "mutations": [
+      {
+        "from": "input = 2",
+        "to": "input = 0",
+        "contains": [
+          "EXPECT_GT 后仍执行这一行"
+        ],
+        "exit": 1,
+        "frames": 1
+      }
+    ]
+  },
+  "gtest/trace-loop": {
+    "contains": [
+      "[\"输入数\", \"3\"]"
+    ],
+    "mutations": [
+      {
+        "from": "{0, 50, 100}",
+        "to": "{0, 50, 101}",
+        "contains": [
+          "sample=101"
+        ],
+        "exit": 1
+      }
+    ]
+  },
+  "concurrency/locked-counter": {
+    "contains": [
+      "[\"总计\", \"6\"]"
+    ],
+    "frames": 7,
+    "mutations": [
+      {
+        "from": "repeats = 3",
+        "to": "repeats = 5",
+        "contains": [
+          "[\"总计\", \"10\"]"
+        ],
+        "exit": 0,
+        "frames": 11
+      }
+    ]
+  },
+  "concurrency/ready-predicate": {
+    "contains": [
+      "[\"读到\", \"7\"]"
+    ],
+    "mutations": [
+      {
+        "from": "publishFirst = true",
+        "to": "publishFirst = false",
+        "contains": [
+          "[\"读到\", \"7\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "concurrency/stop-token": {
+    "contains": [
+      "[\"停止已请求\", \"是\"]"
+    ],
+    "frames": 4
+  },
+  "concurrency/pool-jobs": {
+    "contains": [
+      "[\"第一个任务\", \"9\"]",
+      "[\"第二个任务\", \"36\"]"
+    ],
+    "mutations": [
+      {
+        "from": "secondInput = 6",
+        "to": "secondInput = 8",
+        "contains": [
+          "[\"第二个任务\", \"64\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "concurrency/future-error": {
+    "contains": [
+      "调用方捕获任务异常"
+    ],
+    "mutations": [
+      {
+        "from": "reject=true",
+        "to": "reject=false",
+        "contains": [
+          "[\"值\", \"12\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "networking/network-order": {
+    "contains": [
+      "[\"长度\", \"5\"]"
+    ],
+    "frames": 5,
+    "mutations": [
+      {
+        "from": "length=5",
+        "to": "length=258",
+        "contains": [
+          "[\"长度\", \"258\"]",
+          "[\"字节\", \"2\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "networking/line-buffer": {
+    "contains": [
+      "[\"消息\", \"ping\"]",
+      "[\"消息\", \"pong\"]",
+      "[\"剩余缓冲\", \"po\"]"
+    ]
+  },
+  "networking/request-id": {
+    "contains": [
+      "[\"数量\", \"0\"]"
+    ],
+    "mutations": [
+      {
+        "from": "{2,1}",
+        "to": "{99,1}",
+        "contains": [
+          "忽略未知响应",
+          "[\"数量\", \"1\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "networking/read-outcome": {
+    "contains": [
+      "[\"有数据报\", \"否\"]",
+      "[\"字节数\", \"-1\"]"
+    ],
+    "mutations": [
+      {
+        "from": "sendEmpty=false",
+        "to": "sendEmpty=true",
+        "contains": [
+          "[\"有数据报\", \"是\"]",
+          "[\"字节数\", \"0\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "solid/policy": {
+    "contains": [
+      "[\"金额\", \"900\"]"
+    ],
+    "mutations": [
+      {
+        "from": "useDiscount=true",
+        "to": "useDiscount=false",
+        "contains": [
+          "[\"金额\", \"1000\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "solid/failure-order": {
+    "contains": [
+      "[\"事件\", \"receipt\"]",
+      "[\"成功\", \"是\"]"
+    ],
+    "frames": 3,
+    "mutations": [
+      {
+        "from": "approved=true",
+        "to": "approved=false",
+        "contains": [
+          "[\"成功\", \"否\"]"
+        ],
+        "exit": 0,
+        "frames": 2
+      }
+    ]
+  },
+  "solid/contract": {
+    "contains": [
+      "[\"满足合约\", \"否\"]",
+      "[\"支付调用数\", \"0\"]"
+    ],
+    "mutations": [
+      {
+        "from": "amount=1001",
+        "to": "amount=900",
+        "contains": [
+          "[\"满足合约\", \"是\"]",
+          "[\"支付调用数\", \"1\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "solid/factory": {
+    "contains": [
+      "[\"结果\", \"local receipt\"]"
+    ],
+    "mutations": [
+      {
+        "from": "provider=\"local\"",
+        "to": "provider=\"unknown\"",
+        "contains": [
+          "创建失败"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "engineering/checked-add": {
+    "contains": [
+      "[\"成功\", \"否\"]",
+      "[\"输出参数\", \"99\"]"
+    ],
+    "mutations": [
+      {
+        "from": "std::numeric_limits<std::int64_t>::max()",
+        "to": "std::int64_t{20}",
+        "contains": [
+          "[\"成功\", \"是\"]",
+          "[\"输出参数\", \"21\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "engineering/parse-boundaries": {
+    "contains": [
+      "[\"有效结果\", \"100\"]"
+    ],
+    "frames": 6
+  },
+  "engineering/operation-count": {
+    "contains": [
+      "[\"下标\", \"3\"]",
+      "[\"比较次数\", \"4\"]"
+    ],
+    "mutations": [
+      {
+        "from": "target=7",
+        "to": "target=9",
+        "contains": [
+          "[\"下标\", \"-1\"]",
+          "[\"比较次数\", \"4\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "robustness/truncated": {
+    "contains": [
+      "[\"接受\", \"是\"]",
+      "[\"传入字节\", \"7\"]"
+    ],
+    "frames": 8
+  },
+  "robustness/trailing-bytes": {
+    "contains": [
+      "[\"接受\", \"否\"]"
+    ],
+    "mutations": [
+      {
+        "from": "appendExtra=true",
+        "to": "appendExtra=false",
+        "contains": [
+          "[\"接受\", \"是\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "robustness/payload-limit": {
+    "contains": [
+      "[\"接受\", \"否\"]"
+    ],
+    "mutations": [
+      {
+        "from": "{255,255,255,255}",
+        "to": "{0,0,0,0}",
+        "contains": [
+          "[\"接受\", \"是\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "robustness/round-trip": {
+    "contains": [
+      "[\"原字节数\", \"3\"]",
+      "[\"还原字节数\", \"3\"]"
+    ],
+    "frames": 3
+  },
+  "tasks/parse-id": {
+    "contains": [
+      "[\"合法\", \"是\"]",
+      "[\"合法\", \"否\"]"
+    ],
+    "frames": 4
+  },
+  "tasks/remove-id": {
+    "contains": [
+      "[\"已删除\", \"是\"]",
+      "[\"ID\", \"3\"]"
+    ],
+    "frames": 3,
+    "mutations": [
+      {
+        "from": "target=2",
+        "to": "target=99",
+        "contains": [
+          "[\"已删除\", \"否\"]"
+        ],
+        "exit": 0,
+        "frames": 4
+      }
+    ]
+  },
+  "tasks/quoted-record": {
+    "contains": [
+      "[\"完整合法\", \"是\"]"
+    ],
+    "mutations": [
+      {
+        "from": "encoded=out.str()",
+        "to": "encoded=out.str()+\" extra\"",
+        "contains": [
+          "[\"完整合法\", \"否\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "tasks/candidate-load": {
+    "contains": [
+      "[\"合法\", \"否\"]",
+      "[\"第一个 ID\", \"9\"]"
+    ],
+    "mutations": [
+      {
+        "from": "candidate{1,1}",
+        "to": "candidate{1,2}",
+        "contains": [
+          "[\"合法\", \"是\"]",
+          "[\"记录数\", \"2\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "qt/ownership": {
+    "contains": [
+      "[\"子对象有效\", \"是\"]",
+      "[\"子对象有效\", \"否\"]"
+    ],
+    "mutations": [
+      {
+        "from": "attach=true",
+        "to": "attach=false",
+        "contains": [
+          "[\"子对象有效\", \"是\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "qt/event-loop": {
+    "contains": [
+      "[\"count\", \"0\"]",
+      "[\"count\", \"1\"]"
+    ],
+    "frames": 3
+  },
+  "qt/filter": {
+    "contains": [
+      "[\"源行号\", \"1\"]",
+      "[\"过滤行数\", \"1\"]"
+    ],
+    "mutations": [
+      {
+        "from": "query=\"Qt\"",
+        "to": "query=\"C++\"",
+        "contains": [
+          "[\"源行号\", \"0\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "qt/paint-image": {
+    "contains": [
+      "[\"中心\", \"#ff0000\"]",
+      "[\"角落\", \"#ffffff\"]"
+    ],
+    "mutations": [
+      {
+        "from": "Qt::red",
+        "to": "Qt::blue",
+        "contains": [
+          "[\"中心\", \"#0000ff\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "qt/json-type": {
+    "contains": [
+      "[\"字段合法\", \"是\"]"
+    ],
+    "mutations": [
+      {
+        "from": "{\"count\":2}",
+        "to": "{\"count\":\"2\"}",
+        "contains": [
+          "[\"语法正确\", \"是\"]",
+          "[\"字段合法\", \"否\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "qt/sql-binding": {
+    "contains": [
+      "[\"行数\", \"0\"]"
+    ],
+    "mutations": [
+      {
+        "from": "commit=false",
+        "to": "commit=true",
+        "contains": [
+          "[\"行数\", \"1\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "qt/queued-worker": {
+    "contains": [
+      "[\"主线程\", \"是\"]",
+      "[\"值\", \"21\"]"
+    ]
+  },
+  "studio/send-state": {
+    "contains": [
+      "[\"接受\", \"是\"]",
+      "[\"接受\", \"否\"]"
+    ]
+  },
+  "studio/versioned-json": {
+    "contains": [
+      "[\"可加载\", \"是\"]"
+    ],
+    "mutations": [
+      {
+        "from": "\"version\":1",
+        "to": "\"version\":2",
+        "contains": [
+          "[\"可加载\", \"否\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "studio/stale-result": {
+    "contains": [
+      "[\"接受\", \"否\"]",
+      "[\"显示内容\", \"新搜索结果\"]"
+    ],
+    "mutations": [
+      {
+        "from": "incoming=1",
+        "to": "incoming=2",
+        "contains": [
+          "[\"接受\", \"是\"]",
+          "[\"显示内容\", \"返回的数据\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "studio/atomic-save": {
+    "contains": [
+      "[\"内容\", \"old\"]"
+    ],
+    "mutations": [
+      {
+        "from": "commit=false",
+        "to": "commit=true",
+        "contains": [
+          "[\"内容\", \"new\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "studio/display-text": {
+    "contains": [
+      "&lt;b&gt;A &amp; B&lt;/b&gt;"
+    ]
+  },
+  "studio/search-count": {
+    "contains": [
+      "[\"扫描\", \"3\"]",
+      "[\"命中\", \"1\"]"
+    ]
+  },
+  "edge/multiple-frames": {
+    "contains": [
+      "[\"帧数\", \"2\"]",
+      "[\"载荷\", \"18.0\"]"
+    ]
+  },
+  "edge/reading-parse": {
+    "contains": [
+      "[\"接受\", \"是\"]",
+      "[\"接受\", \"否\"]"
+    ],
+    "frames": 3
+  },
+  "edge/anomaly": {
+    "contains": [
+      "[\"告警\", \"否\"]",
+      "[\"告警\", \"是\"]"
+    ],
+    "mutations": [
+      {
+        "from": "current=11.0",
+        "to": "current=10.2",
+        "contains": [
+          "[\"告警\", \"否\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "edge/decoder-reset": {
+    "contains": [
+      "[\"接受\", \"否\"]",
+      "[\"交付数\", \"1\"]",
+      "[\"载荷\", \"8\"]"
+    ]
+  },
+  "vault/query-limits": {
+    "contains": [
+      "[\"结果数\", \"0\"]",
+      "[\"结果数\", \"1\"]"
+    ],
+    "frames": 3,
+    "mutations": [
+      {
+        "from": "limit=1",
+        "to": "limit=0",
+        "contains": [
+          "[\"结果数\", \"0\"]"
+        ],
+        "exit": 0,
+        "frames": 3
+      }
+    ]
+  },
+  "vault/rank-tie": {
+    "contains": [
+      "[\"路径\", \"a\"]",
+      "[\"路径\", \"z\"]"
+    ],
+    "frames": 2
+  },
+  "vault/store-replace": {
+    "contains": [
+      "[\"数量\", \"2\"]",
+      "[\"数量\", \"1\"]",
+      "[\"标题\", \"B updated\"]"
+    ]
+  },
+  "vault/store-rollback": {
+    "contains": [
+      "批次失败",
+      "[\"路径\", \"old\"]"
+    ],
+    "mutations": [
+      {
+        "from": "{\"2\",\"B\",\"a\",\"two\"}",
+        "to": "{\"2\",\"B\",\"b\",\"two\"}",
+        "contains": [
+          "[\"路径\", \"a\"]",
+          "[\"路径\", \"b\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "agent/ready-priority": {
+    "contains": [
+      "[\"ID\", \"b\"]",
+      "[\"ID\", \"a\"]",
+      "[\"ID\", \"c\"]"
+    ],
+    "frames": 3
+  },
+  "agent/cycle": {
+    "contains": [
+      "[\"成功\", \"否\"]"
+    ],
+    "mutations": [
+      {
+        "from": "{\"b\",\"B\",0,{\"a\"}}",
+        "to": "{\"b\",\"B\",0,{}}",
+        "contains": [
+          "[\"成功\", \"是\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "agent/duplicate-node": {
+    "contains": [
+      "[\"成功\", \"否\"]"
+    ],
+    "mutations": [
+      {
+        "from": "{\"a\",\"相同标题\",0,{}}});",
+        "to": "{\"b\",\"相同标题\",0,{}}});",
+        "contains": [
+          "[\"成功\", \"是\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "agent/join-dependencies": {
+    "contains": [
+      "[\"ID\", \"report\"]"
+    ],
+    "frames": 4
+  },
+  "architecture/carry": {
+    "contains": [
+      "[\"低八位\", \"0\"]",
+      "[\"进位\", \"是\"]",
+      "[\"符号溢出\", \"否\"]"
+    ],
+    "mutations": [
+      {
+        "from": "a=255,b=1",
+        "to": "a=127,b=1",
+        "contains": [
+          "[\"低八位\", \"128\"]",
+          "[\"进位\", \"否\"]",
+          "[\"符号溢出\", \"是\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "architecture/float-spacing": {
+    "contains": [
+      "[\"间距\", \"2.000000\"]",
+      "[\"加一后不同\", \"否\"]"
+    ]
+  },
+  "architecture/cpu-step": {
+    "contains": [
+      "[\"ACC\", \"5\"]"
+    ],
+    "frames": 3
+  },
+  "architecture/forwarding": {
+    "contains": [
+      "[\"满足顺序语义\", \"是\"]"
+    ],
+    "mutations": [
+      {
+        "from": "forwarding=true",
+        "to": "forwarding=false",
+        "contains": [
+          "[\"结果\", \"1\"]",
+          "[\"满足顺序语义\", \"否\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "architecture/cache-tags": {
+    "contains": [
+      "[\"累计命中\", \"1\"]"
+    ],
+    "frames": 4
+  },
+  "architecture/page-translation": {
+    "contains": [
+      "[\"物理地址\", \"812\"]"
+    ],
+    "mutations": [
+      {
+        "from": "write=false",
+        "to": "write=true",
+        "contains": [
+          "[\"允许\", \"否\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "architecture/interrupt": {
+    "contains": [
+      "[\"处理次数\", \"1\"]"
+    ],
+    "frames": 3
+  },
+  "architecture/zero-extension": {
+    "contains": [
+      "[\"扩展为 64 位\", \"4294967295\"]"
+    ]
+  },
+  "architecture/loop-branch": {
+    "contains": [
+      "[\"sum\", \"6\"]"
+    ],
+    "frames": 4,
+    "mutations": [
+      {
+        "from": "count=3",
+        "to": "count=0",
+        "contains": [
+          "[\"sum\", \"0\"]"
+        ],
+        "exit": 0,
+        "frames": 1
+      }
+    ]
+  },
+  "architecture/array-stride": {
+    "contains": [
+      "[\"字节偏移\", \"8\"]"
+    ],
+    "frames": 3
+  },
+  "architecture/call-value": {
+    "contains": [
+      "[\"a\", \"3\"]",
+      "[\"返回值\", \"7\"]"
+    ]
+  },
+  "workplace/regression-table": {
+    "contains": [
+      "[\"输入\", \"10\"]"
+    ],
+    "frames": 4
+  },
+  "workplace/structured-log": {
+    "contains": [
+      "[\"文本往返\", \"是\"]"
+    ]
+  },
+  "workplace/retry-budget": {
+    "contains": [
+      "[\"总尝试\", \"2\"]"
+    ],
+    "mutations": [
+      {
+        "from": "succeedsOn=2",
+        "to": "succeedsOn=4",
+        "contains": [
+          "[\"总尝试\", \"3\"]",
+          "[\"成功\", \"否\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "workplace/transaction": {
+    "contains": [
+      "[\"行数\", \"0\"]"
+    ]
+  },
+  "workplace/bounded-work": {
+    "contains": [
+      "[\"接受\", \"否\"]",
+      "[\"队列长度\", \"2\"]"
+    ]
+  },
+  "workplace/exit-status": {
+    "contains": [
+      "[\"实际\", \"10\"]"
+    ],
+    "mutations": [
+      {
+        "from": "actual=10",
+        "to": "actual=9",
+        "contains": [
+          "[\"实际\", \"9\"]"
+        ],
+        "exit": 1,
+        "failed_frames": 1
+      }
+    ]
+  },
+  "gpu/task-model": {
+    "contains": [
+      "[\"接受\", \"是\"]",
+      "[\"行数\", \"1\"]",
+      "[\"标题\", \"已修改\"]"
+    ],
+    "mutations": [
+      {
+        "from": "title=\"GPU 练习\"",
+        "to": "title=\"\"",
+        "contains": [
+          "[\"接受\", \"否\"]",
+          "[\"行数\", \"0\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "gpu/store-idempotency": {
+    "contains": [
+      "[\"相同 ID\", \"是\"]",
+      "[\"行数\", \"1\"]"
+    ],
+    "mutations": [
+      {
+        "from": "secondKey=\"K-1\"",
+        "to": "secondKey=\"K-2\"",
+        "contains": [
+          "[\"相同 ID\", \"否\"]",
+          "[\"行数\", \"2\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "gpu/http-message": {
+    "contains": [
+      "[\"仅头时 incomplete\", \"是\"]",
+      "[\"补齐时 ready\", \"是\"]"
+    ]
+  },
+  "gpu/input-range": {
+    "contains": [
+      "[\"合法\", \"否\"]"
+    ],
+    "mutations": [
+      {
+        "from": "std::numeric_limits<double>::quiet_NaN()",
+        "to": "12.0",
+        "contains": [
+          "[\"合法\", \"是\"]",
+          "[\"计数\", \"12\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "gpu/row-major": {
+    "contains": [
+      "[\"同和\", \"是\"]",
+      "[\"sum\", \"21\"]"
+    ]
+  },
+  "gpu/clip-space": {
+    "contains": [
+      "[\"NDC x\", \"0.500000\"]"
+    ],
+    "mutations": [
+      {
+        "from": "w=2",
+        "to": "w=0",
+        "contains": [
+          "[\"可除\", \"否\"]",
+          "[\"NDC x\", \"无\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "gpu/in-flight": {
+    "contains": [
+      "[\"允许复用\", \"否\"]"
+    ],
+    "mutations": [
+      {
+        "from": "completed=false",
+        "to": "completed=true",
+        "contains": [
+          "[\"允许复用\", \"是\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "game/cooldown": {
+    "contains": [
+      "[\"第一次\", \"是\"]",
+      "[\"立即再试\", \"否\"]",
+      "[\"等待后\", \"是\"]"
+    ],
+    "mutations": [
+      {
+        "from": "elapsed=0.2",
+        "to": "elapsed=0.1",
+        "contains": [
+          "[\"等待后\", \"否\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "game/inventory": {
+    "contains": [
+      "[\"药水\", \"3\"]",
+      "[\"金币\", \"5\"]",
+      "[\"成功\", \"否\"]"
+    ],
+    "frames": 4
+  },
+  "game/path": {
+    "contains": [
+      "[\"有路\", \"是\"]",
+      "[\"节点数\", \"5\"]"
+    ],
+    "mutations": [
+      {
+        "from": "\"...\"",
+        "to": "\".#.\"",
+        "contains": [
+          "[\"有路\", \"否\"]",
+          "[\"节点数\", \"0\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "game/snapshot": {
+    "contains": [
+      "[\"接收旧包\", \"否\"]",
+      "[\"x\", \"5.000000\"]"
+    ],
+    "mutations": [
+      {
+        "from": "renderTick=15",
+        "to": "renderTick=30",
+        "contains": [
+          "[\"x\", \"10.000000\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "game/pool-handle": {
+    "contains": [
+      "[\"旧句柄有效\", \"否\"]",
+      "[\"新值\", \"20\"]"
+    ]
+  },
+  "game/collision": {
+    "contains": [
+      "[\"命中\", \"是\"]"
+    ],
+    "mutations": [
+      {
+        "from": "y=0",
+        "to": "y=3",
+        "contains": [
+          "[\"命中\", \"否\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "game/arena-end": {
+    "contains": [
+      "[\"已失败\", \"是\"]",
+      "[\"再次推进时间\", \"0.000000\"]"
+    ]
+  },
+  "git/ignore": {
+    "contains": [
+      " M note.txt",
+      "?? other.txt"
+    ]
+  },
+  "git/stash": {
+    "contains": [
+      "[\"状态\", \"\"]",
+      "edited"
+    ],
+    "mutations": [
+      {
+        "from": "restore=true",
+        "to": "restore=false",
+        "contains": [
+          "[\"工作区差异\", \"\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "git/rebase": {
+    "contains": [
+      "[\"父提交\", \"primary update\"]"
+    ],
+    "mutations": [
+      {
+        "from": "replay=true",
+        "to": "replay=false",
+        "contains": [
+          "[\"父提交\", \"base\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "git/fetch": {
+    "contains": [
+      "[\"HEAD\", \"base\"]",
+      "[\"upstream/main\", \"remote update\"]"
+    ],
+    "mutations": [
+      {
+        "from": "integrate=false",
+        "to": "integrate=true",
+        "contains": [
+          "[\"HEAD\", \"remote update\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "git/tag": {
+    "contains": [
+      "[\"标签内容\", \"base\"]",
+      "[\"HEAD 内容\", \"next\"]"
+    ],
+    "mutations": [
+      {
+        "from": "tagFirst=true",
+        "to": "tagFirst=false",
+        "contains": [
+          "[\"标签内容\", \"next\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "git/cherry-pick": {
+    "contains": [
+      "[\"HEAD 内容\", \"feature\"]"
+    ],
+    "mutations": [
+      {
+        "from": "pick=true",
+        "to": "pick=false",
+        "contains": [
+          "[\"HEAD 内容\", \"base\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "git/reflog": {
+    "contains": [
+      "[\"HEAD 内容\", \"base\"]",
+      "[\"HEAD 内容\", \"saved\"]"
+    ],
+    "mutations": [
+      {
+        "from": "recover=true",
+        "to": "recover=false",
+        "contains": [
+          "[\"HEAD 内容\", \"base\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "git/bisect": {
+    "contains": [
+      "首个错误提交",
+      "c3"
+    ],
+    "mutations": [
+      {
+        "from": "badFrom=3",
+        "to": "badFrom=2",
+        "contains": [
+          "c2"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "git/worktree": {
+    "contains": [
+      "[\"主工作区 note\", \"\"]",
+      " M note.txt"
+    ],
+    "mutations": [
+      {
+        "from": "editSecond=true",
+        "to": "editSecond=false",
+        "contains": [
+          "[\"第二工作区\", \"\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "git/submodule": {
+    "contains": [
+      "160000",
+      "[\"模块配置\", \"vendor\"]"
+    ]
+  },
+  "git/hooks": {
+    "contains": [
+      "[\"生成新提交\", \"否\"]",
+      "[\"HEAD\", \"base\"]"
+    ],
+    "mutations": [
+      {
+        "from": "reject=true",
+        "to": "reject=false",
+        "contains": [
+          "[\"生成新提交\", \"是\"]",
+          "[\"HEAD\", \"checked\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "git/sparse": {
+    "contains": [
+      "[\"a 存在\", \"是\"]",
+      "[\"b 存在\", \"否\"]",
+      "[\"HEAD 的 b\", \"B\"]"
+    ]
+  },
+  "concurrency/child-process": {
+    "contains": [
+      "[\"输出\", \"child ready\"]",
+      "[\"退出码\", \"0\"]"
+    ],
+    "mutations": [
+      {
+        "from": "childExit=0",
+        "to": "childExit=3",
+        "contains": [
+          "[\"退出码\", \"3\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "studio/send-input": {
+    "contains": [
+      "[\"按钮可用\", \"是\"]",
+      "[\"发送次数\", \"1\"]"
+    ],
+    "mutations": [
+      {
+        "from": "text=\"hello\"",
+        "to": "text=\"   \"",
+        "contains": [
+          "[\"按钮可用\", \"否\"]",
+          "[\"发送次数\", \"0\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/write-read": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "const int number = 7;",
+        "to": "const int number = 42;",
+        "contains": [
+          "42"
+        ],
+        "exit": 0
+      },
+      {
+        "from": "\"note.txt\"",
+        "to": "\"missing/note.txt\"",
+        "contains": [
+          "打开输出文件"
+        ],
+        "exit": 1,
+        "failed_frames": 1
+      }
+    ]
+  },
+  "io/read-lines": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "\"lines_utf8.txt\"",
+        "to": "\"only_newline.txt\"",
+        "contains": [
+          "[[\"总行数\", \"1\"], [\"空行数\", \"1\"]]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/open-modes": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "std::ios::app;",
+        "to": "std::ios::ate;",
+        "contains": [
+          "XBC"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/mixed-input": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "consumeSeparator = false",
+        "to": "consumeSeparator = true",
+        "contains": [
+          "[Ada Lovelace]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/flow-state": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "std::istringstream input(\"2 5 x\");\n    const bool recover = false;",
+        "to": "std::istringstream input(\"2 5 x 8\");\n    const bool recover = true;",
+        "contains": [
+          "[\"读到的值\", \"8\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/binary-chunks": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "chunkSize = 4;",
+        "to": "chunkSize = 5;",
+        "contains": [
+          "[\"实际字节\", \"1\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/seek-record": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "index = 1;",
+        "to": "index = 3;",
+        "contains": [
+          "记录号越界"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/paths": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "useDataRoot = true",
+        "to": "useDataRoot = false",
+        "contains": [
+          "[\"已打开\", \"否\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/filter-directory": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "ignoreCase = true",
+        "to": "ignoreCase = false",
+        "contains": [
+          "[\"累计入选\", \"2\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/newline-bytes": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "\"bom_crlf.txt\"",
+        "to": "\"no_final_newline.txt\"",
+        "contains": [
+          "[\"末尾有 LF\", \"否\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/csv-quotes": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "10,\\\"北京,海淀\\\",编辑",
+        "to": "10,北京,海淀,编辑",
+        "contains": [
+          "[\"列号\", \"4\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/config-commit": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "\"port=9000\"",
+        "to": "\"port=9000x\"",
+        "contains": [
+          "保留旧配置"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/rotate-log": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "limit = 8;",
+        "to": "limit = 7;",
+        "contains": [
+          "[\"保留字节\", \"4\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/replace-file": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "failBeforeReplace = false",
+        "to": "failBeforeReplace = true",
+        "contains": [
+          "[\"当前内容\", \"旧配置\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/bounded-pipeline": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "capacity = 2",
+        "to": "capacity = 1",
+        "contains": [
+          "[\"容量\", \"1\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/map-view": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "index = 2;",
+        "to": "index = 5;",
+        "contains": [
+          "下标在视图外"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/flush-stages": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "requestFlush = true",
+        "to": "requestFlush = false",
+        "contains": [
+          "关闭文件句柄"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/check-header": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "\"huge_count.bin\"",
+        "to": "\"truncated_header.bin\"",
+        "contains": [
+          "文件头被截断"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/read-cost": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "blockSize = 4;",
+        "to": "blockSize = 8;",
+        "contains": [
+          "[\"读到数据的调用次数\", \"2\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/backup-preview": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "\"same_size.txt\"",
+        "to": "\"new.txt\"",
+        "contains": [
+          "[\"计划动作\", \"新增\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "io/replay-log": {
+    "contains": [],
+    "mutations": [
+      {
+        "from": "completeLastLine = false",
+        "to": "completeLastLine = true",
+        "contains": [
+          "[\"stock\", \"3\"]"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "workplace/triage": {
+    "failed_frames": 1,
+    "contains": [
+      "边界"
+    ]
+  }
+}

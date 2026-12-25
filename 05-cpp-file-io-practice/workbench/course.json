@@ -20,29 +20,329 @@
     "docs/**/*.md",
     "exercises/*.cpp",
     "README.md",
-    "tools/**/*.ps1"
+    "tools/**/*.ps1",
+    "workbench/课程设计.md"
   ],
   "collection": "io",
   "lessons": [
     {
       "id": "write-read",
-      "title": "写入短文本再读回来",
-      "goal": "看到文件内容和流是否成功打开。",
-      "exercise": "把写入值改为 42，再看读回结果。",
-      "prediction": "将写入值改为 42，读回值和文件内容应该各是什么？",
-      "expected": "在本次运行目录写一个文件，再从中读回默认值 7。",
-      "section": "文件写入与读回",
-      "source": "workbench/lessons/write-read.cpp"
+      "title": "写入、检查关闭，再读回",
+      "goal": "区分打开成功、写入成功、关闭后的状态检查。",
+      "exercise": "把 number 改成 42，再把 path 临时改成 missing/note.txt，观察正常和打开失败两条路径。",
+      "prediction": "目录不存在时，程序会在哪一步停止？",
+      "expected": "正常时写出一行并读回同一个数。父目录缺失时显示打开失败。",
+      "section": "1 · 文本读写基础",
+      "source": "workbench/lessons/write-read.cpp",
+      "practice": [
+        "exercises/01_write_text.cpp"
+      ],
+      "supersededStarterHashes": [
+        "29dc75b58bf93c2ddab232db141e1ce8889773b7581d859d50872a89d61457ae"
+      ]
+    },
+    {
+      "id": "read-lines",
+      "title": "空文件、空行和最后一行",
+      "goal": "使用 getline 判断是否读到一行，保留空白，区分空文件和一条空行。",
+      "exercise": "把 sample 依次换成 empty.txt 和 only_newline.txt，对照总行数。",
+      "prediction": "只含一个换行符的文件能读出几行？",
+      "expected": "默认读到 5 行，含 1 个空行。空文件是 0 行，单个换行是 1 个空行。",
+      "section": "1 · 文本读写基础",
+      "source": "workbench/lessons/read-lines.cpp",
+      "practice": [
+        "exercises/02_read_lines.cpp"
+      ]
+    },
+    {
+      "id": "open-modes",
+      "title": "追加和定位到末尾有什么区别",
+      "goal": "对比 app 强制追加与 ate 只设置打开时的位置。",
+      "exercise": "把 mode 从 std::ios::app 改为 std::ios::ate，保留 seekp(0)。",
+      "prediction": "写指针已经移回开头，app 会覆盖第一个字符吗？",
+      "expected": "app 写出 ABCX，ate 写出 XBC。每次运行都从 ABC 开始。",
+      "section": "1 · 文本读写基础",
+      "source": "workbench/lessons/open-modes.cpp",
+      "practice": [
+        "exercises/03_append_modes.cpp"
+      ]
+    },
+    {
+      "id": "mixed-input",
+      "title": "整数之后怎样读完整姓名",
+      "goal": "观察 operator>> 保留下来的分隔符，以及 getline 从哪里开始读。",
+      "exercise": "把 consumeSeparator 改成 true，看方括号里少了哪个空格。",
+      "prediction": "去掉分数后的分隔空格，会影响 Ada 和 Lovelace 之间的空格吗？",
+      "expected": "默认是 [ Ada Lovelace]。消费一个分隔符后是 [Ada Lovelace]。",
+      "section": "1 · 文本读写基础",
+      "source": "workbench/lessons/mixed-input.cpp",
+      "practice": [
+        "exercises/04_formatted_input.cpp"
+      ]
     },
     {
       "id": "flow-state",
-      "title": "读到结尾还是遇到坏数据",
-      "goal": "对比成功读取和格式错误的状态。",
-      "exercise": "把 x 改成 8，观察最后一帧的 eof。",
-      "prediction": "遇到非数字而停止时，输入流一定读到了文件末尾吗？",
-      "expected": "默认先读到 2 和 5，遇到 x 后失败而未抵达文件末尾。",
-      "section": "错误与流状态",
-      "source": "workbench/lessons/flow-state.cpp"
+      "title": "读失败后怎样跳过坏数据",
+      "goal": "通过 eofbit、failbit、badbit 定位读取为何停下，用 clear 加消费坏 token 恢复。",
+      "exercise": "把输入改成 2 5 x 8，再分别用 recover 为 false 和 true 运行。",
+      "prediction": "只调用 clear() 后，下次读取是遇到 x 还是 8？",
+      "expected": "默认遇到 x 时 failbit 为真而 eofbit 为假。启用恢复后跳过 x 并读到 8。",
+      "section": "2 · 失败、资源与二进制",
+      "source": "workbench/lessons/flow-state.cpp",
+      "practice": [
+        "exercises/05_stream_states.cpp"
+      ],
+      "supersededStarterHashes": [
+        "689d07d1e72515435882fd02dbbfcf83efbf58cfcf4f12749aa5b47d92b27b86",
+        "f4d71bdb76d71f3fb993ae8c536967c8e65eda03c26f7bb55686c9a9e02bac13"
+      ]
+    },
+    {
+      "id": "empty-or-error",
+      "title": "返回空文本和返回错误",
+      "goal": "用 optional 表达有值的空字符串和打开失败，观察函数作用域结束时资源释放。",
+      "exercise": "向 empty.txt 写入一行再运行，对照 missing.txt 的结果。",
+      "prediction": "读到空文本能否说明文件没有打开？",
+      "expected": "空文件有一个有效的空结果。缺失文件返回无结果。",
+      "section": "2 · 失败、资源与二进制",
+      "source": "workbench/lessons/empty-or-error.cpp",
+      "practice": [
+        "exercises/06_raii_exceptions.cpp"
+      ]
+    },
+    {
+      "id": "binary-chunks",
+      "title": "二进制复制的最后一小块",
+      "goal": "binary 模式按字节搬运，通过 gcount() 精确处理短块。",
+      "exercise": "把 chunkSize 从 4 改成 5，观察最后一块和生成的两个文件。",
+      "prediction": "四字节缓冲区读 11 字节，最后一次应写多少字节？",
+      "expected": "默认写入 4、4、3 字节，改成 5 后写入 5、5、1 字节；两个文件各 11 字节。",
+      "section": "2 · 失败、资源与二进制",
+      "source": "workbench/lessons/binary-chunks.cpp",
+      "practice": [
+        "exercises/07_binary_copy.cpp"
+      ]
+    },
+    {
+      "id": "seek-record",
+      "title": "由记录号算出字节偏移",
+      "goal": "用 seekg 跳过文件头和前面的定长记录，读取一条记录。",
+      "exercise": "把 index 改成 2，再改成 3，观察偏移和边界处理。",
+      "prediction": "第 3 条记录前面有多少个字节？",
+      "expected": "默认下标 1 的偏移是 4；下标 2 的偏移是 6；下标 3 不读文件。",
+      "section": "2 · 失败、资源与二进制",
+      "source": "workbench/lessons/seek-record.cpp",
+      "practice": [
+        "exercises/08_seek_records.cpp"
+      ]
+    },
+    {
+      "id": "paths",
+      "title": "带中文与空格的相对路径",
+      "goal": "分清素材根目录、运行目录、文件名和扩展名。",
+      "exercise": "把 useDataRoot 改成 false，再比较尝试打开的是哪个路径。",
+      "prediction": "文件名写对了，从本次临时运行目录能找到它吗？",
+      "expected": "以素材根目录拼接时可以打开，直接从运行目录用相对路径时找不到。",
+      "section": "3 · 路径与文本格式",
+      "source": "workbench/lessons/paths.cpp",
+      "practice": [
+        "exercises/09_paths_directories.cpp"
+      ]
+    },
+    {
+      "id": "filter-directory",
+      "title": "找出目录树中的文本文件",
+      "goal": "遍历普通文件并区分扩展名筛选与大小写策略。",
+      "exercise": "把 ignoreCase 改成 false，找到由保留变成跳过的文件。",
+      "prediction": "UPPER.TXT 在两种筛选规则下是否都匹配？",
+      "expected": "忽略大小写时共有 3 个，区分大小写时 .TXT 被排除，剩 2 个。",
+      "section": "3 · 路径与文本格式",
+      "source": "workbench/lessons/filter-directory.cpp",
+      "practice": [
+        "exercises/10_traverse_filter.cpp"
+      ]
+    },
+    {
+      "id": "newline-bytes",
+      "title": "BOM、CRLF 和 LF 是哪些字节",
+      "goal": "在 binary 模式观察 UTF-8 文本的文件头和换行，与可见文本分开。",
+      "exercise": "把 sample 改为 no_final_newline.txt，查看末尾 LF 标记和生成文件。",
+      "prediction": "把 CRLF 统一为 LF，每组换行少几个字节？是否需要补上末尾换行？",
+      "expected": "一个 CRLF 转换后少 1 字节。无末尾换行的样本转换后仍无末尾换行。",
+      "section": "3 · 路径与文本格式",
+      "source": "workbench/lessons/newline-bytes.cpp",
+      "practice": [
+        "exercises/11_utf8_newlines.cpp"
+      ]
+    },
+    {
+      "id": "csv-quotes",
+      "title": "逗号是数据还是字段分隔符",
+      "goal": "追踪引号内外，仅在引号外切开字段。",
+      "exercise": "删掉北京、海淀字段两端的引号，再对照被切出的列。",
+      "prediction": "字段里的逗号什么时候能保留？",
+      "expected": "带引号的输入是 3 列，去掉引号后是 4 列。",
+      "section": "3 · 路径与文本格式",
+      "source": "workbench/lessons/csv-quotes.cpp",
+      "practice": [
+        "exercises/12_csv_parser.cpp"
+      ]
+    },
+    {
+      "id": "config-commit",
+      "title": "新配置校验通过才生效",
+      "goal": "完整消费整数文本和检查范围，校验通过后才提交候选值。",
+      "exercise": "把 line 改成 port=9000x 或 port=70000，比较当前端口。",
+      "prediction": "from_chars 能读出前面的 9000，整段就算合法了吗？",
+      "expected": "默认提交 9000；两种坏数据都保留 8080。",
+      "section": "4 · 配置、文件格式与批处理",
+      "source": "workbench/lessons/config-commit.cpp",
+      "practice": [
+        "exercises/13_config_parser.cpp"
+      ]
+    },
+    {
+      "id": "little-endian",
+      "title": "压成小端字节再读回",
+      "goal": "显式用移位和掩码编码定宽整数，按同一规则解码。",
+      "exercise": "把 value 改成 0xABCD，先写出两个字节，再看结果。",
+      "prediction": "0xCD 应落在偏移 0 还是 1？",
+      "expected": "默认字节为 34 12（十六进制），读回 4660。",
+      "section": "4 · 配置、文件格式与批处理",
+      "source": "workbench/lessons/little-endian.cpp",
+      "practice": [
+        "exercises/14_binary_protocol.cpp"
+      ]
+    },
+    {
+      "id": "merge-runs",
+      "title": "逐项合并两个有序段",
+      "goal": "每段只记住当前候选，选较小者并推进所属段。",
+      "exercise": "把右段首值 2 换成 0，观察第一步的选择以及最终的 merged.txt。",
+      "prediction": "左右段同有值 4 时，一条会不会被丢掉？",
+      "expected": "默认输出 1、2、4、4、4、7；重复值都保留。",
+      "section": "4 · 配置、文件格式与批处理",
+      "source": "workbench/lessons/merge-runs.cpp",
+      "practice": [
+        "exercises/15_external_sort.cpp"
+      ]
+    },
+    {
+      "id": "rotate-log",
+      "title": "按字节数轮转日志",
+      "goal": "按 UTF-8 字节数判断单条记录能否追加，满了先轮转。",
+      "exercise": "把 limit 从 8 改成 7，查看轮转时保留的旧内容。",
+      "prediction": "三个中文字符是三条记录，每条带换行后占几字节？",
+      "expected": "每条 4 字节。默认前两条共 8 字节，第三条写入前发生轮转。",
+      "section": "4 · 配置、文件格式与批处理",
+      "source": "workbench/lessons/rotate-log.cpp",
+      "practice": [
+        "exercises/16_log_rotation.cpp"
+      ]
+    },
+    {
+      "id": "replace-file",
+      "title": "临时写入后再替换正式文件",
+      "goal": "把准备新文件与替换目标分成两步，验证替换前失败时的旧内容。",
+      "exercise": "把 failBeforeReplace 改成 true，检查 settings.txt 和 settings.tmp。",
+      "prediction": "如果新文件已经写好但还没替换，正式文件读到什么？",
+      "expected": "正常提交后是新配置；替换前停止时正式文件还是旧配置。完整平台保证见原题。",
+      "section": "5 · 可靠写入与 Windows I/O",
+      "source": "workbench/lessons/replace-file.cpp",
+      "practice": [
+        "exercises/17_safe_replace.cpp"
+      ]
+    },
+    {
+      "id": "bounded-pipeline",
+      "title": "让生产速度服从写入队列容量",
+      "goal": "用条件变量传递有界队列中的项目，理解容量、等待和退出条件。",
+      "exercise": "把 capacity 改成 1，检查记录中的队列占用和 pipeline.txt 的顺序。",
+      "prediction": "线程调度顺序会变化，写出的值仍然按入队顺序吗？",
+      "expected": "队列占用不超过容量，输出保持 10、20、30、40。",
+      "section": "5 · 可靠写入与 Windows I/O",
+      "source": "workbench/lessons/bounded-pipeline.cpp",
+      "practice": [
+        "exercises/18_concurrent_pipeline.cpp"
+      ]
+    },
+    {
+      "id": "map-view",
+      "title": "从文件映射视图读一个字节",
+      "goal": "用 Windows API 将一个小文件映射为只读视图，区分映射偏移和访问下标。",
+      "exercise": "用 index 读取 2、4、5，确认越界时不读取指针。",
+      "prediction": "从偏移 0 映射 5 字节，最后一个合法下标是多少？",
+      "expected": "下标 2 读到 C，下标 4 读到 E，下标 5 被拦截。",
+      "section": "5 · 可靠写入与 Windows I/O",
+      "source": "workbench/lessons/map-view.cpp",
+      "practice": [
+        "exercises/19_windows_mapping.cpp"
+      ]
+    },
+    {
+      "id": "flush-stages",
+      "title": "写入、刷新和关闭各做了什么",
+      "goal": "分开记录 WriteFile、FlushFileBuffers 和 CloseHandle 的实际返回状态。",
+      "exercise": "把 requestFlush 改成 false，看运行步骤少了什么。",
+      "prediction": "关闭句柄的成功状态能证明显式调用了刷新接口吗？",
+      "expected": "显式刷新只有启用时才出现。两种情况下都能关闭句柄。本实验没有模拟断电。",
+      "section": "5 · 可靠写入与 Windows I/O",
+      "source": "workbench/lessons/flush-stages.cpp",
+      "practice": [
+        "exercises/20_durability.cpp"
+      ]
+    },
+    {
+      "id": "check-header",
+      "title": "读记录前先检查数量和剩余字节",
+      "goal": "用真实损坏样本观察在创建记录或分配缓冲区前应做的检查。",
+      "exercise": "先把 file 的文件名换成 truncated_header.bin，再把素材目录和文件名改为 binary/portable_records_v1.bin。",
+      "prediction": "文件声称有很多条记录，仅相信头部会出现什么问题？",
+      "expected": "超大数量在分配前拒绝；短头部在读满前拒绝。合法头部通过初筛，原题继续校验每条记录。",
+      "section": "6 · 故障、性能与恢复",
+      "source": "workbench/lessons/check-header.cpp",
+      "practice": [
+        "exercises/21_hostile_input.cpp"
+      ]
+    },
+    {
+      "id": "read-cost",
+      "title": "先验证两种读取方式读到相同数据",
+      "goal": "先用相同字节和校验读取结果，再对比分块改变了多少次读取调用。",
+      "exercise": "把 blockSize 改成 8，比较调用次数和两次的字节和。",
+      "prediction": "读取调用更少，是否已经足够判断实际耗时？",
+      "expected": "默认逐字节 11 次、按 4 字节 3 次，字节和相同。真实计时请用原题的 Release 流程。",
+      "section": "6 · 故障、性能与恢复",
+      "source": "workbench/lessons/read-cost.cpp",
+      "practice": [
+        "exercises/22_io_benchmark.cpp"
+      ]
+    },
+    {
+      "id": "backup-preview",
+      "title": "判断该新增、更新还是跳过",
+      "goal": "用原题小样本对比内容，观察仅比较大小会漏掉的更新。",
+      "exercise": "把 file 依次换成 same.txt 和 new.txt，对照计划动作。",
+      "prediction": "相同大小的文件能否安全跳过？",
+      "expected": "same_size.txt 更新、same.txt 跳过、new.txt 新增。这里只演练预览。",
+      "section": "6 · 故障、性能与恢复",
+      "source": "workbench/lessons/backup-preview.cpp",
+      "practice": [
+        "exercises/23_capstone_sync.cpp"
+      ]
+    },
+    {
+      "id": "replay-log",
+      "title": "重放完整日志，保留上次有效状态",
+      "goal": "用换行标记完成的教学日志恢复状态，识别最后一条未完成记录。",
+      "exercise": "把 completeLastLine 改成 true，对比恢复出的 stock。",
+      "prediction": "最后一条写了一半时，应该覆盖上一条完整记录吗？",
+      "expected": "未完成时恢复到 20；补齐换行后重放最后一条，恢复到 3。",
+      "section": "6 · 故障、性能与恢复",
+      "source": "workbench/lessons/replay-log.cpp",
+      "practice": [
+        "exercises/24_capstone_store.cpp"
+      ]
     }
   ]
 }

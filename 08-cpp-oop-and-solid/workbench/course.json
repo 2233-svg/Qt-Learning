@@ -18,7 +18,8 @@
     "CMakeLists.txt",
     "README.md",
     "src/*.cpp",
-    "src/**/*.cpp"
+    "src/**/*.cpp",
+    "workbench/课程设计.md"
   ],
   "lessons": [
     {
@@ -28,8 +29,11 @@
       "exercise": "把折扣率改为 90%，只改计算部分。",
       "prediction": "若折扣改为九折，负责展示的代码也要跟着改吗？",
       "expected": "修改折扣率改变金额，输出字段保持一致。",
-      "section": "单一职责",
-      "source": "workbench/lessons/responsibility.cpp"
+      "section": "1 · 职责与接口",
+      "source": "workbench/lessons/responsibility.cpp",
+      "practice": [
+        "src/main.cpp"
+      ]
     },
     {
       "id": "substitution",
@@ -38,8 +42,63 @@
       "exercise": "修改 Pickup 的 cost，再看配送结果是否受影响。",
       "prediction": "改自提价格后，调用点怎样知道该执行哪个 `cost()`？",
       "expected": "两个对象使用同一方法，返回不同费用。",
-      "section": "接口替换",
-      "source": "workbench/lessons/substitution.cpp"
+      "section": "1 · 职责与接口",
+      "source": "workbench/lessons/substitution.cpp",
+      "practice": [
+        "src/main.cpp"
+      ]
+    },
+    {
+      "id": "policy",
+      "title": "新增折扣策略无需修改结账入口",
+      "section": "2 · 策略与依赖",
+      "goal": "用相同抽象接口替换策略，返回金额始终由策略决定。",
+      "exercise": "将 useDiscount 改成 false，再增加一个半价策略。",
+      "prediction": "增加策略后必须给结账函数再加 if 吗？",
+      "expected": "默认金额 900；无折扣时 1000。",
+      "source": "workbench/lessons/policy.cpp",
+      "practice": [
+        "src/main.cpp"
+      ]
+    },
+    {
+      "id": "factory",
+      "title": "工厂隔离对象的创建方式",
+      "section": "2 · 策略与依赖",
+      "goal": "将字符串选择集中在创建边界，业务使用抽象对象。",
+      "exercise": "把 provider 改成 unknown，对照失败位置。",
+      "prediction": "创建失败以后还应该继续业务调用吗？",
+      "expected": "默认创建本地实现，未知名称抛异常。",
+      "source": "workbench/lessons/factory.cpp",
+      "practice": [
+        "src/main.cpp"
+      ]
+    },
+    {
+      "id": "failure-order",
+      "title": "支付失败时是否仍发送收据",
+      "section": "3 · 合约与失败路径",
+      "goal": "用注入的记录器验证外部动作顺序。",
+      "exercise": "把 approved 改成 false，检查事件列表。",
+      "prediction": "返回失败之前，哪些副作用可以发生？",
+      "expected": "默认记录 charge、receipt；拒付时只记录 charge。",
+      "source": "workbench/lessons/failure-order.cpp",
+      "practice": [
+        "src/main.cpp"
+      ]
+    },
+    {
+      "id": "contract",
+      "title": "可替换实现也要满足金额合约",
+      "section": "3 · 合约与失败路径",
+      "goal": "校验策略输出范围，再决定是否调用支付。",
+      "exercise": "将 amount 改成 -1、1001、900，分别验证。",
+      "prediction": "实现了相同接口，是否就保证业务可替换？",
+      "expected": "默认 1001 被拒绝，支付调用数为 0；900 时调用一次。",
+      "source": "workbench/lessons/contract.cpp",
+      "practice": [
+        "src/main.cpp"
+      ]
     }
   ]
 }

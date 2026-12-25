@@ -12,7 +12,8 @@
     "CMakeLists.txt",
     "README.md",
     "tests/*.cpp",
-    "tests/**/*.cpp"
+    "tests/**/*.cpp",
+    "workbench/课程设计.md"
   ],
   "originals": [
     {
@@ -60,13 +61,30 @@
       "exercise": "先运行原代码。再只把 add 中的 + 改成 -，保持期望值不变。查看第一个用例的期望值、实际值和断言位置，最后改回 +。",
       "prediction": "加法写成减法后，add(3, 4) 实际返回多少？右侧记录的期望值会跟着变吗？",
       "expected": "原代码的两个用例都通过。改成减法后，正数用例期望 7、实际 -1。两个用例都会运行，结果分别记录。",
-      "section": "基础断言",
+      "section": "1 · 断言与用例",
       "supersededStarterHashes": [
         "21a958974964e5a97621be82e38a31e1c683f3b3d0dc150497fac9df20234c8d",
         "6463f35d12e8fb973f0b2404c24a8e12a30677f6d4f42327a6913bcc9a4de3c2"
       ],
       "gtest": true,
-      "source": "workbench/lessons/expectations.cpp"
+      "source": "workbench/lessons/expectations.cpp",
+      "practice": [
+        "tests/test_assertions.cpp"
+      ]
+    },
+    {
+      "id": "assert-flow",
+      "title": "EXPECT 与 ASSERT 怎样影响后续执行",
+      "section": "1 · 断言与用例",
+      "goal": "对比非致命与致命失败后能否继续当前测试。",
+      "exercise": "按注释制造失败，对照两个用例是否执行末尾观测点。",
+      "prediction": "ASSERT 失败会停止整个测试程序还是当前测试函数？",
+      "expected": "默认用例通过；失败实验中 EXPECT 继续、ASSERT 提前返回。",
+      "source": "workbench/lessons/assert-flow.cpp",
+      "gtest": true,
+      "practice": [
+        "tests/test_assertions.cpp"
+      ]
     },
     {
       "id": "fixture",
@@ -75,9 +93,12 @@
       "exercise": "在第一个用例中改变队列，观察第二个用例的初始元素数。",
       "prediction": "第一个测试已经弹出了队头，第二个测试的队头还会是 10 吗？",
       "expected": "每个 TEST_F 获得自己的队列，第二个用例仍从 10、20 两个元素开始。",
-      "section": "夹具与隔离",
+      "section": "2 · 夹具与隔离",
       "gtest": true,
-      "source": "workbench/lessons/fixture.cpp"
+      "source": "workbench/lessons/fixture.cpp",
+      "practice": [
+        "tests/test_fixture.cpp"
+      ]
     },
     {
       "id": "cases",
@@ -86,13 +107,16 @@
       "exercise": "改动零或负数对应的期望，观察 GoogleTest 报出的参数化测试名。",
       "prediction": "只改 `0` 这一组的期望，其他组会受影响吗？",
       "expected": "GoogleTest 分别运行五组输入，每个参数都有独立的断言结果。",
-      "section": "参数化输入",
+      "section": "3 · 参数化输入",
       "supersededStarterHashes": [
         "166ffbce9962006b285e40912470109a4e85cad59c9aca53955d644bc299eeae",
         "8e713eaf425b891daeb3392f9b196f00b2456e38fb1c73859d2fb445111a43f6"
       ],
       "gtest": true,
-      "source": "workbench/lessons/cases.cpp"
+      "source": "workbench/lessons/cases.cpp",
+      "practice": [
+        "tests/test_parameterized.cpp"
+      ]
     },
     {
       "id": "exceptions",
@@ -101,9 +125,26 @@
       "exercise": "把第一个用例的输入改成 0，打开失败用例并找出 SCOPED_TRACE 写入的输入值。",
       "prediction": "函数抛出了期望类型的异常时，测试会通过还是失败？",
       "expected": "初始两个用例通过。输入变为 0 后函数不抛异常，只有异常用例失败。",
-      "section": "异常与失败线索",
+      "section": "4 · 异常与失败线索",
       "gtest": true,
-      "source": "workbench/lessons/exceptions.cpp"
+      "source": "workbench/lessons/exceptions.cpp",
+      "practice": [
+        "tests/test_trace_and_exceptions.cpp"
+      ]
+    },
+    {
+      "id": "trace-loop",
+      "title": "循环失败如何指向具体输入",
+      "section": "4 · 异常与失败线索",
+      "goal": "用 SCOPED_TRACE 为循环内相同断言添加上下文。",
+      "exercise": "把 samples 中的 100 改成 101，查看失败记录里的 index 与 sample。",
+      "prediction": "多组数据在同一行断言，怎样区分失败来源？",
+      "expected": "原版全部通过；改成 101 后，上界断言失败，报告包含 index=2、sample=101。",
+      "source": "workbench/lessons/trace-loop.cpp",
+      "gtest": true,
+      "practice": [
+        "tests/test_trace_and_exceptions.cpp"
+      ]
     }
   ]
 }

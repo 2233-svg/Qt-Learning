@@ -141,15 +141,21 @@ void addCollection(LearningCourse& course, const QString& folder, const QString&
         return;
 
     for (const auto& path : expandPattern(folder, pattern)) {
-        const auto title = name == QStringLiteral("architecture")
+        auto title = name == QStringLiteral("architecture")
             ? QDir(QFileInfo(path).path()).dirName() : QFileInfo(path).completeBaseName();
+        if (name == QStringLiteral("io")) {
+            const auto heading = readText(courseFile(path)).section('\n', 1, 1);
+            const auto description = heading.section(QChar(u'：'), 1).trimmed();
+            if (!description.isEmpty())
+                title = title.section('_', 0, 0) + QStringLiteral(" · ") + description;
+        }
         auto entry = sourceLesson(path, title, QStringLiteral("原练习"));
         entry.runnable = true;
         entry.standard = 17;
         if (name == QStringLiteral("io")) {
-            entry.goal = QStringLiteral("按原题要求自行实现。");
-            entry.exercise = QStringLiteral("在注释下编写程序，并按题目给出的几个用例验证。");
-            entry.expected = QStringLiteral("实现 main 后才能运行。输出显示在画布中，文件写入使用本次运行目录。");
+            entry.goal = QStringLiteral("从空白实现原题，代码中的注释给出了要求和验收标准。");
+            entry.exercise = QStringLiteral("先写一条最小可运行路径，再按题目要求加入边界和失败检查。");
+            entry.expected = QStringLiteral("每次运行使用新的临时目录。跨进程追加、重启恢复和 Release 性能测试请用原项目命令。");
         } else {
             entry.goal = QStringLiteral("在原示例中学习这一课的输入与输出。");
             entry.exercise = QStringLiteral("先运行原示例，再改一个输入，比较前后的实际结果。");
@@ -179,6 +185,11 @@ QString courseFile(const QString& relativePath)
         || absolute == excluded || absolute.startsWith(excluded + "/"))
         return {};
     return absolute;
+}
+
+bool PracticeTarget::matches(const LessonEntry& lesson) const
+{
+    return source == lesson.source && (arguments.isEmpty() || arguments == lesson.arguments);
 }
 
 QList<LearningCourse> loadCourses(QString* error, const QString& onlyCourse)
@@ -226,6 +237,11 @@ QList<LearningCourse> loadCourses(QString* error, const QString& onlyCourse)
             lesson.sockets = lab.value("sockets").toBool();
             lesson.arguments = strings(lab.value("args"));
             lesson.supersededStarterHashes = strings(lab.value("supersededStarterHashes"));
+            for (const auto& target : lab.value("practice").toArray()) {
+                const auto details = target.toObject();
+                const auto source = target.isString() ? target.toString() : details.value("source").toString();
+                lesson.practiceTargets.append({folder + "/" + source, strings(details.value("args"))});
+            }
             lesson.runnable = true;
             if (lesson.id.isEmpty() || courseFile(lesson.source).isEmpty()
                 || lesson.includes.contains(QString{}) || lesson.extraSources.contains(QString{})) {
@@ -275,6 +291,16 @@ QList<LearningCourse> loadCourses(QString* error, const QString& onlyCourse)
                     continue;
                 materials.insert(path);
                 course.lessons.append(sourceLesson(path, titleOf(path), QStringLiteral("原项目与进阶资料")));
+            }
+        }
+        for (const auto& lesson : course.lessons) {
+            for (const auto& target : lesson.practiceTargets) {
+                if (std::none_of(course.lessons.cbegin(), course.lessons.cend(), [&](const LessonEntry& entry) {
+                        return entry.id != lesson.id && target.matches(entry);
+                    })) {
+                    *error = QStringLiteral("找不到对应原项目课题：%1").arg(target.source);
+                    return {};
+                }
             }
         }
         courses.append(course);

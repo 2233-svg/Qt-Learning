@@ -106,7 +106,8 @@
     "include/**/*.hpp",
     "README.md",
     "src/*.cpp",
-    "src/**/*.cpp"
+    "src/**/*.cpp",
+    "workbench/课程设计.md"
   ],
   "lessons": [
     {
@@ -117,8 +118,16 @@
       "inputLabel": "待平方数",
       "prediction": "输入为 6 时，主线程启动前和 `join` 之后各能看到什么值？",
       "expected": "初始值为 0，join 后得到 25。",
-      "section": "线程完成通知",
-      "source": "workbench/lessons/thread.cpp"
+      "section": "1 · 线程与结果",
+      "source": "workbench/lessons/thread.cpp",
+      "practice": [
+        {
+          "source": "src/main.cpp",
+          "args": [
+            "thread"
+          ]
+        }
+      ]
     },
     {
       "id": "future",
@@ -127,8 +136,126 @@
       "exercise": "修改乘数，预测 get 的返回值。",
       "prediction": "如果工作稍晚结束，`get()` 能提前给出中间值吗？",
       "expected": "get 等待工作完成，默认获得 21。",
-      "section": "异步结果传递",
-      "source": "workbench/lessons/future.cpp"
+      "section": "1 · 线程与结果",
+      "source": "workbench/lessons/future.cpp",
+      "practice": [
+        {
+          "source": "src/main.cpp",
+          "args": [
+            "future"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "locked-counter",
+      "title": "一把锁保护完整的读改写",
+      "section": "2 · 同步与协作",
+      "goal": "保护共享计数的整个更新，而非只保护读或写。",
+      "exercise": "把 repeats 改成 5，检查最终总数。",
+      "prediction": "两个线程的顺序会固定吗？总和应固定吗？",
+      "expected": "默认最终为 6，顺序可能不同。",
+      "source": "workbench/lessons/locked-counter.cpp",
+      "practice": [
+        {
+          "source": "src/main.cpp",
+          "args": [
+            "sync"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ready-predicate",
+      "title": "先通知再等待也不会丢数据",
+      "section": "2 · 同步与协作",
+      "goal": "在同一把锁下读写状态，用谓词决定是否等待。",
+      "exercise": "将 publishFirst 改成 false，比较发布顺序。",
+      "prediction": "消费者启动之前已经 notify，为什么仍能读到 7？",
+      "expected": "两种顺序都读到 7，谓词为真时不再等待。",
+      "source": "workbench/lessons/ready-predicate.cpp",
+      "practice": [
+        {
+          "source": "src/main.cpp",
+          "args": [
+            "cv"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stop-token",
+      "title": "请求停止与完成收尾",
+      "section": "3 · 停止与调度",
+      "goal": "在线程边界使用 stop_token 并 join，观察停止的协作性。",
+      "exercise": "将 limit 改成 5，比较工作单元数。",
+      "prediction": "request_stop 能强行打断任意一条指令吗？",
+      "expected": "完成 3 个工作单元后收到停止请求并退出。",
+      "source": "workbench/lessons/stop-token.cpp",
+      "practice": [
+        {
+          "source": "src/main.cpp",
+          "args": [
+            "jthread"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pool-jobs",
+      "title": "任务提交与结果归属",
+      "section": "3 · 停止与调度",
+      "goal": "实际调用固定线程池，从对应 future 取回结果。",
+      "exercise": "将 secondInput 改成 8，比较两个结果。",
+      "prediction": "先提交的任务是否一定先完成？",
+      "expected": "默认得到 9 和 36；结果属于各自的 future。",
+      "source": "workbench/lessons/pool-jobs.cpp",
+      "include": [
+        "include"
+      ],
+      "practice": [
+        {
+          "source": "src/main.cpp",
+          "args": [
+            "pool"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "future-error",
+      "title": "异步异常在哪里重新出现",
+      "section": "3 · 停止与调度",
+      "goal": "让任务抛出异常，在 future.get 的调用者处理。",
+      "exercise": "把 reject 改成 false，再对照结果或异常。",
+      "prediction": "工作线程抛出异常会从哪个调用点回到主线程？",
+      "expected": "默认 get 抛出 invalid_argument，关闭 reject 后得到 12。",
+      "source": "workbench/lessons/future-error.cpp",
+      "practice": [
+        {
+          "source": "src/main.cpp",
+          "args": [
+            "future"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "child-process",
+      "title": "子进程输出与退出码",
+      "section": "4 · 进程与通信",
+      "goal": "启动本程序的子进程模式，通过管道收集输出并等待退出。",
+      "exercise": "把 childExit 改成 3，观察父进程收到的退出码。",
+      "prediction": "启动成功是否等于任务执行成功？",
+      "expected": "默认收到 child ready 与退出码 0；改成 3 后父进程仍能获取输出与失败状态。",
+      "source": "workbench/lessons/child-process.cpp",
+      "qt": [
+        "Core"
+      ],
+      "practice": [
+        "src/process_demo.cpp",
+        "README.md"
+      ]
     }
   ]
 }

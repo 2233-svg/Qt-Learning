@@ -20,7 +20,8 @@
     "src/*.cpp",
     "src/*.h",
     "src/**/*.cpp",
-    "src/**/*.h"
+    "src/**/*.h",
+    "workbench/课程设计.md"
   ],
   "lessons": [
     {
@@ -30,11 +31,47 @@
       "exercise": "修改槽里设置的文本，对比两次控件预览。",
       "prediction": "点击前后应该是同一个按钮对象吗？哪处代码改变了它的文本？",
       "expected": "离屏渲染显示同一个按钮在 clicked 前后的状态。",
-      "section": "真实控件信号",
+      "section": "1 · 控件、对象与事件",
       "qt": [
         "Widgets"
       ],
-      "source": "workbench/lessons/connection.cpp"
+      "source": "workbench/lessons/connection.cpp",
+      "practice": [
+        "src/mainwindow.cpp"
+      ]
+    },
+    {
+      "id": "ownership",
+      "title": "父对象释放后子对象还在吗",
+      "section": "1 · 控件、对象与事件",
+      "goal": "通过 QPointer 验证 QObject 父子所有权。",
+      "exercise": "将 attach 改成 false，观察 parent.reset 后 child 是否存在。",
+      "prediction": "对象有父对象后，需要再由谁 delete？",
+      "expected": "默认父对象销毁时 child 自动销毁；无父时需主动释放。",
+      "source": "workbench/lessons/ownership.cpp",
+      "qt": [
+        "Core"
+      ],
+      "practice": [
+        "src/mainwindow.cpp"
+      ]
+    },
+    {
+      "id": "event-loop",
+      "title": "singleShot 什么时候执行",
+      "section": "1 · 控件、对象与事件",
+      "goal": "在事件循环前后观察排队任务，不用阻塞等待。",
+      "exercise": "把定时器改为 20ms；观察 enter、callback、exit 的顺序。",
+      "prediction": "注册 singleShot 会马上执行回调吗？",
+      "expected": "先出现进入事件循环，再执行回调，最后退出。",
+      "source": "workbench/lessons/event-loop.cpp",
+      "qt": [
+        "Core"
+      ],
+      "practice": [
+        "src/main.cpp",
+        "labs/threads/main.cpp"
+      ]
     },
     {
       "id": "model",
@@ -43,11 +80,95 @@
       "exercise": "第二行改成自己的标题，确认索引 1 的数据。",
       "prediction": "已经有一行时，追加下一行该使用下标 1 还是 2？",
       "expected": "插入前行数是 1，插入后行数是 2。",
-      "section": "Model/View",
+      "section": "2 · 模型、过滤与绘制",
       "qt": [
         "Core"
       ],
-      "source": "workbench/lessons/model.cpp"
+      "source": "workbench/lessons/model.cpp",
+      "practice": [
+        "src/mainwindow.cpp"
+      ]
+    },
+    {
+      "id": "filter",
+      "title": "代理模型的行号需要映射",
+      "section": "2 · 模型、过滤与绘制",
+      "goal": "过滤后将 proxy 索引映射回源模型，再修改数据。",
+      "exercise": "把 query 改成 C++，比较代理行 0 指向源模型哪行。",
+      "prediction": "过滤后的第 0 行总是源模型第 0 行吗？",
+      "expected": "默认 Qt 的源行号为 1，源模型仍有 3 行。",
+      "source": "workbench/lessons/filter.cpp",
+      "qt": [
+        "Core"
+      ],
+      "practice": [
+        "src/mainwindow.cpp"
+      ]
+    },
+    {
+      "id": "paint-image",
+      "title": "画笔颜色和像素结果",
+      "section": "2 · 模型、过滤与绘制",
+      "goal": "在真实 QImage 上使用 QPainter，保存可核对的像素。",
+      "exercise": "把颜色从 red 改成 blue，检查像素值和 paint.png。",
+      "prediction": "绘制之外的像素会一起变色吗？",
+      "expected": "中心像素为 #ff0000，角落仍为白色。",
+      "source": "workbench/lessons/paint-image.cpp",
+      "qt": [
+        "Gui"
+      ],
+      "practice": [
+        "src/paintwidget.cpp"
+      ]
+    },
+    {
+      "id": "json-type",
+      "title": "JSON 解析成功后还要检查字段类型",
+      "section": "3 · 网络、存储与线程",
+      "goal": "区分语法解析成功和业务字段合法。",
+      "exercise": "将 count 的值从 2 改成字符串 2，观察合法标志。",
+      "prediction": "toInt 的默认 0 能代表字段一定存在吗？",
+      "expected": "默认 count 是数字且为正；字符串形式不会通过校验。",
+      "source": "workbench/lessons/json-type.cpp",
+      "qt": [
+        "Core"
+      ],
+      "practice": [
+        "labs/network/main.cpp"
+      ]
+    },
+    {
+      "id": "sql-binding",
+      "title": "绑定带引号文本并回滚",
+      "section": "3 · 网络、存储与线程",
+      "goal": "将文本当参数绑定，观察 commit 和 rollback 的真实结果。",
+      "exercise": "将 commit 改成 true，再查询最终行数。",
+      "prediction": "标题中的单引号会破坏 SQL 语句吗？",
+      "expected": "默认回滚后 0 行；提交后 1 行。",
+      "source": "workbench/lessons/sql-binding.cpp",
+      "qt": [
+        "Sql"
+      ],
+      "practice": [
+        "labs/sql/main.cpp"
+      ]
+    },
+    {
+      "id": "queued-worker",
+      "title": "工作线程结果交回事件循环",
+      "section": "3 · 网络、存储与线程",
+      "goal": "使用 QueuedConnection，让接收动作发生在主线程。",
+      "exercise": "将乘数从 3 改为 4，观察接收值与线程判断。",
+      "prediction": "worker 的计算结果可以直接修改 GUI 吗？",
+      "expected": "工作线程计算 21；接收回调确认在主线程。",
+      "source": "workbench/lessons/queued-worker.cpp",
+      "qt": [
+        "Core"
+      ],
+      "practice": [
+        "labs/threads/worker.cpp",
+        "labs/quick/Main.qml"
+      ]
     }
   ]
 }

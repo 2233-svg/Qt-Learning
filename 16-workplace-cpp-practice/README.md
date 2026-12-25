@@ -2,7 +2,7 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice workplace -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-workplace/Debug/Debug/workplace_practice.exe`。
 
-这一组把预期、实际和可重复证据并排展示，后续练回归、日志和重试结果。
+工作台现有 **8 节引导**，按“预测 → 改一处 → 观察 → 独立做原题”推进。[课程设计与原题衔接](workbench/课程设计.md)列出每节目标和对应任务。
 
 这部分接在基础课旁边练，不需要等学完所有语法才开始。目标是把“能运行 Demo”逐步变成“能接手一个小功能、定位失败、证明修复、交付给别人”。建议先做 01、02、06，再按当前项目需要进入其余章节。
 

@@ -43,7 +43,8 @@
     "src/**/*.cpp",
     "src/**/*.h",
     "tests/*.cpp",
-    "tests/**/*.cpp"
+    "tests/**/*.cpp",
+    "workbench/课程设计.md"
   ],
   "lessons": [
     {
@@ -53,7 +54,7 @@
       "exercise": "增加重复词，观察产生的词项数量。",
       "prediction": "重复单词 `signal`，分词会保留它两次吗？",
       "expected": "画布中的每行来自实际 tokenize 结果。",
-      "section": "分词",
+      "section": "1 · 文本与词项",
       "qt": [
         "Core"
       ],
@@ -63,7 +64,10 @@
       "include": [
         "src"
       ],
-      "source": "workbench/lessons/tokens.cpp"
+      "source": "workbench/lessons/tokens.cpp",
+      "practice": [
+        "tests/ranker_tests.cpp"
+      ]
     },
     {
       "id": "rank",
@@ -72,7 +76,7 @@
       "exercise": "将查询改为 thread，比较首个结果。",
       "prediction": "当查询从 `signal` 改成 `thread`，哪个标题应该排在第一？",
       "expected": "默认查询 signal 会命中标题和正文含该词的文档。",
-      "section": "排序",
+      "section": "2 · 检索边界",
       "qt": [
         "Core"
       ],
@@ -82,7 +86,98 @@
       "include": [
         "src"
       ],
-      "source": "workbench/lessons/rank.cpp"
+      "source": "workbench/lessons/rank.cpp",
+      "practice": [
+        "tests/ranker_tests.cpp"
+      ]
+    },
+    {
+      "id": "query-limits",
+      "title": "空查询、重复词和条数限制",
+      "section": "2 · 检索边界",
+      "goal": "调用真实排序器，比较空查询、重复词和 top K。",
+      "exercise": "将 limit 改为 0 或 2，对照返回个数。",
+      "prediction": "查询同一个词两次会重复返回同一文档吗？",
+      "expected": "空查询为 0；重复词去重；默认只返回前 1 条。",
+      "source": "workbench/lessons/query-limits.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/ranker.cpp"
+      ],
+      "practice": [
+        "tests/ranker_tests.cpp"
+      ]
+    },
+    {
+      "id": "rank-tie",
+      "title": "同分结果也需要稳定顺序",
+      "section": "2 · 检索边界",
+      "goal": "观察原排序器在分数相同时按路径排序。",
+      "exercise": "将两条文档的路径交换，比较第一条。",
+      "prediction": "文档输入顺序是否就是同分展示顺序？",
+      "expected": "相同内容同分时，路径 a 在 z 之前。",
+      "source": "workbench/lessons/rank-tie.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/ranker.cpp"
+      ],
+      "practice": [
+        "tests/ranker_tests.cpp"
+      ]
+    },
+    {
+      "id": "store-replace",
+      "title": "重建索引会替换哪些文档",
+      "section": "3 · 本地仓储",
+      "goal": "实际写入 SQLite 并读回 replaceAll 的结果。",
+      "exercise": "在第二批里加入第三条文档，重新读回。",
+      "prediction": "replaceAll 是追加还是替换？",
+      "expected": "第一批两条，第二批后只剩 b 一条。",
+      "source": "workbench/lessons/store-replace.cpp",
+      "qt": [
+        "Sql"
+      ],
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/sqlite_store.cpp"
+      ],
+      "practice": [
+        "tests/store_tests.cpp"
+      ]
+    },
+    {
+      "id": "store-rollback",
+      "title": "重复路径失败时旧索引仍在",
+      "section": "3 · 本地仓储",
+      "goal": "对原仓储提交重复主键，检查整批回滚。",
+      "exercise": "把第二条路径从 a 改为 b，比较批次是否提交。",
+      "prediction": "DELETE 已经执行，后面的 INSERT 失败会丢掉旧索引吗？",
+      "expected": "默认重复路径抛错，读回仍是原来的 old。",
+      "source": "workbench/lessons/store-rollback.cpp",
+      "qt": [
+        "Sql"
+      ],
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/sqlite_store.cpp"
+      ],
+      "practice": [
+        "tests/store_tests.cpp"
+      ]
     }
   ]
 }

@@ -14,7 +14,8 @@
     "demos/覆盖矩阵与查缺补漏.md",
     "demos/include/**/*.hpp",
     "demos/README.md",
-    "demos/src/main.cpp"
+    "demos/src/main.cpp",
+    "workbench/课程设计.md"
   ],
   "collection": "basics",
   "lessons": [
@@ -25,8 +26,24 @@
       "exercise": "把 `int score = 3` 末尾的 3 改成 7，再查看两个观测点的值。",
       "prediction": "初值改成 7 时，第二帧的 score 是多少？类型会一起变吗？",
       "expected": "初值 3 加 2 后为 5。",
-      "section": "变量",
-      "source": "workbench/lessons/variable.cpp"
+      "section": "1 · 变量与函数",
+      "source": "workbench/lessons/variable.cpp",
+      "practice": [
+        "demos/src/day01_foundations.cpp"
+      ]
+    },
+    {
+      "id": "reference",
+      "title": "值传递与引用传递",
+      "section": "1 · 变量与函数",
+      "goal": "解释为什么一个函数改不到调用方、另一个可以。",
+      "exercise": "把两个函数的加数从 2 改为 3，预测每一帧。",
+      "prediction": "按值调用修改的是哪一个 int？",
+      "expected": "默认两帧是 7 和 9。",
+      "source": "workbench/lessons/reference.cpp",
+      "practice": [
+        "demos/src/day02_functions_references.cpp"
+      ]
     },
     {
       "id": "struct",
@@ -35,8 +52,167 @@
       "exercise": "只改 age，观察 name 是否随之改变。",
       "prediction": "只改变 `age`，另一个成员 `name` 会发生什么？",
       "expected": "名字保持原样，年龄由 18 变为 19。",
-      "section": "记录类型",
-      "source": "workbench/lessons/struct.cpp"
+      "section": "2 · 类与对象",
+      "source": "workbench/lessons/struct.cpp",
+      "practice": [
+        "demos/src/day03_classes.cpp"
+      ]
+    },
+    {
+      "id": "constructor",
+      "title": "对象从什么状态开始",
+      "section": "2 · 类与对象",
+      "goal": "使用构造函数和委托构造保证初始值。",
+      "exercise": "把 second 的初值改成 9，观察 first.add() 后两者。",
+      "prediction": "修改一个对象会影响另一个对象吗？",
+      "expected": "默认 first 从 0 变为 1，second 保持 4。",
+      "source": "workbench/lessons/constructor.cpp",
+      "practice": [
+        "demos/src/day04_construction.cpp"
+      ]
+    },
+    {
+      "id": "copy",
+      "title": "复制对象与绑定别名",
+      "section": "2 · 类与对象",
+      "goal": "区分独立副本与指向原对象的引用。",
+      "exercise": "将 editAlias 改成 true，比较两个标题。",
+      "prediction": "selected 是别名还是第三份副本？",
+      "expected": "默认只改 copy；切换后只改 source。",
+      "source": "workbench/lessons/copy.cpp",
+      "practice": [
+        "demos/src/day05_copy_and_layout.cpp"
+      ]
+    },
+    {
+      "id": "lifetime",
+      "title": "离开作用域时按什么顺序释放",
+      "section": "2 · 类与对象",
+      "goal": "从构造与析构观测局部对象的生命周期。",
+      "exercise": "交换 inner 与 last 的声明顺序，重跑。",
+      "prediction": "外层对象何时析构？",
+      "expected": "默认 last 先析构，inner 次之，outer 最后。",
+      "source": "workbench/lessons/lifetime.cpp",
+      "practice": [
+        "demos/src/day06_lifetime_and_friends.cpp"
+      ]
+    },
+    {
+      "id": "operators",
+      "title": "运算符返回值与类共享成员",
+      "section": "2 · 类与对象",
+      "goal": "区分返回新对象、修改操作数、静态计数。",
+      "exercise": "把 bob.count 的初值改成 8；再额外计算一次 alice+bob。",
+      "prediction": "多一个 Points 对象会自动多一次 additions 吗？",
+      "expected": "默认结果 7，两个操作数不变，共享计数 1。",
+      "source": "workbench/lessons/operators.cpp",
+      "practice": [
+        "demos/src/day07_operators_and_static.cpp"
+      ]
+    },
+    {
+      "id": "virtual-call",
+      "title": "基类引用与对象切片",
+      "section": "3 · 继承与多态",
+      "goal": "通过同一接口比较动态派发和按值复制。",
+      "exercise": "把 StudentTicket 的价格改成 2，比较两项。",
+      "prediction": "副本中还保留派生类部分吗？",
+      "expected": "引用返回 5，基类副本返回 10。",
+      "source": "workbench/lessons/virtual-call.cpp",
+      "practice": [
+        "demos/src/day10_polymorphism.cpp"
+      ]
+    },
+    {
+      "id": "singleton",
+      "title": "局部静态对象只初始化一次",
+      "section": "3 · 继承与多态",
+      "goal": "通过引用比较两次访问是否返回同一个对象。",
+      "exercise": "把第二次增加的数量改为 4，观察两处读到的值。",
+      "prediction": "两个函数调用会各创建一份静态对象吗？",
+      "expected": "两次地址比较相同，默认累计值为 3。",
+      "source": "workbench/lessons/singleton.cpp",
+      "practice": [
+        "demos/src/day08_singleton.cpp"
+      ]
+    },
+    {
+      "id": "inheritance",
+      "title": "先构造基类再构造成员",
+      "section": "3 · 继承与多态",
+      "goal": "沿构造顺序认识继承和组合。",
+      "exercise": "在 Derived 中再加一个 Member，比较构造与析构顺序。",
+      "prediction": "派生类函数体运行时，基类是否已存在？",
+      "expected": "构造 Base、Member、Derived；销毁顺序相反。",
+      "source": "workbench/lessons/inheritance.cpp",
+      "practice": [
+        "demos/src/day09_inheritance.cpp"
+      ]
+    },
+    {
+      "id": "checked-access",
+      "title": "用 at 验证越界路径",
+      "section": "4 · 异常与容器",
+      "goal": "把有效访问和越界异常都作为明确行为。",
+      "exercise": "将 index 从 3 改成 2，比较走到哪个分支。",
+      "prediction": "三个元素允许使用下标 3 吗？",
+      "expected": "默认捕获越界；下标 2 读到 8。",
+      "source": "workbench/lessons/checked-access.cpp",
+      "practice": [
+        "demos/src/day11_const_exceptions_casts.cpp"
+      ]
+    },
+    {
+      "id": "ordered-keys",
+      "title": "重复键与有序遍历",
+      "section": "4 · 异常与容器",
+      "goal": "理解 map 按键排序与 emplace 不覆盖已有键。",
+      "exercise": "把 key 从 8 改成 6，对比插入结果与遍历顺序。",
+      "prediction": "第二次插入键 8 会改掉原名字吗？",
+      "expected": "默认插入失败，按 3、8、10 遍历。",
+      "source": "workbench/lessons/ordered-keys.cpp",
+      "practice": [
+        "demos/src/day13_associative_and_adapters.cpp"
+      ]
+    },
+    {
+      "id": "templates",
+      "title": "同一算法处理两种类型",
+      "section": "4 · 异常与容器",
+      "goal": "用函数模板复用比较规则，理解实例化后的类型。",
+      "exercise": "把字符串 zoo 改为 apple，对照整数和字符串各选了谁。",
+      "prediction": "字符串的最大值按长度还是字典顺序？",
+      "expected": "整数选 7，字符串选 zoo。",
+      "source": "workbench/lessons/templates.cpp",
+      "practice": [
+        "demos/src/day12_templates_and_sequences.cpp"
+      ]
+    },
+    {
+      "id": "move-owner",
+      "title": "独占所有权的转移",
+      "section": "5 · 资源管理",
+      "goal": "移动 unique_ptr 后检查两个指针再解引用。",
+      "exercise": "将 transfer 改成 false，观察哪个对象持有资源。",
+      "prediction": "std::move 后谁负责释放那个 int？",
+      "expected": "默认 first 为空，second 非空，值为 7。",
+      "source": "workbench/lessons/move-owner.cpp",
+      "practice": [
+        "demos/src/day14_allocation_and_smart_pointers.cpp"
+      ]
+    },
+    {
+      "id": "tree-order",
+      "title": "插入顺序不等于键的顺序",
+      "section": "5 · 资源管理",
+      "goal": "用标准有序集合的行为作为之后红黑树的验证基准。",
+      "exercise": "把第二个 8 改成 6，再观察 size 和有序序列。",
+      "prediction": "重复值是否应该再占一个节点？",
+      "expected": "默认只有 3 个键，遍历顺序 3、8、10；原课再解释平衡维护。",
+      "source": "workbench/lessons/tree-order.cpp",
+      "practice": [
+        "demos/src/day15_red_black_tree.cpp"
+      ]
     }
   ]
 }

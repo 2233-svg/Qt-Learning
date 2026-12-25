@@ -55,19 +55,10 @@
     "include/**/*.hpp",
     "lessons.json",
     "README.md",
-    "tools/**/*.ps1"
+    "tools/**/*.ps1",
+    "workbench/课程设计.md"
   ],
   "lessons": [
-    {
-      "id": "render-input",
-      "title": "直观看到顶点坐标变换",
-      "goal": "用数组观察三点的横坐标平移。",
-      "exercise": "修改 offset，比较输入与变换后的坐标。",
-      "prediction": "横向平移后，三角形每个顶点的 y 和边长会改变吗？",
-      "expected": "三个点都平移相同距离，点间距保持一致。",
-      "section": "顶点变换",
-      "source": "workbench/lessons/render-input.cpp"
-    },
     {
       "id": "transactions",
       "title": "观察 SQLite 事务中的回滚",
@@ -75,11 +66,151 @@
       "exercise": "把 commit 改为 true，比较事务结束后查询到的行数。",
       "prediction": "事务内部读到的这一行，回滚以后还存在吗？",
       "expected": "事务里能读到新增行，回滚后行数回到 0。",
-      "section": "桌面数据事务",
+      "section": "1 · 桌面模型与数据",
       "qt": [
         "Sql"
       ],
-      "source": "workbench/lessons/transactions.cpp"
+      "source": "workbench/lessons/transactions.cpp",
+      "practice": [
+        "02-sqlite-repository/README.md"
+      ]
+    },
+    {
+      "id": "task-model",
+      "title": "真实模型的插入、编辑与拒绝",
+      "section": "1 · 桌面模型与数据",
+      "goal": "调用原 TaskModel，观察 setData 与非法空标题。",
+      "exercise": "把 title 改为空字符串，比较 append 返回值。",
+      "prediction": "模型拒绝输入以后 rowCount 应该增加吗？",
+      "expected": "正常标题插入后有一行；空标题被拒绝。",
+      "source": "workbench/lessons/task-model.cpp",
+      "qt": [
+        "Core"
+      ],
+      "include": [
+        "01-qt-model-worker"
+      ],
+      "extra": [
+        "01-qt-model-worker/task_model.cpp"
+      ],
+      "practice": [
+        "01-qt-model-worker/README.md"
+      ]
+    },
+    {
+      "id": "store-idempotency",
+      "title": "同一请求键不会重复创建任务",
+      "section": "1 · 桌面模型与数据",
+      "goal": "实际调用原 SQLite 仓储，比较相同键的 ID。",
+      "exercise": "将 secondKey 改成 K-2，检查行数和两个 ID。",
+      "prediction": "网络重试相同创建请求时，如何避免重复写入？",
+      "expected": "默认两次返回同一 ID，只有 1 行。",
+      "source": "workbench/lessons/store-idempotency.cpp",
+      "qt": [
+        "Sql"
+      ],
+      "include": [
+        "02-sqlite-repository",
+        "include"
+      ],
+      "extra": [
+        "02-sqlite-repository/store.cpp"
+      ],
+      "practice": [
+        "02-sqlite-repository/README.md"
+      ]
+    },
+    {
+      "id": "http-message",
+      "title": "HTTP 消息先等完整头与正文",
+      "section": "2 · HTTP 与输入边界",
+      "goal": "调用原 HTTP 解析器，区分 incomplete 和 ready。",
+      "exercise": "给正文增加一个字符，并同步修改 Content-Length。",
+      "prediction": "收到头部后，正文没到齐可以执行请求吗？",
+      "expected": "头部单独解析为 incomplete；补齐正文后 ready。",
+      "source": "workbench/lessons/http-message.cpp",
+      "qt": [
+        "Network",
+        "Sql"
+      ],
+      "include": [
+        "03-http-backend-client",
+        "02-sqlite-repository",
+        "include"
+      ],
+      "extra": [
+        "03-http-backend-client/http_server.cpp",
+        "02-sqlite-repository/store.cpp"
+      ],
+      "practice": [
+        "03-http-backend-client/README.md"
+      ]
+    },
+    {
+      "id": "input-range",
+      "title": "变成整数之前先验证数值范围",
+      "section": "2 · HTTP 与输入边界",
+      "goal": "在窄化前检查有限性和上下界，拒绝 NaN。",
+      "exercise": "将 value 改为 12.5，对照整数性校验。",
+      "prediction": "数值有限但不是整数，可以直接当计数吗？",
+      "expected": "默认 NaN 被拒绝；整数 12 合法，12.5 被拒绝。",
+      "source": "workbench/lessons/input-range.cpp",
+      "practice": [
+        "04-input-security/main.cpp"
+      ]
+    },
+    {
+      "id": "row-major",
+      "title": "相同求和，不同访问步长",
+      "section": "3 · 测量与底层",
+      "goal": "计算行优先和列优先两种访问的索引轨迹，先核对和相同。",
+      "exercise": "将 columns 从 3 改成 4，比较索引跨度。",
+      "prediction": "列优先遍历会改变数学结果还是改变访存顺序？",
+      "expected": "两种求和都是 21；索引顺序不同。真实耗时回原工程 Release 测量。",
+      "source": "workbench/lessons/row-major.cpp",
+      "practice": [
+        "05-performance-lab/main.cpp",
+        "06-architecture-assembly/README.md"
+      ]
+    },
+    {
+      "id": "render-input",
+      "title": "直观看到顶点坐标变换",
+      "goal": "用数组观察三点的横坐标平移。",
+      "exercise": "修改 offset，比较输入与变换后的坐标。",
+      "prediction": "横向平移后，三角形每个顶点的 y 和边长会改变吗？",
+      "expected": "三个点都平移相同距离，点间距保持一致。",
+      "section": "4 · 图形管线与资源",
+      "source": "workbench/lessons/render-input.cpp",
+      "practice": [
+        "07-opengl-triangle/README.md"
+      ]
+    },
+    {
+      "id": "clip-space",
+      "title": "齐次坐标除法之后才是 NDC",
+      "section": "4 · 图形管线与资源",
+      "goal": "用明确的 clip 坐标计算除以 w 后的坐标。",
+      "exercise": "将 w 从 2 改成 1 或 0，对照结果和拒绝路径。",
+      "prediction": "平移前后的坐标能跳过 w 直接当屏幕坐标吗？",
+      "expected": "默认 (1,1,2) 得到 (0.5,0.5)；w 为 0 不做除法。",
+      "source": "workbench/lessons/clip-space.cpp",
+      "practice": [
+        "07-opengl-triangle/README.md"
+      ]
+    },
+    {
+      "id": "in-flight",
+      "title": "资源仍被提交引用时不能复用",
+      "section": "4 · 图形管线与资源",
+      "goal": "用状态模型解释提交、完成与复用顺序，之后到原 Vulkan 项目验证。",
+      "exercise": "将 completed 改成 true，比较是否允许复用。",
+      "prediction": "CPU 提交结束就代表 GPU 已经用完资源吗？",
+      "expected": "默认未完成时不能复用；收到完成条件后才允许。这里只演示状态，不执行 GPU 命令。",
+      "source": "workbench/lessons/in-flight.cpp",
+      "practice": [
+        "08-vulkan-triangle/README.md"
+      ]
     }
   ]
 }
