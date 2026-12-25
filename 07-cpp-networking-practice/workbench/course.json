@@ -1,6 +1,8 @@
 {
   "id": "networking",
   "title": "07 网络通讯",
+  "navigation": "chapters",
+  "layout": {"editorShare": 52, "playback": true, "feedbackTitle": "消息收发"},
   "view": [
     "数据收发",
     "消息字段",
@@ -72,10 +74,14 @@
       "source": "workbench/lessons/framed-loopback.cpp",
       "sockets": true,
       "include": [
-        "include"
+        "include",
+        "workbench/lessons"
       ],
       "practice": [
         "EXERCISES.md"
+      ],
+      "supersededStarterHashes": [
+        "2893089c2a7001b5b4fa5e5974cec7deacbaf7784e5acd17d058568606c450ba"
       ]
     },
     {
