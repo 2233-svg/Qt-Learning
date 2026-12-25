@@ -886,6 +886,7 @@ void GitPractice::showChanges(const QByteArray& status)
     changes_->clear();
     changesHeading_->setToolTip({});
     const auto records = status.split('\0');
+    int stagedCount = 0, workingCount = 0, conflictCount = 0;
     for (qsizetype index = 0; index < records.size(); ++index) {
         const auto& record = records.at(index);
         if (record.size() < 4)
@@ -905,6 +906,9 @@ void GitPractice::showChanges(const QByteArray& status)
             working = QStringLiteral("冲突");
             staged = QStringLiteral("未合并");
         }
+        conflictCount += conflict;
+        stagedCount += !conflict && staged != QStringLiteral("—");
+        workingCount += !conflict && working != QStringLiteral("—");
         auto* item = new QTreeWidgetItem(changes_, {file, working, staged});
         item->setToolTip(0, file);
         item->setToolTip(1, QStringLiteral("Git 状态：%1").arg(QString::fromLatin1(code)));
@@ -915,7 +919,8 @@ void GitPractice::showChanges(const QByteArray& status)
             item->setForeground(2, QColor(conflict ? "#fb7185" : "#86efac"));
     }
     const auto count = changes_->topLevelItemCount();
-    changesHeading_->setText(count ? QStringLiteral("文件变化 · %1 项").arg(count)
+    changesHeading_->setText(count ? QStringLiteral("工作区 %1  ·  已暂存 %2  ·  冲突 %3")
+                                         .arg(workingCount).arg(stagedCount).arg(conflictCount)
                                   : QStringLiteral("文件变化 · 工作区和暂存区干净"));
 }
 
