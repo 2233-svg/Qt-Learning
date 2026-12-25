@@ -2,6 +2,7 @@
   "id": "gtest",
   "title": "04 GoogleTest",
   "navigation": "chapters",
+  "layout": {"editorShare": 42},
   "view": [
     "测试结果",
     "观测项",

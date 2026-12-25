@@ -4,7 +4,7 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice gtest -Configuration Debug`。Visual Studio 生成器默认输出 `.build/numbered/practice-gtest/Debug/Debug/gtest_practice.exe`。
 
-用 **Ctrl+Enter** 运行。右侧从 GoogleTest 的 XML 报告读取结果，每项测试显示为一张卡片。展开卡片可看参数、观测顺序、断言诊断或跳过原因，并定位当前代码中的对应行。同一节重新运行时，卡片会标出状态和观测值的变化。
+用 **Ctrl+Enter** 运行。右侧从 GoogleTest 的 XML 报告读取结果，每项测试显示为一张卡片。展开卡片可看参数、观测顺序、断言诊断或跳过原因，并定位对应代码。同一节重新运行会标出状态和观测值的变化。完整日志放在「⋯」里。
 
 在「用 EXPECT_EQ 比较实际值」中，先运行，再把 `add` 的加号改成减号。保持预期值为 7，查看失败卡中的实际值 −1 和断言位置。
 
