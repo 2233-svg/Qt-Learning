@@ -1,6 +1,8 @@
 {
   "id": "agent",
   "title": "14.03 Agent Workbench",
+  "navigation": "chapters",
+  "layout": {"editorShare": 39, "feedbackTitle": "调度结果"},
   "view": [
     "依赖排序预览",
     "节点 / 依赖",
