@@ -66,4 +66,9 @@ elseif(BUILD_TESTING)
     add_test(NAME git_practice_check COMMAND git_practice_check)
     set_tests_properties(git_practice_check PROPERTIES TIMEOUT 90
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=${QT_LEARNING_QT_PREFIX}/plugins")
+    add_executable(project_preview_check project_preview_test.cpp)
+    target_link_libraries(project_preview_check PRIVATE learning_workspace)
+    add_test(NAME project_preview_check COMMAND project_preview_check)
+    set_tests_properties(project_preview_check PROPERTIES TIMEOUT 210
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=${QT_LEARNING_QT_PREFIX}/plugins")
 endif()

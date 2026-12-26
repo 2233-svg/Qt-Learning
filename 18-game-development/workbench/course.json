@@ -79,7 +79,8 @@
     "include/**/*.hpp",
     "README.md",
     "tools/**/*.ps1",
-    "workbench/课程设计.md"
+    "workbench/课程设计.md",
+    "07-*/*.hpp"
   ],
   "lessons": [
     {
@@ -226,6 +227,152 @@
       ],
       "practice": [
         "07-qt-arena/rules_test.cpp"
+      ]
+    },
+    {
+      "id": "project-movement",
+      "title": "把键盘输入接入固定时间步",
+      "section": "项目实作 · 组合与验收",
+      "goal": "在原 Orbit Arena 窗口中跑出本节完成的游戏行为。",
+      "exercise": "打开列出的原项目实现文件，修改对应的输入映射或规则，并对照画板及 HUD。",
+      "prediction": "W 按住半秒与松开，位置如何变化？",
+      "expected": "角色纵向移动 110，松键后停止。",
+      "source": "workbench/lessons/project-arena.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "include": [
+        "include",
+        "07-qt-arena"
+      ],
+      "practice": [
+        "07-qt-arena/arena_window.hpp",
+        "07-qt-arena/main.cpp",
+        "07-qt-arena/rules_test.cpp",
+        "include/game/arena.hpp"
+      ],
+      "args": [],
+      "extra": [
+        "07-qt-arena/arena_window.hpp"
+      ],
+      "edit": [
+        "07-qt-arena/arena_window.hpp"
+      ],
+      "outcomes": [
+        {
+          "id": "movement",
+          "label": "键盘输入经过实际固定步，角色位置已更新"
+        }
+      ]
+    },
+    {
+      "id": "project-combat",
+      "title": "把射击、追击和碰撞合进一局",
+      "section": "项目实作 · 组合与验收",
+      "goal": "在原 Orbit Arena 窗口中跑出本节完成的游戏行为。",
+      "exercise": "打开列出的原项目实现文件，修改对应的输入映射或规则，并对照画板及 HUD。",
+      "prediction": "改变弹速后，击败数和画面会怎么变？",
+      "expected": "实际 HUD 计时增加，碰撞移除至少一名敌人。",
+      "source": "workbench/lessons/project-arena.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "include": [
+        "include",
+        "07-qt-arena"
+      ],
+      "practice": [
+        "07-qt-arena/arena_window.hpp",
+        "07-qt-arena/main.cpp",
+        "07-qt-arena/rules_test.cpp",
+        "include/game/arena.hpp"
+      ],
+      "args": [
+        "--combat"
+      ],
+      "extra": [
+        "include/game/arena.hpp"
+      ],
+      "edit": [
+        "include/game/arena.hpp"
+      ],
+      "outcomes": [
+        {
+          "id": "combat",
+          "label": "原版关卡执行射击、追击与碰撞"
+        }
+      ]
+    },
+    {
+      "id": "project-round",
+      "title": "完成生存结算并重开原游戏",
+      "section": "项目实作 · 组合与验收",
+      "goal": "在原 Orbit Arena 窗口中跑出本节完成的游戏行为。",
+      "exercise": "打开列出的原项目实现文件，修改对应的输入映射或规则，并对照画板及 HUD。",
+      "prediction": "达到 60 秒或再次开始时，世界状态如何变？",
+      "expected": "关卡显示胜利；按 R 后回到初始血量和时间。",
+      "source": "workbench/lessons/project-arena.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "include": [
+        "include",
+        "07-qt-arena"
+      ],
+      "practice": [
+        "07-qt-arena/arena_window.hpp",
+        "07-qt-arena/main.cpp",
+        "07-qt-arena/rules_test.cpp",
+        "include/game/arena.hpp"
+      ],
+      "args": [
+        "--round"
+      ],
+      "extra": [
+        "include/game/arena.hpp"
+      ],
+      "edit": [
+        "include/game/arena.hpp"
+      ],
+      "outcomes": [
+        {
+          "id": "round",
+          "label": "结算层显示，重开时世界状态复位"
+        }
+      ]
+    },
+    {
+      "id": "project-play",
+      "title": "打开自己改出的游戏并自由游玩",
+      "section": "项目实作 · 组合与验收",
+      "goal": "从工作台运行原版 Orbit Arena，实时同步自己操作产生的画面。",
+      "exercise": "切换到 arena.hpp 改速度、弹速或敌人生成，再运行。用 WASD 移动、鼠标左键射击、空格暂停、R 重开。",
+      "prediction": "改动原规则后，能在同一轮游戏里感受到什么差异？",
+      "expected": "打开可操作的游戏窗口。右侧显示同一局的移动、战斗、HUD 和结算画面。",
+      "source": "workbench/lessons/project-arena.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "interactive": true,
+      "args": [
+        "--play"
+      ],
+      "include": [
+        "include",
+        "07-qt-arena"
+      ],
+      "extra": [
+        "07-qt-arena/arena_window.hpp",
+        "include/game/arena.hpp"
+      ],
+      "edit": [
+        "07-qt-arena/arena_window.hpp",
+        "include/game/arena.hpp"
+      ],
+      "practice": [
+        "07-qt-arena/arena_window.hpp",
+        "07-qt-arena/README.md",
+        "include/game/arena.hpp"
       ]
     }
   ]

@@ -2,7 +2,7 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice game -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-game/Debug/Debug/game_practice.exe`。
 
-工作台现有 **9 节引导**，按“预测 → 改一处 → 观察 → 独立做原题”推进。[课程设计与原题衔接](workbench/课程设计.md)列出每节目标和对应任务。
+工作台现有 **13 节**。点「项目实作」可修改 Orbit Arena 的窗口与规则，查看移动、战斗、结算或自由游玩的实际画面。 [课程设计](workbench/课程设计.md)
 
 本模块接在已有 C++ / Qt 基础之后，推荐路线见[游戏开发学习路线](../游戏开发学习路线.md)。目标是把已有语言和工程知识用于游戏场景，再迁移到 Unreal。01–06 是可运行的参考实验，07 是可以操作的 Qt 俯视角射击原型，08 是要由你在 Unreal 编辑器中完成的作品任务书。
 
