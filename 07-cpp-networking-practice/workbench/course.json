@@ -127,6 +127,31 @@
       "practice": [
         "EXERCISES.md"
       ]
+    },
+    {
+      "id": "project-framing",
+      "title": "查看实际 TCP 收发与重组后的正文",
+      "section": "项目实作 · 完成一次传输",
+      "goal": "在本机用真实套接字完成拆分发送、接收和应答。",
+      "exercise": "修改正文内容、头与正文切分位置，观察右侧实际字节和回送结果。",
+      "prediction": "正文内的 NUL 是否混淆 TCP 协议帧长度？",
+      "expected": "右侧能查看实际发送的协议头、正文片段和收到的回送正文。",
+      "source": "workbench/lessons/project-framing.cpp",
+      "practice": [
+        "src/framed_tcp_client.cpp",
+        "src/framed_tcp_server.cpp"
+      ],
+      "include": [
+        "include",
+        "workbench/lessons"
+      ],
+      "sockets": true,
+      "outcomes": [
+        {
+          "id": "echo",
+          "label": "同一串实际字节已从本机服务端回送"
+        }
+      ]
     }
   ]
 }
