@@ -276,6 +276,35 @@
         "src/process_demo.cpp",
         "README.md"
       ]
+    },
+    {
+      "id": "project-thread-pool",
+      "title": "运行原线程池，查看任务与错误如何流过队列",
+      "section": "项目实作 · 线程池",
+      "goal": "把原线程池、future 错误和后续任务接成一条队列。",
+      "exercise": "切换到 thread_pool.hpp 检查等待及出队逻辑，再改变工作线程数量。",
+      "prediction": "一个任务抛异常后，其他任务是否仍能完成？",
+      "expected": "真实线程以及每条任务的观察点显示在右侧，后续任务仍返回。",
+      "source": "workbench/lessons/project-thread-pool.cpp",
+      "practice": [
+        "include/thread_pool.hpp",
+        "src/thread_demos.cpp"
+      ],
+      "include": [
+        "include"
+      ],
+      "extra": [
+        "include/thread_pool.hpp"
+      ],
+      "edit": [
+        "include/thread_pool.hpp"
+      ],
+      "outcomes": [
+        {
+          "id": "drained",
+          "label": "执行轨迹中保留异常前后的实际任务"
+        }
+      ]
     }
   ]
 }
