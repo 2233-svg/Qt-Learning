@@ -738,6 +738,22 @@
       "[\"值\", \"21\"]"
     ]
   },
+  "studio/three-pane": {
+    "contains": ["studioShell", "QSplitter", "composer", "materials", "调整分栏后"],
+    "frames": 2
+  },
+  "studio/painted-control": {
+    "contains": ["practiceButton", "[\"down\", \"false\"]", "[\"down\", \"true\"]"],
+    "frames": 2
+  },
+  "studio/material-tree": {
+    "contains": ["materialsTree", "[\"目录数\", \"1\"]", "[\"子项数\", \"1\"]"],
+    "frames": 3,
+    "mutations": [
+      {"from": "setFilterFixedString(\"布局\")", "to": "setFilterFixedString(\"不存在的标题\")",
+       "contains": ["[\"目录数\", \"0\"]", "[\"子项数\", \"0\"]"], "frames": 3}
+    ]
+  },
   "studio/send-state": {
     "contains": [
       "[\"接受\", \"是\"]",

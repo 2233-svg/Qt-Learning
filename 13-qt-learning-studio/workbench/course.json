@@ -2,7 +2,7 @@
   "id": "studio",
   "title": "13 Qt Learning Studio",
   "navigation": "chapters",
-  "layout": {"editorShare": 42, "feedbackTitle": "界面与会话"},
+  "layout": {"editorShare": 37, "playback": true, "feedbackTitle": "界面与会话"},
   "view": [
     "界面与会话状态",
     "窗口 / 模型",
@@ -48,6 +48,30 @@
       ]
     },
     {
+      "id": "three-pane",
+      "title": "搭出导航、会话与资料三栏",
+      "section": "1 · 窗口与交互",
+      "goal": "用 QSplitter 设置三栏分隔，用 QVBoxLayout 组织中栏的输入区。",
+      "exercise": "把第二次 setSizes 的中栏宽度加大，点选输入框和左右栏核对 geometry。",
+      "prediction": "调整分隔尺寸以后，输入框会跟着哪一栏变化？",
+      "expected": "中栏和它的输入框一起改变宽度，左右栏仍遵守各自的最小宽度。",
+      "source": "workbench/lessons/three-pane.cpp",
+      "qt": ["Widgets"],
+      "practice": ["docs/02-大模型式界面布局.md"]
+    },
+    {
+      "id": "painted-control",
+      "title": "自绘按钮的默认与按下状态",
+      "section": "1 · 窗口与交互",
+      "goal": "在 paintEvent 中从按钮状态绘制圆角、背景和文字。",
+      "exercise": "把按下状态的背景色 #0f514c 改为 #713f12，再比较画板中的前后两帧。",
+      "prediction": "改了按下状态的颜色以后，控件尺寸或默认颜色会改变吗？",
+      "expected": "按下帧颜色改变，两帧按钮大小和文字相同。",
+      "source": "workbench/lessons/painted-control.cpp",
+      "qt": ["Widgets"],
+      "practice": ["docs/02-大模型式界面布局.md", "docs/13-自动化测试.md"]
+    },
+    {
       "id": "send-input",
       "title": "空白输入不触发发送动作",
       "section": "1 · 窗口与交互",
@@ -62,6 +86,18 @@
       "practice": [
         "docs/03-信号槽与交互.md"
       ]
+    },
+    {
+      "id": "material-tree",
+      "title": "在资料树保留命中小节的父目录",
+      "section": "2 · 会话与应用用例",
+      "goal": "将源目录树接到代理模型和 QTreeView，用递归过滤保留命中项的层级。",
+      "exercise": "把过滤词布局改成不存在的标题，比较画板的树和代理模型的行数。",
+      "prediction": "只匹配叶子标题时，父目录会继续显示吗？",
+      "expected": "匹配到布局时还有 1 个目录、1 个小节。无匹配时目录数为 0。",
+      "source": "workbench/lessons/material-tree.cpp",
+      "qt": ["Widgets"],
+      "practice": ["docs/04-课程资料树与ModelView.md"]
     },
     {
       "id": "conversation",
@@ -172,6 +208,110 @@
       "practice": [
         "docs/07-现代C++11至23.md",
         "docs/14-算法与性能.md"
+      ]
+    },
+    {
+      "id": "project-send",
+      "title": "把输入、发送状态和回复接到窗口",
+      "section": "项目实作 · 组合与验收",
+      "goal": "把章节中的状态、UI 和文件边界放在同一条可运行链路里。",
+      "exercise": "在会话实现文件找到该步骤的分支，手动接线或改动规则，并用窗口的前后帧验证。",
+      "prediction": "请求未完成时能否再次发送？",
+      "expected": "两个消息进入列表，发出时锁定发送按钮。",
+      "source": "workbench/lessons/project-studio.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "extra": [
+        "workbench/lessons/project-session.cpp"
+      ],
+      "edit": [
+        "workbench/lessons/project-session.cpp"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "args": [],
+      "practice": [
+        "docs/03-信号槽与交互.md",
+        "docs/05-会话与练习任务.md",
+        "docs/08-SOLID与应用分层.md"
+      ],
+      "outcomes": [
+        {
+          "id": "send",
+          "label": "输入经会话进入窗口并收到本地回复"
+        }
+      ]
+    },
+    {
+      "id": "project-cancel",
+      "title": "取消请求后忽略迟到结果",
+      "section": "项目实作 · 组合与验收",
+      "goal": "把章节中的状态、UI 和文件边界放在同一条可运行链路里。",
+      "exercise": "在会话实现文件找到该步骤的分支，手动接线或改动规则，并用窗口的前后帧验证。",
+      "prediction": "取消后的定时回调会修改会话吗？",
+      "expected": "实际收到迟到回调，最终只保留用户消息。",
+      "source": "workbench/lessons/project-studio.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "extra": [
+        "workbench/lessons/project-session.cpp"
+      ],
+      "edit": [
+        "workbench/lessons/project-session.cpp"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "args": [
+        "--cancel"
+      ],
+      "practice": [
+        "docs/09-QtNetwork与模型API.md",
+        "docs/10-并发与取消机制.md"
+      ],
+      "outcomes": [
+        {
+          "id": "cancel",
+          "label": "会话拒绝过期请求的回复"
+        }
+      ]
+    },
+    {
+      "id": "project-restore",
+      "title": "原子保存会话并恢复界面",
+      "section": "项目实作 · 组合与验收",
+      "goal": "把章节中的状态、UI 和文件边界放在同一条可运行链路里。",
+      "exercise": "在会话实现文件找到该步骤的分支，手动接线或改动规则，并用窗口的前后帧验证。",
+      "prediction": "坏版本文件会把已恢复的会话清空吗？",
+      "expected": "正确文件恢复两条消息，坏版本不会替换状态。",
+      "source": "workbench/lessons/project-studio.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "extra": [
+        "workbench/lessons/project-session.cpp"
+      ],
+      "edit": [
+        "workbench/lessons/project-session.cpp"
+      ],
+      "include": [
+        "workbench/lessons"
+      ],
+      "args": [
+        "--save"
+      ],
+      "practice": [
+        "docs/06-文件处理与资料导入.md",
+        "docs/11-SQLite本地存储.md"
+      ],
+      "outcomes": [
+        {
+          "id": "save",
+          "label": "界面显示重新解析的会话数据"
+        }
       ]
     }
   ]
