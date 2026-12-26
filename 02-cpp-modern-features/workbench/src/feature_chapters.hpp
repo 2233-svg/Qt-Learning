@@ -19,6 +19,7 @@ inline constexpr std::array featureChapters{
     FeatureChapter{"6 · 编译期计算", "11.09 14.03 20.06 20.10 23.03"},
     FeatureChapter{"7 · 线程、停止和协程", "11.13 20.09 20.03"},
     FeatureChapter{"8 · 接口、路径和输出", "14.06 17.07 17.08 20.04 20.07 23.02 23.04 23.05"},
+    FeatureChapter{"9 · 学习计划项目实作", "20.11"},
 };
 
 static_assert([] {

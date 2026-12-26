@@ -57,4 +57,5 @@ inline constexpr std::array featureGuidance{
     FeatureGuidance{"23.04", "显式对象参数怎样表达对象的 const 与引用属性？", "分别用可变对象和 const 对象调用访问接口，验证允许的修改。"},
     FeatureGuidance{"23.05", "likely 会改变条件的真假或结果吗？", "保持输入相同，对照有无分支提示的结果。性能必须另做 Release 测量。"},
     FeatureGuidance{"23.06", "mdspan 的行列下标怎样映射到底层一维存储？", "修改一个二维位置，再核对底层数组哪个元素改变；视图本身不拥有存储。"},
+    FeatureGuidance{"20.11", "通过视图得到的引用能直接修改计划中的待办吗？", "把加时从 5 改为 10，比较右侧任务清单。完成过的任务不应被调整。"},
 };

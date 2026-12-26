@@ -1401,4 +1401,36 @@ std::string run(Planner&)
     return "TODO";
 }
 )code"},
+    Scenario{
+        "20.11", "组合实作 · 更新真实学习计划",
+        "合并 ranges 过滤、引用和状态更新，延长实际计划中的所有未完成任务。",
+        "2 tasks updated; 65 planned minutes",
+        R"code(#include "scenario_context.hpp"
+#include <ranges>
+
+std::string run(Planner& planner)
+{
+    auto upcoming = std::views::filter(planner.tasks, [](const StudyTask& task) {
+        return !task.completed;
+    });
+    int count = 0;
+    int total = 0;
+    for (auto& task : upcoming) {
+        task.minutes += 5;
+        total += task.minutes;
+        ++count;
+    }
+    return std::to_string(count) + " tasks updated; " + std::to_string(total) + " planned minutes";
+}
+)code",
+        R"code(#include "scenario_context.hpp"
+#include <ranges>
+
+std::string run(Planner& planner)
+{
+    // TODO: 用 view 选择未完成任务，通过引用延长 5 分钟。
+    // 右侧对照两条未完成任务和已完成任务的实际时长。
+    return "TODO";
+}
+)code"},
 };
