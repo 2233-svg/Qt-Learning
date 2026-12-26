@@ -236,9 +236,41 @@ QList<LearningCourse> loadCourses(QString* error, const QString& onlyCourse)
             lesson.modules = strings(lab.value("qt"));
             lesson.includes = resolvePaths(strings(lab.value("include")), folder);
             lesson.extraSources = resolvePaths(strings(lab.value("extra")), folder);
+            for (const auto& shader : strings(lab.value("shaders")))
+                lesson.shaders.append(folder + "/" + shader);
+            if (!lesson.shaders.isEmpty()
+                && (lesson.shaders.size() != 2 || !lesson.shaders.at(0).endsWith(".vert")
+                    || !lesson.shaders.at(1).endsWith(".frag")
+                    || std::ranges::any_of(lesson.shaders, [](const auto& shader) { return courseFile(shader).isEmpty(); }))) {
+                *error = QStringLiteral("需要一组有效的 Vulkan 顶点与片段着色器：%1").arg(lesson.source);
+                return {};
+            }
+            for (const auto& file : strings(lab.value("edit"))) {
+                const auto relative = folder + "/" + file;
+                if ((!lesson.extraSources.contains(courseFile(relative)) && !lesson.shaders.contains(relative))
+                    || lesson.editableSources.contains(relative)) {
+                    *error = QStringLiteral("可编辑文件需列为本节编译源文件：%1").arg(relative);
+                    return {};
+                }
+                lesson.editableSources.append(relative);
+            }
+            QSet<QString> outcomeIds;
+            for (const auto& value : lab.value("outcomes").toArray()) {
+                const auto outcome = value.toObject();
+                ProjectOutcome item{outcome.value("id").toString(), outcome.value("label").toString()};
+                if (item.id.isEmpty() || item.label.isEmpty() || outcomeIds.contains(item.id)) {
+                    *error = QStringLiteral("项目验收项无效：%1").arg(lesson.source);
+                    return {};
+                }
+                outcomeIds.insert(item.id);
+                lesson.outcomes.append(std::move(item));
+            }
             lesson.standard = lab.value("standard").toInt(20);
             lesson.googleTest = lab.value("gtest").toBool();
             lesson.sockets = lab.value("sockets").toBool();
+            lesson.automoc = lab.value("automoc").toBool();
+            lesson.nativeGraphics = lab.value("nativeGraphics").toBool();
+            lesson.interactive = lab.value("interactive").toBool();
             lesson.arguments = strings(lab.value("args"));
             lesson.supersededStarterHashes = strings(lab.value("supersededStarterHashes"));
             const auto draftFrom = lab.value("draftFrom").toString();
@@ -271,6 +303,7 @@ QList<LearningCourse> loadCourses(QString* error, const QString& onlyCourse)
             entry.modules = strings(original.value("qt"));
             entry.googleTest = original.value("gtest").toBool();
             entry.sockets = original.value("sockets").toBool();
+            entry.automoc = original.value("automoc").toBool();
             const auto expected = original.value("expected").toString(
                 QStringLiteral("实际输出会按行显示。未写观测点的原自检用退出状态报告结果。"));
             entry.goal = original.value("goal").toString(QStringLiteral("运行项目入口，核对实际输出。"));

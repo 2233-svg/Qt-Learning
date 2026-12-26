@@ -11,6 +11,11 @@ struct PracticeTarget {
     bool matches(const LessonEntry& lesson) const;
 };
 
+struct ProjectOutcome {
+    QString id;
+    QString label;
+};
+
 struct LessonEntry {
     QString id;
     QString section;
@@ -24,6 +29,9 @@ struct LessonEntry {
     QString source;
     QStringList modules;
     QStringList extraSources;
+    QStringList editableSources;
+    QStringList shaders;
+    QList<ProjectOutcome> outcomes;
     QStringList includes;
     QStringList arguments;
     QStringList supersededStarterHashes;
@@ -32,6 +40,9 @@ struct LessonEntry {
     int standard = 20;
     bool googleTest = false;
     bool sockets = false;
+    bool automoc = false;
+    bool nativeGraphics = false;
+    bool interactive = false;
     bool runnable = false;
     bool projectTask = false;
 };

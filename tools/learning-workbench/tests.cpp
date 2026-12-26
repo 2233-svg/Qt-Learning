@@ -8,9 +8,12 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QGraphicsItem>
+#include <QGraphicsView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTabWidget>
@@ -316,25 +319,108 @@ int main(int argc, char** argv)
         return ioFailure(__LINE__);
 
     {
+        const auto valueOf = [](QTreeWidget* properties, const QString& key) {
+            for (int index = 0; index < properties->topLevelItemCount(); ++index) {
+                const auto* item = properties->topLevelItem(index);
+                if (item->text(0) == key)
+                    return item->text(1);
+            }
+            return QString{};
+        };
+        const auto pixels = [](QGraphicsView* view) {
+            for (const auto* item : view->scene()->items()) {
+                if (auto* picture = qgraphicsitem_cast<const QGraphicsPixmapItem*>(item))
+                    return picture->pixmap().toImage();
+            }
+            return QImage{};
+        };
         Workspace qt(QStringLiteral("qt"));
         qt.setAttribute(Qt::WA_DontShowOnScreen);
         qt.show();
         auto* action = qt.findChild<QPushButton*>("runLesson");
         auto* steps = qt.findChild<QComboBox*>("framePicker");
-        auto* preview = qt.findChild<QLabel*>("widgetPreview");
+        auto* preview = qt.findChild<QGraphicsView*>("widgetPreview");
+        auto* properties = qt.findChild<QTreeWidget*>("widgetProperties");
         auto* chapters = qt.findChild<QComboBox*>("chapterPicker");
-        if (!action || !steps || !preview || !chapters)
+        if (!action || !steps || !preview || !properties || !chapters)
             return fail(12, __LINE__);
         runQuietly(action);
-        if (steps->count() != 2 || preview->pixmap().isNull()) {
+        if (steps->count() != 2 || pixels(preview).isNull()
+            || valueOf(properties, "text") != QStringLiteral("已收到 clicked 信号")) {
             std::fprintf(stderr, "%s\n", qt.findChild<QPlainTextEdit*>("runLog")->toPlainText().toUtf8().constData());
             return fail(13, __LINE__);
         }
-        const auto before = preview->pixmap().toImage();
-        steps->setCurrentIndex(1);
-        if (preview->pixmap().isNull() || preview->pixmap().toImage() == before)
+        const auto after = pixels(preview);
+        steps->setCurrentIndex(0);
+        if (pixels(preview).isNull() || pixels(preview) == after
+            || valueOf(properties, "text") != QStringLiteral("待点击"))
             return fail(14, __LINE__);
         chapters->activated(1);
+
+        Workspace studio(QStringLiteral("studio"));
+        studio.setAttribute(Qt::WA_DontShowOnScreen);
+        studio.show();
+        action = studio.findChild<QPushButton*>("runLesson");
+        preview = studio.findChild<QGraphicsView*>("widgetPreview");
+        properties = studio.findChild<QTreeWidget*>("widgetProperties");
+        auto* objects = studio.findChild<QTreeWidget*>("widgetObjectTree");
+        auto* editor = studio.findChild<QPlainTextEdit*>("codeEditor");
+        auto* stop = studio.findChild<QPushButton*>("stopLesson");
+        if (!action || !preview || !properties || !objects || !editor || !stop)
+            return fail(12, __LINE__);
+        editor->setPlainText(QStringLiteral(R"cpp(#include <QApplication>
+#include <QPushButton>
+#include <QTimer>
+#include <QWidget>
+
+int main(int argc, char** argv)
+{
+    QApplication app(argc, argv);
+    QWidget window;
+    window.setObjectName("myForm");
+    window.resize(310, 140);
+    QPushButton button("initial", &window);
+    button.setObjectName("myButton");
+    button.setGeometry(20, 30, 140, 32);
+    window.show();
+    QTimer::singleShot(400, &button, [&] {
+        button.setText("from my code");
+        button.setEnabled(false);
+        button.resize(180, 32);
+    });
+    return app.exec();
+}
+)cpp"));
+        action->click();
+        QElapsedTimer elapsed;
+        elapsed.start();
+        while ((!preview->isVisible() || objects->topLevelItemCount() == 0)
+               && !action->isEnabled() && elapsed.elapsed() < 65000) {
+            app.processEvents(QEventLoop::AllEvents, 20);
+            QThread::msleep(10);
+        }
+        const auto point = preview->mapFromScene(QPointF(36, 46));
+        QMouseEvent click(QEvent::MouseButtonPress, point, preview->viewport()->mapToGlobal(point),
+                          Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(preview->viewport(), &click);
+        while (valueOf(properties, "text") != "from my code" && !action->isEnabled() && elapsed.elapsed() < 65000) {
+            app.processEvents(QEventLoop::AllEvents, 20);
+            QThread::msleep(10);
+        }
+        if (pixels(preview).isNull() || !objects->currentItem() || objects->currentItem()->text(0) != "myButton"
+            || valueOf(properties, "text") != "from my code" || valueOf(properties, "enabled") != "false"
+            || valueOf(properties, "geometry") != QStringLiteral("20, 30 · 180 × 32") || !stop->isVisible()) {
+            std::fprintf(stderr, "%s\n", studio.findChild<QPlainTextEdit*>("runLog")->toPlainText().toUtf8().constData());
+            return fail(14, __LINE__);
+        }
+        stop->click();
+        elapsed.restart();
+        while (!action->isEnabled() && elapsed.elapsed() < 10000) {
+            app.processEvents(QEventLoop::AllEvents, 20);
+            QThread::msleep(10);
+        }
+        if (!action->isEnabled() || valueOf(properties, "text") != "from my code")
+            return fail(14, __LINE__);
     }
     Workspace resume(QStringLiteral("qt"));
     auto* resumedChapter = resume.findChild<QComboBox*>("chapterPicker");

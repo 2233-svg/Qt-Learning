@@ -23,6 +23,10 @@ def main():
     parser.add_argument('--configuration', default='Debug', choices=['Debug', 'Release'])
     parser.add_argument('--jobs', type=int, default=4)
     parser.add_argument('--gtest-source', type=Path, help='Optional offline GoogleTest 1.14 source')
+    parser.add_argument('--native-graphics', action='store_true',
+                        help='Also run exercises that need a desktop and native OpenGL/Vulkan')
+    parser.add_argument('--project-lessons', action='store_true',
+                        help='Only run the project integration exercises')
     args = parser.parse_args()
     if args.jobs < 1 or args.jobs > 16:
         parser.error('--jobs must be between 1 and 16')
@@ -39,6 +43,8 @@ def main():
         qt = ROOT / qt
     env = dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_PLUGIN_PATH=str(qt / 'plugins'),
                PATH=str(qt / 'bin') + os.pathsep + os.environ['PATH'])
+    if os.name == 'nt' and env.get('SystemRoot') and not env.get('QT_QPA_FONTDIR'):
+        env['QT_QPA_FONTDIR'] = str(Path(env['SystemRoot']) / 'Fonts')
     # GoogleTest fatal failures and CRT assertions are logged instead of opening dialogs.
     flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
     cmake = [
@@ -52,7 +58,7 @@ def main():
         f'set(IO_DATA_DIR "{ROOT.as_posix()}/05-cpp-file-io-practice/data")',
         f'set(IO_OUTPUT_DIR "{scratch.as_posix()}/io-output")',
         f'configure_file("{ROOT.as_posix()}/05-cpp-file-io-practice/cmake/practice_paths.h.in" practice_paths.h @ONLY)',
-        f'include_directories("${{CMAKE_CURRENT_BINARY_DIR}}" "{ROOT.as_posix()}/tools/learning-workbench" "{ROOT.as_posix()}/03-cpp-data-structures-and-algorithms/workbench/src")',
+        f'include_directories("${{CMAKE_CURRENT_BINARY_DIR}}" "{ROOT.as_posix()}/tools/learning-workbench" "{ROOT.as_posix()}/common" "{ROOT.as_posix()}/03-cpp-data-structures-and-algorithms/workbench/src")',
     ]
     cases, modules = [], set()
     needs_gtest = False
@@ -65,6 +71,12 @@ def main():
         folder = ROOT / location['folder']
         course = json.loads((folder / 'workbench/course.json').read_text(encoding='utf-8'))
         for lesson in course['lessons']:
+            if lesson.get('interactive'):
+                continue
+            if lesson.get('nativeGraphics') and not args.native_graphics:
+                continue
+            if args.project_lessons and not lesson['id'].startswith('project-'):
+                continue
             key = course_id + '/' + lesson['id']
             required = ['goal', 'exercise', 'prediction', 'expected']
             if course.get('navigation') != 'chapters':
@@ -91,6 +103,16 @@ def main():
                 if includes:
                     cmake.append(f'target_include_directories({target} PRIVATE {includes})')
                 cmake.append(f'set_property(TARGET {target} PROPERTY CXX_STANDARD {lesson.get("standard", 20)})')
+                if lesson.get('automoc'):
+                    cmake.append(f'set_property(TARGET {target} PROPERTY AUTOMOC ON)')
+                if lesson.get('shaders'):
+                    vertex, fragment = [(folder / shader).as_posix() for shader in lesson['shaders']]
+                    cmake.extend([
+                        'find_path(EXERCISE_VULKAN_HEADERS vulkan/vulkan.h HINTS "$ENV{VULKAN_SDK}/Include" '
+                        f'"$ENV{{VULKAN_SDK}}/include" "{ROOT.as_posix()}/.build/optional-deps/Vulkan-Headers-1.3.290/include" REQUIRED)',
+                        f'include("{ROOT.as_posix()}/17-qt-desktop-to-gpu/cmake/triangle_shaders.cmake")',
+                        f'course_triangle_shaders({target} "${{EXERCISE_VULKAN_HEADERS}}" "{vertex}" "{fragment}")',
+                    ])
                 libs = ['Threads::Threads'] + ['Qt6::' + p for p in lesson.get('qt', [])]
                 modules.update(lesson.get('qt', []))
                 if lesson.get('gtest'):
@@ -141,8 +163,26 @@ def main():
         if gtest:
             xml_report.unlink(missing_ok=True)
         process_args = ['--gtest_color=no', '--gtest_output=xml:gtest-results.xml'] if gtest else lesson.get('args', [])
-        result = subprocess.run([str(executable), *process_args], cwd=runtime, capture_output=True,
-                                stdin=subprocess.DEVNULL, env=env, creationflags=flags, timeout=20)
+        run_env = env
+        if 'WebEngineWidgets' in lesson.get('qt', []) and not env.get('QTWEBENGINE_CHROMIUM_FLAGS'):
+            run_env = dict(run_env, QTWEBENGINE_CHROMIUM_FLAGS='--disable-gpu')
+        if lesson.get('nativeGraphics'):
+            run_env = {key: value for key, value in run_env.items() if key != 'QT_QPA_PLATFORM'}
+            if os.name == 'nt':
+                run_env['QT_QPA_PLATFORM'] = 'windows'
+        if os.name == 'nt' and gtest and not str(runtime).isascii():
+            # GoogleTest 1.14 opens its XML report with a narrow absolute path on Windows.
+            # The workbench's normal temporary run directory is already outside the checkout.
+            from tempfile import TemporaryDirectory
+            with TemporaryDirectory(prefix='qt-gtest-') as temporary:
+                result = subprocess.run([str(executable), *process_args], cwd=temporary, capture_output=True,
+                                        stdin=subprocess.DEVNULL, env=run_env, creationflags=flags, timeout=20)
+                report_file = Path(temporary) / 'gtest-results.xml'
+                if report_file.is_file():
+                    xml_report.write_bytes(report_file.read_bytes())
+        else:
+            result = subprocess.run([str(executable), *process_args], cwd=runtime, capture_output=True,
+                                    stdin=subprocess.DEVNULL, env=run_env, creationflags=flags, timeout=20)
         output = result.stdout.decode('utf-8', errors='replace')
         frames = [json.loads(line[6:]) for line in output.splitlines() if line.startswith('TRACE ')]
         report = dict(exit_code=result.returncode, frames=frames, stdout=output,
@@ -167,6 +207,10 @@ def main():
         failed_frames = sum(bool(frame.get('failed')) for frame in frames)
         if failed_frames != expectation.get('failed_frames', 0):
             raise ValueError(f'{target}: unexpected failed observations: {failed_frames}; see {runtime}')
+        outcomes = {outcome['id'] for outcome in lesson.get('outcomes', [])}
+        observed = {frame['checkpoint'] for frame in frames if 'checkpoint' in frame}
+        if observed != outcomes:
+            raise ValueError(f'{target}: expected checkpoints {outcomes}, got {observed}; see {runtime}')
         return dict(name=target, frames=len(frames), evidence=len(expectation.get('contains', [])),
                     mutation=is_mutation)
 

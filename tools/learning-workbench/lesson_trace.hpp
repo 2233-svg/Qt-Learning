@@ -58,6 +58,14 @@ inline void check(bool passed, const std::string& description,
     step(description, values, source, !passed);
 }
 
+inline void projectCheck(std::string_view id, bool passed, const std::string& description,
+                         std::initializer_list<std::pair<std::string, std::string>> values,
+                         std::source_location source = std::source_location::current())
+{
+    detail::publishValues(description, values, source, !passed,
+                          ",\"checkpoint\":\"" + trace::escapeJson(std::string(id)) + "\"");
+}
+
 inline std::string number(long long value)
 {
     return std::to_string(value);

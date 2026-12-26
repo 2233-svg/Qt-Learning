@@ -8,8 +8,8 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <QMainWindow>
-#include <QPixmap>
 #include <QProcess>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <memory>
@@ -28,6 +28,7 @@ class QPushButton;
 class QSpinBox;
 class QStackedWidget;
 class VisualCanvas;
+class WidgetPreview;
 
 class Workspace final : public QMainWindow {
 public:
@@ -43,6 +44,9 @@ private:
     void moveLesson(int direction);
     int adjacentLesson(int direction) const;
     bool saveDraft();
+    QString draftPath(const QString& source) const;
+    QString editableSource(const QString& source) const;
+    void openSource(int index);
     void resetTrace();
     void startRun();
     void startProcess(Stage stage, const QString& program, const QStringList& args);
@@ -51,18 +55,18 @@ private:
     void readOutput(bool flush = false);
     void addFrame(const QJsonObject& frame);
     void locateSource(int line);
-    void updatePreview();
     void showFrame(int index);
     void updateControls();
     void updateOptions();
     int chapterAnchor() const;
-    bool eventFilter(QObject* watched, QEvent* event) override;
+    bool widgetCourse() const;
 
     LearningCourse course_;
     int current_ = -1;
     const LessonEntry* lesson_ = nullptr;
     QComboBox* chapters_ = nullptr;
     QComboBox* lessons_ = nullptr;
+    QComboBox* sourcePicker_ = nullptr;
     CodeEditor* editor_ = nullptr;
     QLabel* heading_ = nullptr;
     QLabel* guide_ = nullptr;
@@ -75,14 +79,14 @@ private:
     CourseEvidence* evidence_ = nullptr;
     QPushButton* previous_ = nullptr;
     QPushButton* next_ = nullptr;
+    QPushButton* project_ = nullptr;
     QPushButton* run_ = nullptr;
     QPushButton* stop_ = nullptr;
     QPushButton* sourceLine_ = nullptr;
     QPushButton* play_ = nullptr;
     QSpinBox* input_ = nullptr;
     QStackedWidget* output_ = nullptr;
-    QLabel* picture_ = nullptr;
-    QPixmap preview_;
+    WidgetPreview* picture_ = nullptr;
     VisualCanvas* canvas_ = nullptr;
     QPlainTextEdit* log_ = nullptr;
     QPlainTextEdit* fileInput_ = nullptr;
@@ -93,8 +97,11 @@ private:
     QElapsedTimer phaseClock_;
     std::unique_ptr<QTemporaryDir> scratch_;
     QList<QJsonObject> frames_;
+    QJsonObject liveWidget_;
     QByteArray pending_;
-    QString runCode_;
+    QString currentSource_;
+    QHash<QString, QString> runSources_;
+    QSet<QString> changedSources_;
     QString activeTest_;
     QHash<QString, QList<QJsonObject>> testObservations_;
     std::optional<GtestReport> priorTestReport_;
