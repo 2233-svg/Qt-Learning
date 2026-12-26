@@ -626,6 +626,26 @@
       }
     ]
   },
+  "qt/form-layout": {
+    "contains": ["profileForm", "profileLayout", "nameEdit", "16, 16, 16, 16", "\"width\": 460"],
+    "frames": 2,
+    "mutations": [
+      {"from": "setContentsMargins(16, 16, 16, 16)", "to": "setContentsMargins(28, 16, 16, 16)",
+       "contains": ["28, 16, 16, 16", "nameEdit"], "frames": 2}
+    ]
+  },
+  "qt/main-window-action": {
+    "contains": ["QToolBar", "QStatusBar", "等待操作", "已保存", "保存动作已触发"],
+    "frames": 3
+  },
+  "qt/widget-test": {
+    "contains": ["testedButton", "[\"信号次数\", \"1\"]"],
+    "frames": 2,
+    "mutations": [
+      {"from": "setEnabled(true)", "to": "setEnabled(false)",
+       "contains": ["[\"信号次数\", \"0\"]"], "frames": 2, "failed_frames": 1}
+    ]
+  },
   "qt/ownership": {
     "contains": [
       "[\"子对象有效\", \"是\"]",

@@ -43,6 +43,30 @@
       ]
     },
     {
+      "id": "form-layout",
+      "title": "表单控件怎样跟随窗口改变大小",
+      "section": "1 · 控件、对象与事件",
+      "goal": "用 QFormLayout 排列 QLabel、QLineEdit 和按钮，并在画板中核对实际位置。",
+      "exercise": "把 setContentsMargins 的左边距从 16 改成 28，比较两个宽度下名称输入框的 geometry。",
+      "prediction": "调整窗口宽度后，输入框和左边距分别怎样变化？",
+      "expected": "根窗口宽度从 320 变为 460，输入框随布局变宽，边距维持代码设定。",
+      "source": "workbench/lessons/form-layout.cpp",
+      "qt": ["Widgets"],
+      "practice": ["src/mainwindow.cpp", "README.md"]
+    },
+    {
+      "id": "main-window-action",
+      "title": "让菜单和工具栏共享一个动作",
+      "section": "1 · 控件、对象与事件",
+      "goal": "建立 QMainWindow 的中央控件、菜单、工具栏和状态栏，用一个 QAction 连接多个入口。",
+      "exercise": "把动作的文本从保存改为导出，比较菜单源码、工具栏显示和状态栏反馈。",
+      "prediction": "菜单和工具栏分别添加同一个 QAction 时，要连接几个 triggered 信号？",
+      "expected": "共用一次连接。触发前中央文字为等待操作，触发后中央文字和状态栏一起更新。",
+      "source": "workbench/lessons/main-window-action.cpp",
+      "qt": ["Widgets"],
+      "practice": ["src/mainwindow.cpp"]
+    },
+    {
       "id": "ownership",
       "title": "父对象释放后子对象还在吗",
       "section": "1 · 控件、对象与事件",
@@ -84,7 +108,7 @@
       "expected": "插入前行数是 1，插入后行数是 2。",
       "section": "2 · 模型、过滤与绘制",
       "qt": [
-        "Core"
+        "Widgets"
       ],
       "source": "workbench/lessons/model.cpp",
       "practice": [
@@ -101,7 +125,7 @@
       "expected": "默认 Qt 的源行号为 1，源模型仍有 3 行。",
       "source": "workbench/lessons/filter.cpp",
       "qt": [
-        "Core"
+        "Widgets"
       ],
       "practice": [
         "src/mainwindow.cpp"
@@ -170,6 +194,91 @@
       "practice": [
         "labs/threads/worker.cpp",
         "labs/quick/Main.qml"
+      ]
+    },
+    {
+      "id": "widget-test",
+      "title": "用 Qt Test 验证按钮真的发出了信号",
+      "section": "4 · 控件测试",
+      "goal": "用 QTest 发送鼠标事件，用 QSignalSpy 统计真实的 clicked 信号。",
+      "exercise": "把 setEnabled(true) 改成 false，对照画板属性与测试结果。",
+      "prediction": "向一个已禁用的按钮发送鼠标事件时，clicked 会被记录吗？",
+      "expected": "按钮可用时记录一次信号，禁用时记录零次，检查会显示差异。",
+      "source": "workbench/lessons/widget-test.cpp",
+      "qt": ["Widgets", "Test"],
+      "practice": ["README.md", "src/mainwindow.cpp"]
+    },
+    {
+      "id": "project-main-table",
+      "title": "在原项目窗口加一条真实任务",
+      "section": "项目实作 · Qt 入门工程",
+      "goal": "把主项目的信号、校验和模型更新串成一条 UI 路径。",
+      "exercise": "切换到 mainwindow.cpp，修改 addTask 的行为，再运行观察原窗口表格。",
+      "prediction": "如果输入首尾是空格，展示内容如何变化？",
+      "expected": "右侧显示真实主窗口的表格在编辑和添加前后的状态。",
+      "source": "workbench/lessons/project-qt-main.cpp",
+      "practice": [
+        "src/mainwindow.cpp"
+      ],
+      "qt": [
+        "Widgets"
+      ],
+      "automoc": true,
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/mainwindow.cpp",
+        "src/mainwindow.h",
+        "src/paintwidget.cpp",
+        "src/paintwidget.h"
+      ],
+      "edit": [
+        "src/mainwindow.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "model",
+          "label": "实际输入进入主窗口模型"
+        }
+      ]
+    },
+    {
+      "id": "project-main-paint",
+      "title": "查看自己改出的原项目绘图页",
+      "section": "项目实作 · Qt 入门工程",
+      "goal": "直接运行主程序的 PaintWidget 绘图代码，并在画板查看实际像素。",
+      "exercise": "切换到 paintwidget.cpp，修改图形或画笔，重新查看第三页。",
+      "prediction": "改线宽和颜色分别影响哪些像素？",
+      "expected": "右侧显示 PaintWidget 当前源码生成的实际画面。",
+      "source": "workbench/lessons/project-qt-main.cpp",
+      "practice": [
+        "src/paintwidget.cpp"
+      ],
+      "qt": [
+        "Widgets"
+      ],
+      "automoc": true,
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/mainwindow.cpp",
+        "src/mainwindow.h",
+        "src/paintwidget.cpp",
+        "src/paintwidget.h"
+      ],
+      "args": [
+        "--paint"
+      ],
+      "edit": [
+        "src/paintwidget.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "drawing",
+          "label": "绘制页已进入本次截图"
+        }
       ]
     }
   ]

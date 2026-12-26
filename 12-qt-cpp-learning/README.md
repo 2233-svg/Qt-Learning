@@ -2,18 +2,18 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice qt -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-qt/Debug/Debug/qt_practice.exe`。
 
-工作台现有 **9 节引导**，按“预测 → 改一处 → 观察 → 独立做原题”推进。[课程设计与原题衔接](workbench/课程设计.md)列出每节目标和对应任务。
+工作台有 **14 节**。改完代码后按 Ctrl+Enter，右侧画板显示实际界面和点选控件的属性。点「项目实作」可修改原应用的任务页或自绘页。 [课程设计](workbench/课程设计.md)
 
 这是一个循序渐进的 **Qt 6.5+ / C++17** 学习工程。主程序只依赖 Qt Widgets；网络、SQL、线程和 Qt Quick 实验分别通过 CMake 开关启用。代码按 Qt 官方文档推荐的 API 用法编写，官方文档是规范来源；每章的链接指向 Qt 6 文档。
 
 ## 环境与启动
 
-需要本机安装 Qt **6.5+**。推荐用 Qt Creator 打开本目录的 `CMakeLists.txt`，选择匹配已安装套件的 Desktop Kit，然后运行 `qt_learning_demo`。仓库不保存 Qt 安装路径；换电脑后在 Qt Creator 重新选择 kit，或通过 `CMAKE_PREFIX_PATH` 指定 kit 根目录。
+需要本机安装 Qt **6.5+**。推荐用 Qt Creator 打开本目录的 `CMakeLists.txt`，选择匹配已安装套件的 Desktop Kit，然后运行 `qt_learning_demo`。换电脑后，将仓库根目录 `tools/qt-toolchain.json` 的 `qtPrefix` 改为本机 Kit 根目录。也可以通过 CMake 的 `QT_LEARNING_QT_PREFIX_OVERRIDE` 或统一构建脚本的 `-QtPrefix` 临时指定路径。
 
 命令行方式需使用和 Qt 套件一致的 MSVC 开发者终端（或 Qt Creator Terminal）：
 
 ```powershell
-cmake -S . -B build -DCMAKE_PREFIX_PATH="D:/Qt/<version>/<matching-kit>"
+cmake -S . -B build -DQT_LEARNING_QT_PREFIX_OVERRIDE="D:/Qt/<version>/<matching-kit>"
 cmake --build build --config Debug
 .\build\Debug\qt_learning_demo.exe
 ```
@@ -45,7 +45,7 @@ cmake --build build --config Debug
 默认配置只构建 Widgets 入门程序。进阶实验单独打开：
 
 ```powershell
-cmake -S . -B build-network -DCMAKE_PREFIX_PATH="C:/Qt/6.11.1/msvc2022_64" -DBUILD_NETWORK_LAB=ON
+cmake -S . -B build-network -DQT_LEARNING_QT_PREFIX_OVERRIDE="C:/Qt/6.11.1/msvc2022_64" -DBUILD_NETWORK_LAB=ON
 cmake --build build-network --config Debug
 ```
 
