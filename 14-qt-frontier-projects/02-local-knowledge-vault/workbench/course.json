@@ -180,6 +180,87 @@
       "practice": [
         "tests/store_tests.cpp"
       ]
+    },
+    {
+      "id": "project-import",
+      "title": "递归导入、拒绝坏编码并持久化",
+      "section": "项目实作 · 组合与验收",
+      "goal": "用原窗口导入一个有子目录、中文路径和坏编码的资料目录。",
+      "exercise": "找到 importFolder 的校验点；再写一份有效文本，调整预期条目，对照重复导入后的数据库结果。",
+      "prediction": "坏编码文件是否会以空文档留在检索库？",
+      "expected": "重复导入仍读回 2 条有效资料，坏编码文件被跳过。",
+      "source": "workbench/lessons/project-vault.cpp",
+      "qt": [
+        "Widgets",
+        "Sql"
+      ],
+      "extra": [
+        "src/mainwindow.cpp",
+        "src/ranker.cpp",
+        "src/sqlite_store.cpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "practice": [
+        "src/mainwindow.cpp",
+        "src/ranker.cpp",
+        "src/sqlite_store.cpp"
+      ],
+      "args": [
+        "--import"
+      ],
+      "edit": [
+        "src/mainwindow.cpp",
+        "src/sqlite_store.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "imported",
+          "label": "重复导入后 SQLite 仍有两条有效资料"
+        }
+      ]
+    },
+    {
+      "id": "project-search-export",
+      "title": "重开知识库，检索预览并导出上下文",
+      "section": "项目实作 · 组合与验收",
+      "goal": "接通 SQLite 重开、BM25、真实结果列表和 Markdown 导出。",
+      "exercise": "修改关键词或 Top-K，在画板确认结果，再检查导出的片段是否确实来自本次匹配。",
+      "prediction": "另外一份未命中的资料会被一起导出吗？",
+      "expected": "重新打开后有 1 个命中，可见正文；导出只含本次命中的资料。",
+      "source": "workbench/lessons/project-vault.cpp",
+      "qt": [
+        "Widgets",
+        "Sql"
+      ],
+      "extra": [
+        "src/mainwindow.cpp",
+        "src/ranker.cpp",
+        "src/sqlite_store.cpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "practice": [
+        "src/mainwindow.cpp",
+        "src/ranker.cpp",
+        "src/sqlite_store.cpp"
+      ],
+      "edit": [
+        "src/mainwindow.cpp",
+        "src/ranker.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "retrieved",
+          "label": "重新打开后能检索和预览正文"
+        },
+        {
+          "id": "exported",
+          "label": "上下文包只写入本次命中的资料"
+        }
+      ]
     }
   ]
 }

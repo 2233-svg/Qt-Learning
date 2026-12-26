@@ -31,15 +31,18 @@ bool supportedText(const QString& suffix)
     return extensions.contains(suffix.toLower());
 }
 }
-MainWindow::MainWindow(QWidget* parent) : QWidget(parent)
+MainWindow::MainWindow(QWidget* parent)
+    : MainWindow(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/vault.db", parent)
+{
+}
+MainWindow::MainWindow(const QString& databasePath, QWidget* parent) : QWidget(parent)
 {
     setWindowTitle(QStringLiteral("Local Knowledge Vault · 本地知识库")); resize(1100, 720);
     setStyleSheet("QWidget { background:#111722; color:#e6edf7; font-family:'Microsoft YaHei UI'; }"
                   "QLineEdit,QListWidget,QTextEdit { background:#171f2c; border:1px solid #2e3c50; border-radius:7px; padding:8px; }"
                   "QPushButton { background:#26364d; border:1px solid #374c69; border-radius:7px; padding:9px 13px; }"
                   "QPushButton:hover { background:#344a66; }");
-    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    try { m_store = std::make_unique<SqliteStore>(dataDir + "/vault.db"); m_documents = m_store->loadAll(); }
+    try { m_store = std::make_unique<SqliteStore>(databasePath); m_documents = m_store->loadAll(); }
     catch (const std::exception& e) {
         QMessageBox::critical(this, QStringLiteral("数据库错误"), QString::fromUtf8(e.what()));
     }
@@ -52,15 +55,19 @@ MainWindow::MainWindow(QWidget* parent) : QWidget(parent)
     auto* controls = new QHBoxLayout;
     auto* importButton = new QPushButton(QStringLiteral("导入资料目录"));
     m_query = new QLineEdit; m_query->setPlaceholderText(QStringLiteral("输入关键词，检索本地资料…"));
+    m_query->setObjectName("query");
     auto* searchButton = new QPushButton(QStringLiteral("搜索"));
     auto* exportButton = new QPushButton(QStringLiteral("导出上下文包"));
     controls->addWidget(importButton); controls->addWidget(m_query, 1);
     controls->addWidget(searchButton); controls->addWidget(exportButton); root->addLayout(controls);
     auto* panes = new QHBoxLayout;
     m_resultList = new QListWidget; m_preview = new QTextEdit;
+    m_resultList->setObjectName("results");
+    m_preview->setObjectName("documentPreview");
     m_preview->setReadOnly(true); m_preview->setPlaceholderText(QStringLiteral("选择结果查看原文片段"));
     panes->addWidget(m_resultList, 1); panes->addWidget(m_preview, 2); root->addLayout(panes, 1);
     m_status = new QLabel; root->addWidget(m_status);
+    m_status->setObjectName("importStatus");
     connect(importButton, &QPushButton::clicked, this, [this] { chooseAndImport(); });
     connect(searchButton, &QPushButton::clicked, this, [this] { search(); });
     connect(m_query, &QLineEdit::returnPressed, this, [this] { search(); });
@@ -80,8 +87,12 @@ MainWindow::~MainWindow() = default;
 
 void MainWindow::chooseAndImport()
 {
-    const QString root = QFileDialog::getExistingDirectory(this, QStringLiteral("选择资料根目录"));
-    if (root.isEmpty() || !m_store) return;
+    importFolder(QFileDialog::getExistingDirectory(this, QStringLiteral("选择资料根目录")));
+}
+void MainWindow::importFolder(const QString& root)
+{
+    const QFileInfo directory(root);
+    if (root.isEmpty() || !directory.isDir() || !m_store) return;
     constexpr qint64 maxFileBytes = 2 * 1024 * 1024;
     constexpr qint64 maxTotalBytes = 128LL * 1024 * 1024;
     constexpr int maxFiles = 5000;
@@ -89,7 +100,9 @@ void MainWindow::chooseAndImport()
     QVector<Document> imported;
     qint64 totalBytes = 0;
     int skipped = 0, visited = 0;
-    QStringList pending{QFileInfo(root).canonicalFilePath()};
+    const QString canonicalRoot = directory.canonicalFilePath();
+    if (canonicalRoot.isEmpty()) return;
+    QStringList pending{canonicalRoot};
     while (!pending.isEmpty() && visited < maxDirectories && imported.size() < maxFiles) {
         const QString current = pending.takeLast();
         ++visited;
@@ -165,7 +178,11 @@ void MainWindow::exportContext()
     }
     const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("导出检索上下文"),
         QStringLiteral("context_bundle.md"), QStringLiteral("Markdown 文件 (*.md)"));
-    if (path.isEmpty()) return;
+    exportContextTo(path);
+}
+void MainWindow::exportContextTo(const QString& path)
+{
+    if (path.isEmpty() || m_results.isEmpty()) return;
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
         QMessageBox::warning(this, QStringLiteral("写入失败"), file.errorString()); return;

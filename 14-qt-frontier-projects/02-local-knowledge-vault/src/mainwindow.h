@@ -11,10 +11,13 @@ class SqliteStore;
 class MainWindow final : public QWidget {
 public:
     explicit MainWindow(QWidget* parent = nullptr);
+    explicit MainWindow(const QString& databasePath, QWidget* parent = nullptr);
     ~MainWindow();
+    void importFolder(const QString& root);
+    void search();
+    void exportContextTo(const QString& path);
 private:
     void chooseAndImport();
-    void search();
     void showSelected();
     void exportContext();
     void setStatus(const QString& text);
