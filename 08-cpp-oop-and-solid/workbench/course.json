@@ -21,7 +21,8 @@
     "README.md",
     "src/*.cpp",
     "src/**/*.cpp",
-    "workbench/课程设计.md"
+    "workbench/课程设计.md",
+    "src/*.hpp"
   ],
   "lessons": [
     {
@@ -101,6 +102,39 @@
       "source": "workbench/lessons/contract.cpp",
       "practice": [
         "src/main.cpp"
+      ]
+    },
+    {
+      "id": "project-checkout",
+      "title": "替换真实结账工程的策略和支付实现",
+      "section": "项目实作 · 结账用例",
+      "goal": "串联原项目折扣、支付接口和收据接口。",
+      "exercise": "切换到 checkout.hpp，先更改折扣，再观察拒绝付款对收据侧的影响。",
+      "prediction": "付款拒绝时会产生收据吗？",
+      "expected": "右侧回放真实策略调用和事件，显示折扣支付后产生的收据。",
+      "source": "workbench/lessons/project-checkout.cpp",
+      "practice": [
+        "src/main.cpp",
+        "src/checkout.hpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/checkout.hpp"
+      ],
+      "edit": [
+        "src/checkout.hpp"
+      ],
+      "outcomes": [
+        {
+          "id": "checkout",
+          "label": "实际支付和收据按顺序发生"
+        },
+        {
+          "id": "decline",
+          "label": "拒付支路没有产生收据"
+        }
       ]
     }
   ]

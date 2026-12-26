@@ -2,7 +2,7 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice solid -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-solid/Debug/Debug/solid_practice.exe`。
 
-工作台现有 **6 节引导**，按“预测 → 改一处 → 观察 → 独立做原题”推进。[课程设计与原题衔接](workbench/课程设计.md)列出每节目标和对应任务。
+工作台有 **7 节**。项目实作拆出原结账服务，右侧显示折扣支付及产生的收据，并对照拒付路径。 [课程设计](workbench/课程设计.md)
 
 场景：结账流程使用可替换的折扣策略、支付接口和收据接口。样例可直接运行，并覆盖成功、拒付和无效订单。
 
