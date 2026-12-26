@@ -145,6 +145,35 @@
       "practice": [
         "tests/security_tests.cpp"
       ]
+    },
+    {
+      "id": "project-frame",
+      "title": "把原协议的编码和输入边界接成收发成果",
+      "section": "项目实作 · 数据边界",
+      "goal": "调用完整原协议实现，保留二进制正文并拒绝截断。",
+      "exercise": "切换到 frame.cpp，找到长度验证，再修改输入含 NUL 的内容进行验证。",
+      "prediction": "NUL 之后的字节会不会被丢掉？",
+      "expected": "右侧展示原协议实际产生的帧字节和重新解出的正文。",
+      "source": "workbench/lessons/project-frame.cpp",
+      "practice": [
+        "src/frame.cpp",
+        "tests/security_tests.cpp"
+      ],
+      "include": [
+        "include"
+      ],
+      "extra": [
+        "src/frame.cpp"
+      ],
+      "edit": [
+        "src/frame.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "roundtrip",
+          "label": "二进制数据可还原，截断输入被拒绝"
+        }
+      ]
     }
   ]
 }
