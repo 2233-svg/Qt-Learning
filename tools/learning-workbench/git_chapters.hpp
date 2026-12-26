@@ -80,5 +80,15 @@ inline const QList<Chapter> chapters{
         {"git fetch origin", "更新远端跟踪引用，再看本地 HEAD 是否移动。"},
         {"git branch -vv", "查看 remote-demo 的上游与领先或落后状态。"},
     }},
+    {"release", "实作 · 固定版本并发布修复", "把版本标签、修复分支、推送和回退连成一次完整交付。右侧提交图始终显示实际标签和远端引用。", {
+        {"git switch -c release-lab", "为这次交付创建分支。"},
+        {"git tag -a lab-v1 -m \"可交付基线\"", "找到在当前提交上的版本标签。"},
+        {"git add -- src/main.cpp", "在编辑器修改输出并保存后，将实际修复放入暂存区。"},
+        {"git commit -m \"发布修复\"", "分支前进，版本标签留在旧提交。"},
+        {"git push -u origin release-lab", "观察实际生成的远端跟踪引用。"},
+        {"git push origin lab-v1", "将版本标签推到本地练习远端。"},
+        {"git revert --no-edit HEAD", "新增一笔回退提交，保留已发布的历史。"},
+        {"git log --oneline --decorate -4", "对照版本、已推送修复和本地回退的位置。"},
+    }, true},
 };
 } // namespace git_chapters
