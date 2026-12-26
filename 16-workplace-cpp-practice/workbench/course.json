@@ -55,7 +55,8 @@
     "README.md",
     "templates/**/*.md",
     "tools/**/*.ps1",
-    "workbench/课程设计.md"
+    "workbench/课程设计.md",
+    "04-*/*.hpp"
   ],
   "lessons": [
     {
@@ -168,6 +169,41 @@
       "practice": [
         "06-terminal-build-and-link/README.md",
         "08-collaboration-and-delivery/README.md"
+      ]
+    },
+    {
+      "id": "project-retry",
+      "title": "复现真实重试控制，总结服务侧写入",
+      "section": "项目实作 · 工作流诊断",
+      "goal": "调用原项目重试实现，观察尝试、耗时和实际副作用。",
+      "exercise": "切到 retry.hpp，调整退避或预算逻辑，比较时间线与实际写入数。",
+      "prediction": "丢失响应时重试一次，实际是否重复写入？",
+      "expected": "右侧用真实模拟毫秒和写入记录区分完成、超时以及后果。",
+      "source": "workbench/lessons/project-retry.cpp",
+      "practice": [
+        "04-retry-and-idempotency/README.md",
+        "04-retry-and-idempotency/main.cpp",
+        "04-retry-and-idempotency/retry.hpp"
+      ],
+      "include": [
+        "include",
+        "04-retry-and-idempotency"
+      ],
+      "extra": [
+        "04-retry-and-idempotency/retry.hpp"
+      ],
+      "edit": [
+        "04-retry-and-idempotency/retry.hpp"
+      ],
+      "outcomes": [
+        {
+          "id": "retry",
+          "label": "重试记录反映真实模拟写入"
+        },
+        {
+          "id": "deadline",
+          "label": "记录预算耗尽时的最终原因"
+        }
       ]
     }
   ]
