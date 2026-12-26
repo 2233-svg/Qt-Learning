@@ -2,7 +2,7 @@
 
 从仓库根目录运行 `.\tools\build.ps1 -Practice architecture -Configuration Debug` 构建本项目的可视化练习。Visual Studio 生成器默认将程序放在 `.build/numbered/practice-architecture/Debug/Debug/architecture_practice.exe`。
 
-工作台现有 **13 节引导**，按“预测 → 改一处 → 观察 → 独立做原题”推进。[课程设计与原题衔接](workbench/课程设计.md)列出每节目标和对应任务。
+工作台有 **14 节**。项目实作调用原 C++ 内核，右侧绘制数组每一步的实际累加结果。 [课程设计](workbench/课程设计.md)
 
 学完 C++ 的整数、数组、指针和函数后，就可以从这里开始。课程共 14 节：01–09 用可运行的 C++ 模型观察组成原理，10–13 用独立汇编文件与 C++ 互调，14 对照编译器生成的汇编和目标文件中的机器指令。目录序号 15 是新增模块编号，不要求先学完 Qt。
 

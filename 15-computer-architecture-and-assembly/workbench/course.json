@@ -217,6 +217,35 @@
         "13-asm-calling-convention/main.cpp",
         "14-cpp-to-assembly/main.cpp"
       ]
+    },
+    {
+      "id": "project-kernels",
+      "title": "看原项目 C++ 内核的实际前缀和",
+      "section": "项目实作 · 源码与观测",
+      "goal": "从原项目数组累加核生成真实前缀和绘图。",
+      "exercise": "切换到 kernels.cpp，修改累加或标量变换，核对实际输出，再对照原工程生成的汇编。",
+      "prediction": "改变每轮累加的元素会怎样改变曲线？",
+      "expected": "右侧显示按实际原函数返回值生成的曲线及对应步骤。",
+      "source": "workbench/lessons/project-kernels.cpp",
+      "practice": [
+        "14-cpp-to-assembly/main.cpp",
+        "14-cpp-to-assembly/kernels.cpp"
+      ],
+      "include": [
+        "14-cpp-to-assembly"
+      ],
+      "extra": [
+        "14-cpp-to-assembly/kernels.cpp"
+      ],
+      "edit": [
+        "14-cpp-to-assembly/kernels.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "kernel",
+          "label": "原函数的实际数组和与标量结果"
+        }
+      ]
     }
   ]
 }
