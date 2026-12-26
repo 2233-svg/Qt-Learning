@@ -159,6 +159,82 @@
       "practice": [
         "tests/telemetry_tests.cpp"
       ]
+    },
+    {
+      "id": "project-ingest",
+      "title": "接通拆包、设备读数、表格与趋势",
+      "section": "项目实作 · 组合与验收",
+      "goal": "把原项目解码器的输出送入原项目模型和温度图。",
+      "exercise": "先把切分点移到长度头之后，再修改 isAnomaly 的阈值，对照最后一行和曲线。",
+      "prediction": "前半包可能还没有任何完整消息。什么时候应该新增模型行？",
+      "expected": "恢复 9 个完整帧、显示 9 行，最后一个尖峰标异常。",
+      "source": "workbench/lessons/project-ingest.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "extra": [
+        "src/mainwindow.cpp",
+        "src/telemetry.cpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "practice": [
+        "src/telemetry.cpp",
+        "src/mainwindow.cpp",
+        "tests/telemetry_tests.cpp"
+      ],
+      "edit": [
+        "src/telemetry.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "frames",
+          "label": "拆分的输入恢复成 9 帧"
+        },
+        {
+          "id": "model",
+          "label": "9 条读数进入表格，末条标为异常"
+        }
+      ]
+    },
+    {
+      "id": "project-controls",
+      "title": "暂停和恢复真实采集窗口",
+      "section": "项目实作 · 组合与验收",
+      "goal": "观察定时器、模型增量和暂停按钮的关系。",
+      "exercise": "在 MainWindow 的按钮槽中调整恢复间隔，核对恢复后的新增行。",
+      "prediction": "暂停后，已采集的曲线会保留吗？",
+      "expected": "暂停期间不新增，恢复后表格和曲线继续更新。",
+      "source": "workbench/lessons/project-controls.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "extra": [
+        "src/mainwindow.cpp",
+        "src/telemetry.cpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "practice": [
+        "src/telemetry.cpp",
+        "src/mainwindow.cpp",
+        "tests/telemetry_tests.cpp"
+      ],
+      "edit": [
+        "src/mainwindow.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "paused",
+          "label": "暂停期间读数数量保持不变"
+        },
+        {
+          "id": "resumed",
+          "label": "恢复后收到新的读数"
+        }
+      ]
     }
   ]
 }
