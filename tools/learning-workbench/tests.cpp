@@ -147,7 +147,7 @@ int main(int argc, char** argv)
         auto* observations = basics.findChild<QWidget*>("observationCards");
         auto* steps = basics.findChild<QComboBox*>("framePicker");
         if (!chapters || !lessons || !code || !basicsGuide || !basicsRun || !observations || !steps
-            || chapters->count() != 8 || lessons->count() < 2 || basics.findChild<QTabWidget*>()
+            || chapters->count() != 9 || lessons->count() < 2 || basics.findChild<QTabWidget*>()
             || basicsGuide->text().contains(QStringLiteral("原题")))
             return fail(34, __LINE__);
 

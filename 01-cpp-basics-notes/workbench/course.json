@@ -9,6 +9,7 @@
     "当前值",
     "inspect"
   ],
+  "materials": ["README.md"],
   "lessons": [
     {
       "id": "variable",
@@ -558,6 +559,25 @@
       "exercise": "注释 `owner.reset()` 后再比较第二次 lock 的结果。",
       "expected": "默认第一次能获取，释放唯一共享所有者后获取失败。",
       "source": "workbench/lessons/weak-watch.cpp"
+    },
+    {
+      "id": "project-roster",
+      "title": "从读数据到更新任务清单",
+      "section": "项目实作 · 组合基础",
+      "goal": "把结构体、map 查找、访问权限和稳定键用在一份可查看的任务清单里。",
+      "exercise": "新增一个任务，按 ID 完成另一条，再试着插入已有 ID。",
+      "prediction": "插入重复 ID 会覆盖已经完成的任务吗？",
+      "expected": "右侧依次显示由源码计算的处理前后记录。",
+      "source": "workbench/lessons/project-roster.cpp",
+      "practice": [
+        "README.md"
+      ],
+      "outcomes": [
+        {
+          "id": "records",
+          "label": "清单里保留实际完成的任务"
+        }
+      ]
     }
   ]
 }
