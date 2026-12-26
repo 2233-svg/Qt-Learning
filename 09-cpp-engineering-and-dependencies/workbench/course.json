@@ -145,6 +145,35 @@
         "examples/consumer.cpp",
         "CMakeLists.txt"
       ]
+    },
+    {
+      "id": "project-library",
+      "title": "从真实库源码构建可验证的消费方",
+      "section": "项目实作 · 库消费方",
+      "goal": "用原公共接口构建一段有效输入汇总过程。",
+      "exercise": "切换到 math.cpp 追踪解析和安全加法，试着更换消费者输入。",
+      "prediction": "拒绝无效分数或加法溢出时，累计值会被覆盖吗？",
+      "expected": "右侧显示配置、编译、库消费者真实输入与最终累计值。",
+      "source": "workbench/lessons/project-library.cpp",
+      "practice": [
+        "examples/consumer.cpp",
+        "src/math.cpp"
+      ],
+      "include": [
+        "include"
+      ],
+      "extra": [
+        "src/math.cpp"
+      ],
+      "edit": [
+        "src/math.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "consumer",
+          "label": "真实库消费方保留了有效累计值"
+        }
+      ]
     }
   ]
 }
