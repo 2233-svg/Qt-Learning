@@ -67,6 +67,18 @@ auto main(int argc, char* argv[]) -> int
         std::cerr << "Unlabelled visible price should be low-confidence\n";
         return 1;
     }
+    for (const auto platform : {price_monitor::Platform::Taobao, price_monitor::Platform::Pinduoduo,
+                                price_monitor::Platform::Jd})
+    {
+        unlabelledPage.platform = platform;
+        unlabelledPage.visibleText = QStringLiteral("推荐商品 到手价 ¥99.00");
+        unlabelledPage.candidates = {{QStringLiteral("¥199–299"), QStringLiteral("详情商品价")}};
+        if (price_monitor::parsePagePrice(unlabelledPage).success)
+        {
+            std::cerr << "A detail-only platform accepted a price range or a recommendation\n";
+            return 1;
+        }
+    }
 
     price_monitor::PricePageSnapshot oldPriceOnly;
     oldPriceOnly.candidates = {

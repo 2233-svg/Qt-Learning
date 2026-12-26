@@ -1,7 +1,9 @@
 #include "mainwindow.h"
 
+#include "browser_products.h"
 #include "price_fetcher.h"
 #include "price_forecaster.h"
+#include "price_parser.h"
 #include "sqlite_store.h"
 #include "url_parser.h"
 
@@ -40,9 +42,11 @@
 #include <QPen>
 #include <QPropertyAnimation>
 #include <QProgressBar>
+#include <QPointer>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScreen>
+#include <QScrollArea>
 #include <QSaveFile>
 #include <QSettings>
 #include <QSet>
@@ -64,6 +68,7 @@
 #include <QToolButton>
 #include <QToolTip>
 #include <QVariantAnimation>
+#include <QWebEngineNewWindowRequest>
 #include <QWebEnginePage>
 #include <QWebEngineProfile>
 #include <QWebEngineView>
@@ -86,8 +91,9 @@ class AccountBrowserDialog final : public QDialog
 {
 public:
     AccountBrowserDialog(QWebEngineProfile* profile, ProductRecord selectedProduct,
-                         std::function<void(const QVector<ProductRecord>&)> addToMonitor,
-                         QWidget* parent = nullptr)
+                         std::function<QString(QVector<ProductRecord>, QWidget*)> addToMonitor,
+                         QWidget* parent = nullptr, Platform initialPlatform = Platform::Unknown,
+                         QUrl requestedUrl = {}, bool autoCollectSearch = false)
         : QDialog(parent), m_addToMonitor(std::move(addToMonitor))
     {
         setObjectName(QStringLiteral("accountBrowserDialog"));
@@ -199,17 +205,21 @@ public:
         addPlatformTab(profile, Platform::Taobao, QStringLiteral("淘宝/天猫"),
                        QUrl(QStringLiteral("https://www.taobao.com/")),
                        QUrl(QStringLiteral("https://cart.taobao.com/cart.htm")));
-        addPlatformTab(profile, Platform::Douyin, QStringLiteral("抖音"),
-                       QUrl(QStringLiteral("https://www.douyin.com/")), {});
         addPlatformTab(profile, Platform::Pinduoduo, QStringLiteral("拼多多"),
                        QUrl(QStringLiteral("https://mobile.yangkeduo.com/")),
                        QUrl(QStringLiteral("https://mobile.yangkeduo.com/cart.html")));
+        if (selectedProduct.id > 0 && selectedProduct.platform == Platform::Douyin)
+            addPlatformTab(profile, Platform::Douyin, QStringLiteral("商品详情"),
+                           QUrl(selectedProduct.canonicalUrl), {});
 
         auto* footer = new QLabel(
             QStringLiteral("页面价格由平台当前展示内容决定 · 加购前请核对规格 · 不会自动领券或下单"),
             this);
         footer->setObjectName(QStringLiteral("browserFooter"));
         layout->addWidget(footer);
+        auto* closeButton = new QPushButton(QStringLiteral("返回监控列表"), this);
+        connect(closeButton, &QPushButton::clicked, this, &QDialog::accept);
+        layout->addWidget(closeButton, 0, Qt::AlignRight);
 
         int initialIndex = 0;
         QUrl initialUrl;
@@ -225,9 +235,40 @@ public:
                 }
             }
         }
+        if (initialPlatform != Platform::Unknown)
+        {
+            for (int index = 0; index < m_pages.size(); ++index)
+            {
+                if (m_pages.at(index).platform == initialPlatform)
+                {
+                    initialIndex = index;
+                    initialUrl = requestedUrl;
+                    break;
+                }
+            }
+        }
         m_tabs->setCurrentIndex(initialIndex);
         connect(m_tabs, &QTabWidget::currentChanged, this,
                 [this](int index) { activatePage(index); });
+        if (autoCollectSearch && requestedUrl.isValid() && initialIndex >= 0 &&
+            initialIndex < m_pages.size())
+        {
+            QPointer<QWebEngineView> searchView = m_pages.at(initialIndex).view;
+            connect(searchView->page(), &QWebEnginePage::loadFinished, this,
+                    [this, searchView](bool success)
+                    {
+                        if (!searchView)
+                            return;
+                        if (!success)
+                        {
+                            setImportFeedback(searchView,
+                                              QStringLiteral("搜索页未能完整加载，可登录平台后重试。"));
+                            return;
+                        }
+                        if (searchView->isVisible())
+                            collectVisibleProductLinks(searchView, false, true);
+                    }, Qt::SingleShotConnection);
+        }
         activatePage(initialIndex, initialUrl);
     }
 
@@ -240,6 +281,7 @@ private:
         QWebEngineView* view = nullptr;
         QLabel* statusLabel = nullptr;
         QProgressBar* progressBar = nullptr;
+        QLabel* importFeedback = nullptr;
         bool loaded = false;
     };
 
@@ -336,11 +378,27 @@ private:
         actionLayout->addWidget(addButton);
         actionLayout->addWidget(cartButton);
         tabLayout->addWidget(actions);
+        auto* importFeedback = new QLabel(tab);
+        importFeedback->setObjectName(QStringLiteral("browserImportFeedback"));
+        importFeedback->setWordWrap(true);
+        importFeedback->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        importFeedback->setStyleSheet(QStringLiteral("color:#8cebd1; padding:5px 8px;"));
+        importFeedback->hide();
+        tabLayout->addWidget(importFeedback);
 
         auto* view = new QWebEngineView(tab);
         view->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         view->setPage(new QWebEnginePage(profile, view));
         view->page()->setBackgroundColor(QColor(QStringLiteral("#0b1421")));
+        connect(view->page(), &QWebEnginePage::newWindowRequested, view,
+                [view](QWebEngineNewWindowRequest& request)
+                {
+                    if (!request.isUserInitiated())
+                        return;
+                    const auto product = parseProductUrl(request.requestedUrl().toString());
+                    if (product.success && !product.product.productId.isEmpty())
+                        request.openIn(view->page());
+                });
         tabLayout->addWidget(view, 1);
 
         auto* progress = new QProgressBar(tab);
@@ -422,7 +480,20 @@ private:
                 [this, view] { collectVisibleProductLinks(view, true); });
 
         m_tabs->addTab(tab, title);
-        m_pages.append({platform, homeUrl, cartUrl, view, status, progress, false});
+        m_pages.append({platform, homeUrl, cartUrl, view, status, progress, importFeedback, false});
+    }
+
+    auto setImportFeedback(QWebEngineView* view, const QString& text) -> void
+    {
+        for (const PlatformPage& page : m_pages)
+        {
+            if (page.view == view)
+            {
+                page.importFeedback->setText(text);
+                page.importFeedback->show();
+                return;
+            }
+        }
     }
 
     auto tryAddCurrentPageToCart(QWebEngineView* view) -> void
@@ -490,11 +561,11 @@ private:
     {
         const QString url = view->url().toString();
         const UrlParseResult parsed = parseProductUrl(url);
-        if (!parsed.success)
+        if (!parsed.success || parsed.product.productId.isEmpty())
         {
             QMessageBox::information(
                 this, QStringLiteral("当前页面不是可监控商品"),
-                QStringLiteral("请先打开京东、淘宝/天猫、抖音或拼多多的商品详情页，再加入监控。"));
+                QStringLiteral("请先打开具体商品详情页。购物车或搜索结果页请点击“购物车导入”或“批量选品”，再勾选商品。"));
             return;
         }
 
@@ -509,66 +580,112 @@ private:
         }
 
         ProductRecord product = parsed.product;
-        product.title = title;
+        product.title = title.isEmpty()
+                            ? QStringLiteral("%1商品 %2").arg(platformName(product.platform), product.productId)
+                            : title;
         if (m_addToMonitor)
-            m_addToMonitor({product});
-        accept();
+        {
+            const QString summary = m_addToMonitor({product}, this);
+            setImportFeedback(view, summary);
+            QMessageBox::information(this, QStringLiteral("加入监控结果"), summary);
+        }
     }
 
-    auto collectVisibleProductLinks(QWebEngineView* view, bool cartMode) -> void
+    auto collectVisibleProductLinks(QWebEngineView* view, bool cartMode,
+                                    bool searchMode = false) -> void
     {
-        const QString script = QStringLiteral(
-            "JSON.stringify(Array.from(document.querySelectorAll('a[href]'))"
-            ".filter(a=>a.getClientRects().length>0).map(a=>{const card="
-            "a.closest('li,[data-item-id],[data-product-id]')||a.parentElement?.parentElement||a;"
-            "return {url:a.href,title:(a.innerText||a.getAttribute('title')||"
-            "card.innerText||'').slice(0,240)}}))");
+        if (m_scanTimeout)
+        {
+            setImportFeedback(view, QStringLiteral("正在识别商品链接，请稍候…"));
+            return;
+        }
+        setImportFeedback(view, QStringLiteral("正在识别当前页面中的商品链接…"));
+        auto* timeout = new QTimer(this);
+        timeout->setSingleShot(true);
+        m_scanTimeout = timeout;
+        connect(timeout, &QTimer::timeout, this,
+                [this, view, timeout]
+                {
+                    m_scanTimeout = nullptr;
+                    setImportFeedback(view, QStringLiteral("识别超时，请等待页面加载完成后重试。"));
+                    timeout->deleteLater();
+                });
+        timeout->start(15000);
+        scanProductLinks(view, view->url(), cartMode, searchMode, 5, timeout);
+    }
+
+    auto scanProductLinks(QWebEngineView* view, const QUrl& sourceUrl, bool cartMode,
+                          bool searchMode, int retriesLeft, QPointer<QTimer> pending) -> void
+    {
+        if (!pending || !pending->isActive())
+            return;
+        if (view->url() != sourceUrl || !view->isVisible())
+        {
+            finishProductScan(pending);
+            setImportFeedback(view, QStringLiteral("页面已切换，请在目标页面重新识别商品。"));
+            return;
+        }
+        const QPointer<AccountBrowserDialog> guard(this);
         view->page()->runJavaScript(
-            script,
-            [this, cartMode](const QVariant& value)
+            productLinksScript(),
+            [this, guard, pending, view, sourceUrl, cartMode, searchMode, retriesLeft](const QVariant& value)
             {
-                const QJsonDocument document = QJsonDocument::fromJson(value.toString().toUtf8());
-                const QJsonArray links = document.array();
-                QVector<ProductRecord> products;
-                QSet<QString> seenUrls;
-                for (const QJsonValue& linkValue : links)
+                if (!guard || !pending || !pending->isActive())
+                    return;
+                if (view->url() != sourceUrl || !view->isVisible())
                 {
-                    const QJsonObject link = linkValue.toObject();
-                    const QString url = link.value(QStringLiteral("url")).toString();
-                    const UrlParseResult parsed = parseProductUrl(url);
-                    if (!parsed.success || seenUrls.contains(parsed.product.canonicalUrl))
-                        continue;
-
-                    seenUrls.insert(parsed.product.canonicalUrl);
-                    ProductRecord product = parsed.product;
-                    product.title = link.value(QStringLiteral("title")).toString().simplified();
-                    products.append(product);
-                    if (products.size() >= 100)
-                        break;
-                }
-
-                if (products.isEmpty())
-                {
-                    QMessageBox::information(
-                        this, QStringLiteral("没有找到商品链接"),
-                        QStringLiteral("当前页没有识别到支持平台的商品链接。"));
+                    finishProductScan(pending);
+                    setImportFeedback(view, QStringLiteral("页面已切换，请在目标页面重新识别商品。"));
                     return;
                 }
-                showProductSelection(std::move(products), cartMode);
+                const QJsonDocument document = QJsonDocument::fromJson(value.toString().toUtf8());
+                QVector<ProductRecord> products = productsFromLinks(document.array(), sourceUrl);
+                if (products.isEmpty() && retriesLeft > 0)
+                {
+                    QTimer::singleShot(800, pending,
+                                       [this, view, sourceUrl, cartMode, searchMode, retriesLeft, pending]
+                                       {
+                                           scanProductLinks(view, sourceUrl, cartMode,
+                                                            searchMode, retriesLeft - 1, pending);
+                                       });
+                    return;
+                }
+                finishProductScan(pending);
+                if (products.isEmpty())
+                {
+                    setImportFeedback(view, document.isArray()
+                        ? QStringLiteral("当前页面未识别到可导入的商品。可滚动后再点“批量选品”，或点商品打开详情页后使用“加入监控”。")
+                        : QStringLiteral("读取页面失败，请刷新页面后重试。"));
+                    return;
+                }
+                showProductSelection(std::move(products), cartMode, view, searchMode);
             });
     }
 
-    auto showProductSelection(QVector<ProductRecord> products, bool cartMode) -> void
+    auto finishProductScan(QTimer* timeout) -> void
+    {
+        timeout->stop();
+        timeout->deleteLater();
+        m_scanTimeout = nullptr;
+    }
+
+    auto showProductSelection(QVector<ProductRecord> products, bool cartMode,
+                              QWebEngineView* view, bool searchMode = false) -> void
     {
         QDialog selectionDialog(this);
-        selectionDialog.setWindowTitle(cartMode ? QStringLiteral("从购物车导入商品")
-                                                : QStringLiteral("从当前页面批量选品"));
+        selectionDialog.setObjectName(QStringLiteral("productSelectionDialog"));
+        selectionDialog.setWindowTitle(searchMode
+                                           ? QStringLiteral("从搜索结果选品")
+                                           : (cartMode ? QStringLiteral("从购物车导入商品")
+                                                       : QStringLiteral("从当前页面批量选品")));
         selectionDialog.resize(720, 540);
         auto* layout = new QVBoxLayout(&selectionDialog);
         auto* note = new QLabel(
-            cartMode
-                ? QStringLiteral("请先确认浏览器当前显示的是已登录账号的购物车。勾选要监控的商品，导入前仍可在主窗口补充系列、型号和阈值。")
-                : QStringLiteral("勾选要加入监控的商品。系列沿用主窗口当前填写值；批量商品的型号和阈值可逐项补充。"),
+            searchMode
+                ? QStringLiteral("已从当前搜索结果页识别商品。勾选要监控的具体型号后加入；页面还在加载时可取消、等待完成后重试。")
+                : (cartMode
+                ? QStringLiteral("勾选要监控的购物车商品，再点击下方“加入监控”。列表来自当前页面已加载的商品链接，可滚动网页后再次导入。")
+                : QStringLiteral("勾选商品，再点击下方“加入监控”。系列沿用主窗口填写值；型号和阈值可在主窗口逐项补充。")),
             &selectionDialog);
         note->setWordWrap(true);
         layout->addWidget(note);
@@ -580,7 +697,7 @@ private:
             const QString title = product.title.isEmpty() ? product.productId : product.title;
             auto* item = new QListWidgetItem(
                 QStringLiteral("%1 · %2").arg(platformName(product.platform), title), list);
-            item->setToolTip(product.canonicalUrl);
+            item->setToolTip(QStringLiteral("%1\n%2").arg(product.title, product.canonicalUrl));
             item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
             item->setCheckState(Qt::Unchecked);
         }
@@ -592,21 +709,28 @@ private:
         selectionButtons->addWidget(selectAllButton);
         selectionButtons->addWidget(clearButton);
         selectionButtons->addStretch();
+        auto* selectionCount = new QLabel(&selectionDialog);
+        selectionCount->setObjectName(QStringLiteral("productSelectionCount"));
+        selectionButtons->addWidget(selectionCount);
         layout->addLayout(selectionButtons);
 
         auto* buttonBox = new QDialogButtonBox(
             QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &selectionDialog);
-        buttonBox->button(QDialogButtonBox::Ok)->setText(QStringLiteral("加入选中"));
         buttonBox->button(QDialogButtonBox::Ok)->setEnabled(false);
+        buttonBox->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
         layout->addWidget(buttonBox);
-        const auto updateAddButton = [list, buttonBox]
+        const auto updateAddButton = [list, buttonBox, selectionCount]
         {
-            bool hasSelection = false;
+            int selectedCount = 0;
             for (int row = 0; row < list->count(); ++row)
-                hasSelection = hasSelection ||
-                               list->item(row)->checkState() == Qt::Checked;
-            buttonBox->button(QDialogButtonBox::Ok)->setEnabled(hasSelection);
+                selectedCount += list->item(row)->checkState() == Qt::Checked ? 1 : 0;
+            selectionCount->setText(QStringLiteral("识别 %1 件，已勾选 %2 件")
+                                        .arg(list->count()).arg(selectedCount));
+            buttonBox->button(QDialogButtonBox::Ok)->setText(
+                QStringLiteral("加入监控（%1 件）").arg(selectedCount));
+            buttonBox->button(QDialogButtonBox::Ok)->setEnabled(selectedCount > 0);
         };
+        updateAddButton();
         connect(list, &QListWidget::itemChanged, &selectionDialog,
                 [updateAddButton](QListWidgetItem*) { updateAddButton(); });
         connect(selectAllButton, &QPushButton::clicked, list,
@@ -621,8 +745,9 @@ private:
                     for (int row = 0; row < list->count(); ++row)
                         list->item(row)->setCheckState(Qt::Unchecked);
                 });
+        QString summary;
         connect(buttonBox, &QDialogButtonBox::accepted, &selectionDialog,
-                [this, &selectionDialog, list, &products]
+                [this, &selectionDialog, list, &products, &summary]
                 {
                     QVector<ProductRecord> selectedProducts;
                     for (int row = 0; row < list->count(); ++row)
@@ -631,26 +756,35 @@ private:
                             selectedProducts.append(products.at(row));
                     }
                     if (m_addToMonitor)
-                        m_addToMonitor(selectedProducts);
+                        summary = m_addToMonitor(std::move(selectedProducts), &selectionDialog);
                     selectionDialog.accept();
                 });
         connect(buttonBox, &QDialogButtonBox::rejected, &selectionDialog,
                 &QDialog::reject);
-        selectionDialog.exec();
+        if (selectionDialog.exec() == QDialog::Accepted)
+        {
+            setImportFeedback(view, summary);
+            QMessageBox::information(this, QStringLiteral("导入结果"), summary);
+        }
+        else
+        {
+            setImportFeedback(view, QStringLiteral("已取消本次选品。"));
+        }
     }
 
     QTabWidget* m_tabs = nullptr;
     QVector<PlatformPage> m_pages;
-    std::function<void(const QVector<ProductRecord>&)> m_addToMonitor;
+    std::function<QString(QVector<ProductRecord>, QWidget*)> m_addToMonitor;
+    QPointer<QTimer> m_scanTimeout;
 };
 
 class DashboardBannerWidget final : public QWidget
 {
 public:
-    explicit DashboardBannerWidget(QWidget* parent = nullptr) : QWidget(parent)
+    explicit DashboardBannerWidget(QTimer* animationTimer, QWidget* parent = nullptr)
+        : QWidget(parent)
     {
         setFixedHeight(112);
-        auto* animationTimer = new QTimer(this);
         connect(animationTimer, &QTimer::timeout, this,
                 [this]
                 {
@@ -659,7 +793,7 @@ public:
                         m_phase -= 6.283185307;
                     update();
                 });
-        animationTimer->start(40);
+        animationTimer->setInterval(40);
     }
 
 protected:
@@ -780,6 +914,12 @@ auto confidenceName(PriceConfidence confidence) -> QString
     return QStringLiteral("未知");
 }
 
+auto hasUnverifiedTextPrice(const ProductRecord& product) -> bool
+{
+    return requiresDetailPrice(product.platform) &&
+           product.priceSource == QLatin1String("普通页面文本");
+}
+
 } // namespace
 
 ProductTableModel::ProductTableModel(QObject* parent) : QAbstractTableModel(parent) {}
@@ -800,6 +940,8 @@ QVariant ProductTableModel::data(const QModelIndex& index, int role) const
         return {};
 
     const ProductRecord& product = m_products.at(index.row());
+    if (role == Qt::CheckStateRole && index.column() == 0)
+        return m_checkedProductIds.contains(product.id) ? Qt::Checked : Qt::Unchecked;
     if (role == Qt::UserRole)
         return product.id;
     if (role == Qt::ToolTipRole)
@@ -835,9 +977,13 @@ QVariant ProductTableModel::data(const QModelIndex& index, int role) const
     case 4:
         return product.shopName.isEmpty() ? QStringLiteral("未填写") : product.shopName;
     case 5:
+        if (hasUnverifiedTextPrice(product))
+            return QStringLiteral("未确认");
         return product.currentPrice >= 0.0 ? QStringLiteral("¥%1").arg(product.currentPrice, 0, 'f', 2)
                                            : QStringLiteral("未读取");
     case 6:
+        if (hasUnverifiedTextPrice(product))
+            return QStringLiteral("—");
         return product.coupon > 0.0 ? QStringLiteral("-¥%1").arg(product.coupon, 0, 'f', 2)
                                     : QStringLiteral("—");
     case 7:
@@ -849,6 +995,20 @@ QVariant ProductTableModel::data(const QModelIndex& index, int role) const
     case 9:
         if (!product.enabled)
             return QStringLiteral("已暂停");
+        switch (m_checkStates.value(product.id, PriceCheckState::Idle))
+        {
+        case PriceCheckState::Queued:
+            return QStringLiteral("排队中");
+        case PriceCheckState::Running:
+            return QStringLiteral("检查中");
+        case PriceCheckState::Retrying:
+            return QStringLiteral("等待重试");
+        case PriceCheckState::Idle:
+            break;
+        }
+        if (hasUnverifiedTextPrice(product) &&
+            product.lastError.startsWith(QStringLiteral("仅从页面普通文本")))
+            return QStringLiteral("请重新检查");
         if (!product.lastError.isEmpty())
             return QStringLiteral("读取失败");
         if (product.currentPrice >= 0.0 && product.priceConfidence <= PriceConfidence::Low)
@@ -861,11 +1021,33 @@ QVariant ProductTableModel::data(const QModelIndex& index, int role) const
     }
 }
 
+Qt::ItemFlags ProductTableModel::flags(const QModelIndex& index) const
+{
+    auto result = QAbstractTableModel::flags(index);
+    if (index.isValid() && index.column() == 0)
+        result |= Qt::ItemIsUserCheckable;
+    return result;
+}
+
+bool ProductTableModel::setData(const QModelIndex& index, const QVariant& value, int role)
+{
+    if (role != Qt::CheckStateRole || !index.isValid() || index.column() != 0 ||
+        index.row() < 0 || index.row() >= m_products.size())
+        return false;
+    const int productId = m_products.at(index.row()).id;
+    if (value.toInt() == Qt::Checked)
+        m_checkedProductIds.insert(productId);
+    else
+        m_checkedProductIds.remove(productId);
+    emit dataChanged(index, index, {Qt::CheckStateRole});
+    return true;
+}
+
 QVariant ProductTableModel::headerData(int section, Qt::Orientation orientation, int role) const
 {
     if (orientation != Qt::Horizontal || role != Qt::DisplayRole)
         return {};
-    static const QStringList headers = {QStringLiteral("平台"), QStringLiteral("商品标题"),
+    static const QStringList headers = {QStringLiteral("选择 / 平台"), QStringLiteral("商品标题"),
                                         QStringLiteral("产品系列"), QStringLiteral("具体型号"),
                                         QStringLiteral("店铺"), QStringLiteral("当前价"),
                                         QStringLiteral("优惠券"), QStringLiteral("阈值"),
@@ -877,6 +1059,7 @@ QVariant ProductTableModel::headerData(int section, Qt::Orientation orientation,
 auto ProductTableModel::setProducts(QVector<ProductRecord> products) -> void
 {
     beginResetModel();
+    m_checkedProductIds.clear();
     m_products = std::move(products);
     endResetModel();
 }
@@ -902,10 +1085,29 @@ auto ProductTableModel::update(ProductRecord product) -> void
     }
 }
 
+auto ProductTableModel::setCheckState(int productId, PriceCheckState state) -> void
+{
+    if (state == PriceCheckState::Idle)
+        m_checkStates.remove(productId);
+    else
+        m_checkStates.insert(productId, state);
+    for (int row = 0; row < m_products.size(); ++row)
+    {
+        if (m_products.at(row).id == productId)
+        {
+            const QModelIndex statusIndex = index(row, columnCount() - 1);
+            emit dataChanged(statusIndex, statusIndex, {Qt::DisplayRole});
+            break;
+        }
+    }
+}
+
 auto ProductTableModel::remove(int row) -> ProductRecord
 {
     const ProductRecord product = m_products.at(row);
     beginRemoveRows({}, row, row);
+    m_checkedProductIds.remove(product.id);
+    m_checkStates.remove(product.id);
     m_products.removeAt(row);
     endRemoveRows();
     return product;
@@ -936,7 +1138,13 @@ PriceHistoryWidget::PriceHistoryWidget(QWidget* parent) : QWidget(parent)
 
 auto PriceHistoryWidget::setSeries(QVector<PriceSeries> series) -> void
 {
+    unsetCursor();
+    m_showTrendSummary = false;
+    m_showPriceRanking = false;
+    m_trendSummary = {};
+    m_priceRanking.clear();
     m_series = std::move(series);
+    setMinimumHeight(180);
     m_hitPoints.clear();
     m_hitTexts.clear();
     m_hitColors.clear();
@@ -953,14 +1161,195 @@ auto PriceHistoryWidget::setSeries(QVector<PriceSeries> series) -> void
     m_seriesAnimation->start();
 }
 
+auto PriceHistoryWidget::setTrendSummary(RelativePriceTrendSummary summary) -> void
+{
+    unsetCursor();
+    m_showTrendSummary = true;
+    m_showPriceRanking = false;
+    m_trendSummary = std::move(summary);
+    m_priceRanking.clear();
+    m_series.clear();
+    setMinimumHeight(180);
+    m_hitPoints.clear();
+    m_hitTexts.clear();
+    m_hitColors.clear();
+    m_hoveredHit = -1;
+    QToolTip::hideText();
+    m_seriesAnimation->stop();
+    if (m_trendSummary.points.isEmpty())
+    {
+        m_revealProgress = 1.0;
+        update();
+        return;
+    }
+    m_revealProgress = 0.0;
+    m_seriesAnimation->start();
+}
+
+auto PriceHistoryWidget::setPriceRanking(QVector<ProductRecord> products) -> void
+{
+    m_showTrendSummary = false;
+    m_showPriceRanking = true;
+    m_trendSummary = {};
+    m_series.clear();
+    for (ProductRecord& product : products)
+    {
+        if (hasUnverifiedTextPrice(product))
+        {
+            product.currentPrice = -1.0;
+            product.coupon = 0.0;
+        }
+    }
+    std::stable_sort(products.begin(), products.end(),
+                     [](const ProductRecord& left, const ProductRecord& right)
+                     {
+                         const bool leftHasPrice = left.currentPrice > 0.0;
+                         const bool rightHasPrice = right.currentPrice > 0.0;
+                         if (leftHasPrice != rightHasPrice)
+                             return leftHasPrice;
+                         if (leftHasPrice && left.currentPrice != right.currentPrice)
+                             return left.currentPrice < right.currentPrice;
+                         return left.title.toCaseFolded() < right.title.toCaseFolded();
+                     });
+    m_priceRanking = std::move(products);
+    const int rowCount = static_cast<int>(m_priceRanking.size());
+    setMinimumHeight(qMax(220, rowCount * 25 + 82));
+    m_hitPoints.clear();
+    m_hitTexts.clear();
+    m_hitColors.clear();
+    m_hoveredHit = -1;
+    QToolTip::hideText();
+    m_seriesAnimation->stop();
+    if (m_priceRanking.isEmpty())
+    {
+        m_revealProgress = 1.0;
+        update();
+        return;
+    }
+    m_revealProgress = 0.0;
+    m_seriesAnimation->start();
+}
+
 auto PriceHistoryWidget::paintEvent(QPaintEvent*) -> void
 {
+    m_hitPoints.clear();
+    m_hitTexts.clear();
+    m_hitColors.clear();
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     QLinearGradient chartBackground(rect().topLeft(), rect().bottomLeft());
     chartBackground.setColorAt(0.0, QColor(QStringLiteral("#0c1625")));
     chartBackground.setColorAt(1.0, QColor(QStringLiteral("#0e1929")));
     painter.fillRect(rect(), chartBackground);
+    if (m_showPriceRanking)
+    {
+        const QRectF area = QRectF(rect()).adjusted(204.0, 54.0, -76.0, -30.0);
+        double maximumPrice = 0.0;
+        for (const ProductRecord& product : m_priceRanking)
+        {
+            if (product.currentPrice > 0.0)
+                maximumPrice = qMax(maximumPrice, product.currentPrice);
+            if (product.targetPrice > 0.0)
+                maximumPrice = qMax(maximumPrice, product.targetPrice);
+        }
+        if (maximumPrice <= 0.0)
+            maximumPrice = 1.0;
+
+        painter.setPen(QColor(QStringLiteral("#b8c8dc")));
+        painter.drawText(QPointF(14.0, 24.0),
+                         QStringLiteral("当前价从低到高排列 · 共 %1 件商品")
+                             .arg(m_priceRanking.size()));
+        painter.setPen(QColor(QStringLiteral("#91a5bf")));
+        painter.drawText(QPointF(370.0, 24.0),
+                         QStringLiteral("蓝色：可信  橙色：待复核  黄色虚线：目标价"));
+        const qreal chartWidth = qMax<qreal>(40.0, area.width() - 92.0);
+        for (int tick = 0; tick <= 4; ++tick)
+        {
+            const qreal fraction = static_cast<qreal>(tick) / 4.0;
+            const qreal x = area.left() + chartWidth * fraction;
+            painter.setPen(QPen(QColor(QStringLiteral("#203148")), 1.0));
+            painter.drawLine(QPointF(x, area.top() - 5.0), QPointF(x, area.bottom()));
+            painter.setPen(QColor(QStringLiteral("#91a5bf")));
+            painter.drawText(QRectF(x - 42.0, 30.0, 84.0, 18.0), Qt::AlignHCenter,
+                             QStringLiteral("¥%1").arg(maximumPrice * fraction, 0, 'f', 0));
+        }
+
+        const qreal rowHeight = area.height() /
+                                qMax(1, static_cast<int>(m_priceRanking.size()));
+        const QFontMetrics metrics(painter.font());
+        for (int index = 0; index < m_priceRanking.size(); ++index)
+        {
+            const ProductRecord& product = m_priceRanking.at(index);
+            const qreal centerY = area.top() + rowHeight * (index + 0.5);
+            const QString productName = product.comparisonModel.trimmed().isEmpty()
+                                            ? (product.title.isEmpty() ? product.productId : product.title)
+                                            : product.comparisonModel.trimmed();
+            const QString sellerName = product.shopName.trimmed().isEmpty()
+                                           ? platformName(product.platform)
+                                           : product.shopName.trimmed();
+            const QString title = QStringLiteral("%1 · %2").arg(productName, sellerName);
+            painter.setPen(QColor(QStringLiteral("#81ddec")));
+            painter.drawText(QRectF(14.0, centerY - 9.0, 180.0, 18.0),
+                             Qt::AlignLeft | Qt::AlignVCenter,
+                             metrics.elidedText(title, Qt::ElideRight, 180));
+
+            const qreal barHeight = qMin<qreal>(12.0, rowHeight * 0.56);
+            const QRectF track(area.left(), centerY - barHeight / 2.0,
+                               chartWidth, barHeight);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(QStringLiteral("#17263a")));
+            painter.drawRoundedRect(track, 4.0, 4.0);
+            if (product.currentPrice > 0.0)
+            {
+                const qreal barWidth = chartWidth * product.currentPrice / maximumPrice;
+                const QRectF bar(track.left(), track.top(), barWidth, track.height());
+                const QColor color = product.priceConfidence >= PriceConfidence::Medium
+                                         ? QColor(QStringLiteral("#42c7dd"))
+                                         : QColor(QStringLiteral("#e4ae65"));
+                painter.setBrush(color);
+                painter.drawRoundedRect(bar, 4.0, 4.0);
+                if (product.targetPrice > 0.0)
+                {
+                    const qreal targetX = area.left() + chartWidth * product.targetPrice / maximumPrice;
+                    painter.setPen(QPen(QColor(QStringLiteral("#ffcf75")), 1.5, Qt::DashLine));
+                    painter.drawLine(QPointF(targetX, track.top() - 2.0),
+                                     QPointF(targetX, track.bottom() + 2.0));
+                }
+                painter.setPen(QColor(QStringLiteral("#e4edf8")));
+                painter.drawText(QRectF(area.left() + chartWidth + 8.0, centerY - 9.0, 78.0, 18.0),
+                                 Qt::AlignLeft | Qt::AlignVCenter,
+                                 QStringLiteral("¥%1").arg(product.currentPrice, 0, 'f', 2));
+            }
+            else
+            {
+                painter.setPen(QColor(QStringLiteral("#8193aa")));
+                painter.drawText(QRectF(area.left() + 8.0, centerY - 9.0, 150.0, 18.0),
+                                 Qt::AlignLeft | Qt::AlignVCenter,
+                                 product.lastError.isEmpty() ? QStringLiteral("等待首次检查")
+                                                             : QStringLiteral("读取失败"));
+            }
+
+            const qreal hoverX = product.currentPrice > 0.0
+                                     ? area.left() + chartWidth * product.currentPrice / maximumPrice
+                                     : area.left() + 20.0;
+            m_hitPoints.append(QPointF(hoverX, centerY));
+            m_hitTexts.append(
+                QStringLiteral("%1\n平台：%2\n当前价：%3\n目标价：%4\n状态：%5\n点击打开商品详情")
+                    .arg(product.title.isEmpty() ? product.canonicalUrl : product.title,
+                         platformName(product.platform),
+                         product.currentPrice > 0.0
+                             ? QStringLiteral("¥%1").arg(product.currentPrice, 0, 'f', 2)
+                             : QStringLiteral("尚未读取"),
+                         product.targetPrice > 0.0
+                             ? QStringLiteral("¥%1").arg(product.targetPrice, 0, 'f', 2)
+                             : QStringLiteral("未设置"),
+                         product.lastError.isEmpty()
+                             ? confidenceName(product.priceConfidence)
+                             : QStringLiteral("读取失败：%1").arg(product.lastError)));
+            m_hitColors.append(QColor(QStringLiteral("#50ddf4")));
+        }
+        return;
+    }
     const QRectF area = QRectF(rect()).adjusted(68.0, 40.0, -18.0, -34.0);
     static const QVector<QColor> colors = {
         QColor(QStringLiteral("#50ddf4")), QColor(QStringLiteral("#b18aff")),
@@ -982,6 +1371,19 @@ auto PriceHistoryWidget::paintEvent(QPaintEvent*) -> void
     qint64 latestObservedTime = std::numeric_limits<qint64>::lowest();
     bool hasPoints = false;
     bool hasForecast = false;
+    if (m_showTrendSummary)
+    {
+        for (const RelativePriceTrendPoint& point : m_trendSummary.points)
+        {
+            const qint64 timestamp = QDateTime(point.date, QTime(12, 0)).toMSecsSinceEpoch();
+            low = qMin(low, point.lowerQuartilePercent);
+            high = qMax(high, point.upperQuartilePercent);
+            firstTime = qMin(firstTime, timestamp);
+            lastTime = qMax(lastTime, timestamp);
+            latestObservedTime = qMax(latestObservedTime, timestamp);
+            hasPoints = true;
+        }
+    }
     for (const PriceSeries& series : m_series)
     {
         for (const PricePoint& point : series.points)
@@ -1011,14 +1413,17 @@ auto PriceHistoryWidget::paintEvent(QPaintEvent*) -> void
     {
         painter.setPen(QColor(QStringLiteral("#8295ae")));
         painter.drawText(area, Qt::AlignCenter,
-                         QStringLiteral("完成商品首次检查后，价格轨迹会在这里展开"));
+                         m_showTrendSummary
+                             ? QStringLiteral("最近 30 天至少要有两次可信价格记录，才能计算整体趋势")
+                             : QStringLiteral("完成商品首次检查后，价格轨迹会在这里展开"));
         return;
     }
 
     if (high - low < 0.01)
     {
-        const double padding = qMax(0.5, high * 0.02);
-        low = qMax(0.0, low - padding);
+        const double padding = m_showTrendSummary ? qMax(1.0, qAbs(high) * 0.05)
+                                                  : qMax(0.5, high * 0.02);
+        low = m_showTrendSummary ? low - padding : qMax(0.0, low - padding);
         high += padding;
     }
 
@@ -1028,7 +1433,8 @@ auto PriceHistoryWidget::paintEvent(QPaintEvent*) -> void
         const qreal y = area.top() + area.height() * line / 4.0;
         painter.setPen(QColor(QStringLiteral("#91a5bf")));
         painter.drawText(QRectF(3.0, y - 8.0, 60.0, 16.0), Qt::AlignRight | Qt::AlignVCenter,
-                         QStringLiteral("¥%1").arg(value, 0, 'f', 2));
+                         m_showTrendSummary ? QStringLiteral("%1%").arg(value, 0, 'f', 1)
+                                            : QStringLiteral("¥%1").arg(value, 0, 'f', 2));
     }
 
     const auto yForPrice = [&area, low, high](double price) -> qreal
@@ -1090,31 +1496,96 @@ auto PriceHistoryWidget::paintEvent(QPaintEvent*) -> void
     }
 
     int legendX = static_cast<int>(area.left());
-    for (int seriesIndex = 0; seriesIndex < m_series.size(); ++seriesIndex)
+    if (m_showTrendSummary)
     {
-        const PriceSeries& series = m_series.at(seriesIndex);
-        const QColor color = colors.at(seriesIndex % colors.size());
+        const QColor color(QStringLiteral("#50ddf4"));
         painter.setPen(QPen(color, 2.5));
         painter.drawLine(legendX, 17, legendX + 16, 17);
-        const QString threshold = series.targetPrice > 0.0
-                                      ? QStringLiteral("  阈值 ¥%1").arg(series.targetPrice, 0, 'f', 2)
-                                      : QString{};
-        const QString forecastLabel = series.forecast.available
-                                          ? QStringLiteral("  7日 ¥%1")
-                                                .arg(series.forecast.expectedPrice, 0, 'f', 0)
-                                          : QString{};
-        const QString legend = series.label + threshold + forecastLabel;
-        const QFontMetrics metrics(painter.font());
-        const QString clipped = metrics.elidedText(legend, Qt::ElideRight, 230);
         painter.setPen(QColor(QStringLiteral("#b8c8dc")));
-        painter.drawText(QPointF(legendX + 22, 21), clipped);
-        legendX += 32 + metrics.horizontalAdvance(clipped);
-        if (legendX > width() - 140)
-            break;
+        painter.drawText(QPointF(legendX + 22, 21),
+                         QStringLiteral("单品按最近 30 天首个可信日价归一化 · 中位数与 25–75% 范围 · %1 个商品")
+                             .arg(m_trendSummary.productCount));
+    }
+    else
+    {
+        const int visibleLegendCount = qMin(5, m_series.size());
+        for (int seriesIndex = 0; seriesIndex < visibleLegendCount; ++seriesIndex)
+        {
+            const PriceSeries& series = m_series.at(seriesIndex);
+            const QColor color = colors.at(seriesIndex % colors.size());
+            painter.setPen(QPen(color, 2.5));
+            painter.drawLine(legendX, 17, legendX + 16, 17);
+            const QString threshold = series.targetPrice > 0.0
+                                          ? QStringLiteral("  阈值 ¥%1").arg(series.targetPrice, 0, 'f', 2)
+                                          : QString{};
+            const QString forecastLabel = series.forecast.available
+                                              ? QStringLiteral("  7日 ¥%1")
+                                                    .arg(series.forecast.expectedPrice, 0, 'f', 0)
+                                              : QString{};
+            const QString legend = series.label + threshold + forecastLabel;
+            const QFontMetrics metrics(painter.font());
+            const QString clipped = metrics.elidedText(legend, Qt::ElideRight, 230);
+            painter.setPen(QColor(QStringLiteral("#b8c8dc")));
+            painter.drawText(QPointF(legendX + 22, 21), clipped);
+            legendX += 32 + metrics.horizontalAdvance(clipped);
+            if (legendX > width() - 140)
+                break;
+        }
+        if (m_series.size() > visibleLegendCount)
+        {
+            painter.setPen(QColor(QStringLiteral("#91a5bf")));
+            painter.drawText(QPointF(legendX + 8, 21),
+                             QStringLiteral("+%1 条曲线").arg(m_series.size() - visibleLegendCount));
+        }
     }
 
     painter.save();
     painter.setOpacity(m_revealProgress);
+    if (m_showTrendSummary && m_trendSummary.points.size() > 1)
+    {
+        QPainterPath band;
+        for (int index = 0; index < m_trendSummary.points.size(); ++index)
+        {
+            const RelativePriceTrendPoint& point = m_trendSummary.points.at(index);
+            const qint64 timestamp = QDateTime(point.date, QTime(12, 0)).toMSecsSinceEpoch();
+            const QPointF upper(xForTime(timestamp), yForPrice(point.upperQuartilePercent));
+            if (index == 0)
+                band.moveTo(upper);
+            else
+                band.lineTo(upper);
+        }
+        for (int index = m_trendSummary.points.size() - 1; index >= 0; --index)
+        {
+            const RelativePriceTrendPoint& point = m_trendSummary.points.at(index);
+            const qint64 timestamp = QDateTime(point.date, QTime(12, 0)).toMSecsSinceEpoch();
+            band.lineTo(xForTime(timestamp), yForPrice(point.lowerQuartilePercent));
+        }
+        band.closeSubpath();
+        painter.fillPath(band, QColor(80, 221, 244, 38));
+
+        QPainterPath medianPath;
+        for (int index = 0; index < m_trendSummary.points.size(); ++index)
+        {
+            const RelativePriceTrendPoint& point = m_trendSummary.points.at(index);
+            const qint64 timestamp = QDateTime(point.date, QTime(12, 0)).toMSecsSinceEpoch();
+            const QPointF position(xForTime(timestamp), yForPrice(point.medianChangePercent));
+            if (index == 0)
+                medianPath.moveTo(position);
+            else
+                medianPath.lineTo(position);
+            m_hitPoints.append(position);
+            m_hitTexts.append(
+                QStringLiteral("%1\n参与商品 %2 件\n变化中位数 %3%\n25–75% 范围 %4% 至 %5%")
+                    .arg(point.date.toString(QStringLiteral("yyyy-MM-dd")))
+                    .arg(point.productCount)
+                    .arg(point.medianChangePercent, 0, 'f', 2)
+                    .arg(point.lowerQuartilePercent, 0, 'f', 2)
+                    .arg(point.upperQuartilePercent, 0, 'f', 2));
+            m_hitColors.append(QColor(QStringLiteral("#50ddf4")));
+        }
+        painter.setPen(QPen(QColor(QStringLiteral("#50ddf4")), 2.8));
+        painter.drawPath(medianPath);
+    }
     for (int seriesIndex = 0; seriesIndex < m_series.size(); ++seriesIndex)
     {
         const PriceSeries& series = m_series.at(seriesIndex);
@@ -1176,19 +1647,7 @@ auto PriceHistoryWidget::paintEvent(QPaintEvent*) -> void
             else
                 path.lineTo(x, y);
         }
-        QPainterPath areaPath = path;
-        areaPath.lineTo(xForPoint(series.points.last(), series.points.size() - 1,
-                                  series.points.size()), area.bottom());
-        areaPath.lineTo(xForPoint(series.points.first(), 0, series.points.size()), area.bottom());
-        areaPath.closeSubpath();
-        QColor fillColor = color;
-        fillColor.setAlpha(58);
-        QColor transparentColor = color;
-        transparentColor.setAlpha(0);
-        QLinearGradient seriesFill(0.0, area.top(), 0.0, area.bottom());
-        seriesFill.setColorAt(0.0, fillColor);
-        seriesFill.setColorAt(1.0, transparentColor);
-        painter.fillPath(areaPath, seriesFill);
+        painter.setBrush(Qt::NoBrush);
         painter.setPen(QPen(color, series.selected ? 2.6 : 1.8));
         painter.drawPath(path);
         painter.setPen(Qt::NoPen);
@@ -1198,9 +1657,9 @@ auto PriceHistoryWidget::paintEvent(QPaintEvent*) -> void
             const PricePoint& point = series.points.at(i);
             const QPointF position(xForPoint(point, i, series.points.size()),
                                    yForPrice(point.price));
-            painter.drawEllipse(position,
-                                series.selected ? 3.4 : 2.8,
-                                series.selected ? 3.4 : 2.8);
+            const qreal radius = m_series.size() > 8 ? 1.6 : (series.selected ? 3.4 : 2.8);
+            if (m_series.size() <= 8)
+                painter.drawEllipse(position, radius, radius);
             m_hitPoints.append(position);
             m_hitTexts.append(
                 QStringLiteral("%1\n%2\n页面价格 ¥%3\n优惠券 ¥%4\n可信度 %5\n来源 %6")
@@ -1236,8 +1695,48 @@ auto PriceHistoryWidget::paintEvent(QPaintEvent*) -> void
 
 }
 
+auto PriceHistoryWidget::rankingRowAt(const QPointF& position) const -> int
+{
+    if (!m_showPriceRanking || m_priceRanking.isEmpty())
+        return -1;
+    const QRectF rows = QRectF(rect()).adjusted(14.0, 54.0, -14.0, -30.0);
+    if (!rows.contains(position) || rows.height() <= 0.0)
+        return -1;
+    const int row = static_cast<int>((position.y() - rows.top()) * m_priceRanking.size() / rows.height());
+    return row < m_priceRanking.size() ? row : -1;
+}
+
+auto PriceHistoryWidget::mouseReleaseEvent(QMouseEvent* event) -> void
+{
+    const int row = rankingRowAt(event->position());
+    if (event->button() == Qt::LeftButton && row >= 0)
+    {
+        QToolTip::hideText();
+        emit productDetailRequested(m_priceRanking.at(row).id);
+        return;
+    }
+    QWidget::mouseReleaseEvent(event);
+}
+
 auto PriceHistoryWidget::mouseMoveEvent(QMouseEvent* event) -> void
 {
+    if (m_showPriceRanking)
+    {
+        const int row = rankingRowAt(event->position());
+        if (row < 0)
+        {
+            unsetCursor();
+            QToolTip::hideText();
+        }
+        else
+        {
+            setCursor(Qt::PointingHandCursor);
+            if (row < m_hitTexts.size() && (m_hoveredHit != row || !QToolTip::isVisible()))
+                QToolTip::showText(event->globalPosition().toPoint(), m_hitTexts.at(row), this);
+        }
+        m_hoveredHit = row;
+        return;
+    }
     const QPointF mouse = event->position();
     int nearestIndex = -1;
     qreal nearestDistanceSquared = 14.0 * 14.0;
@@ -1274,6 +1773,7 @@ auto PriceHistoryWidget::mouseMoveEvent(QMouseEvent* event) -> void
 
 auto PriceHistoryWidget::leaveEvent(QEvent* event) -> void
 {
+    unsetCursor();
     m_hoveredHit = -1;
     QToolTip::hideText();
     update();
@@ -1285,6 +1785,7 @@ MainWindow::MainWindow(SqliteStore* store, QWidget* parent)
       m_browserProfile(new QWebEngineProfile(QStringLiteral("PriceMonitorAccount"), this)),
       m_fetcher(new PriceFetcher(m_browserProfile, this)),
       m_model(new ProductTableModel(this)), m_timer(new QTimer(this)),
+      m_decorationTimer(new QTimer(this)),
       m_tray(new QSystemTrayIcon(this))
 {
     const QString appDataDirectory =
@@ -1338,8 +1839,10 @@ MainWindow::MainWindow(SqliteStore* store, QWidget* parent)
         "QPushButton#monitorButton[monitoring=\"true\"]:hover { background:#19785f; border-color:#91ffd0; }"
         "QPushButton#compareButton { color:#78e6f7; background:#122638; border-color:#2b7587; }"
         "QPushButton#compareButton:hover { background:#17394b; border-color:#55d8ed; }"
-        "QPushButton#checkButton { color:#9beaf5; background:#132b3a; border-color:#2a6676; }"
-        "QPushButton#checkButton:hover { background:#194052; border-color:#4fc9dd; }"
+        "QPushButton#checkButton, QPushButton#checkCheckedButton { "
+        "color:#9beaf5; background:#132b3a; border-color:#2a6676; }"
+        "QPushButton#checkButton:hover, QPushButton#checkCheckedButton:hover { "
+        "background:#194052; border-color:#4fc9dd; }"
         "QPushButton#thresholdButton { color:#ffd18f; background:#30271c; border-color:#715834; }"
         "QPushButton#thresholdButton:hover { background:#463522; border-color:#bd8e4d; }"
         "QPushButton#accountButton { color:#b8cdff; background:#1a2440; border-color:#43598c; }"
@@ -1398,7 +1901,7 @@ MainWindow::MainWindow(SqliteStore* store, QWidget* parent)
     auto* layout = new QVBoxLayout(root);
     layout->setContentsMargins(14, 12, 14, 10);
     layout->setSpacing(9);
-    layout->addWidget(new DashboardBannerWidget(root));
+    layout->addWidget(new DashboardBannerWidget(m_decorationTimer, root));
 
     auto* addLayout = new QHBoxLayout;
     m_urlEdit = new QLineEdit(root);
@@ -1414,6 +1917,26 @@ MainWindow::MainWindow(SqliteStore* store, QWidget* parent)
     addLayout->addWidget(m_urlEdit, 1);
     addLayout->addWidget(addButton);
     layout->addLayout(addLayout);
+
+    auto* productSearchLayout = new QHBoxLayout;
+    auto* productSearchLabel = new QLabel(QStringLiteral("商品名搜索"), root);
+    m_productSearchEdit = new QLineEdit(root);
+    m_productSearchEdit->setObjectName(QStringLiteral("productSearchEdit"));
+    m_productSearchEdit->setPlaceholderText(QStringLiteral("例如 RTX 5060"));
+    m_productSearchEdit->setClearButtonEnabled(true);
+    m_productSearchEdit->setToolTip(QStringLiteral("在所选平台的登录态搜索商品，并勾选具体型号后加入监控。"));
+    m_productSearchPlatform = new QComboBox(root);
+    m_productSearchPlatform->setObjectName(QStringLiteral("productSearchPlatform"));
+    m_productSearchPlatform->addItem(QStringLiteral("京东"), static_cast<int>(Platform::Jd));
+    m_productSearchPlatform->addItem(QStringLiteral("淘宝/天猫"), static_cast<int>(Platform::Taobao));
+    m_productSearchPlatform->addItem(QStringLiteral("拼多多"), static_cast<int>(Platform::Pinduoduo));
+    auto* productSearchButton = new QPushButton(QStringLiteral("搜索并选品"), root);
+    productSearchButton->setObjectName(QStringLiteral("productSearchButton"));
+    productSearchLayout->addWidget(productSearchLabel);
+    productSearchLayout->addWidget(m_productSearchEdit, 1);
+    productSearchLayout->addWidget(m_productSearchPlatform);
+    productSearchLayout->addWidget(productSearchButton);
+    layout->addLayout(productSearchLayout);
 
     auto* comparisonInfoLayout = new QHBoxLayout;
     m_groupEdit = new QLineEdit(root);
@@ -1449,6 +1972,7 @@ MainWindow::MainWindow(SqliteStore* store, QWidget* parent)
     auto* accountButton = new QPushButton(QStringLiteral("账号网页/购物车"), root);
     accountButton->setObjectName(QStringLiteral("accountButton"));
     auto* deleteButton = new QPushButton(QStringLiteral("删除选中商品"), root);
+    deleteButton->setToolTip(QStringLiteral("勾选一个或多个商品后删除，或直接删除当前选中行。"));
     deleteButton->setObjectName(QStringLiteral("deleteButton"));
     auto* exportButton = new QPushButton(QStringLiteral("导出历史 CSV"), root);
     exportButton->setObjectName(QStringLiteral("exportButton"));
@@ -1466,13 +1990,12 @@ MainWindow::MainWindow(SqliteStore* store, QWidget* parent)
     monitorGlow->setColor(QColor(156, 118, 255, 72));
     monitorGlow->setOffset(0.0, 0.0);
     m_monitorButton->setGraphicsEffect(monitorGlow);
-    auto* monitorGlowAnimation = new QPropertyAnimation(monitorGlow, "blurRadius", monitorGlow);
-    monitorGlowAnimation->setDuration(1450);
-    monitorGlowAnimation->setStartValue(12.0);
-    monitorGlowAnimation->setEndValue(24.0);
-    monitorGlowAnimation->setEasingCurve(QEasingCurve::InOutSine);
-    monitorGlowAnimation->setLoopCount(-1);
-    monitorGlowAnimation->start();
+    m_monitorGlowAnimation = new QPropertyAnimation(monitorGlow, "blurRadius", monitorGlow);
+    m_monitorGlowAnimation->setDuration(1450);
+    m_monitorGlowAnimation->setStartValue(12.0);
+    m_monitorGlowAnimation->setEndValue(24.0);
+    m_monitorGlowAnimation->setEasingCurve(QEasingCurve::InOutSine);
+    m_monitorGlowAnimation->setLoopCount(-1);
     controls->addWidget(checkButton);
     controls->addWidget(thresholdButton);
     controls->addWidget(accountButton);
@@ -1498,12 +2021,23 @@ MainWindow::MainWindow(SqliteStore* store, QWidget* parent)
     tableTitle->setStyleSheet(QStringLiteral("font-size:11pt; font-weight:700; color:#e3efff;"));
     auto* compareButton = new QPushButton(QStringLiteral("系列/型号比价"), tablePane);
     compareButton->setObjectName(QStringLiteral("compareButton"));
+    auto* selectVisibleButton = new QPushButton(QStringLiteral("全选当前列表"), tablePane);
+    selectVisibleButton->setToolTip(QStringLiteral("勾选搜索结果中的全部商品。"));
+    auto* clearCheckedButton = new QPushButton(QStringLiteral("清空勾选"), tablePane);
+    clearCheckedButton->setToolTip(QStringLiteral("取消所有勾选，包括被搜索筛选隐藏的商品。"));
+    auto* checkCheckedButton = new QPushButton(QStringLiteral("立即检查勾选商品"), tablePane);
+    checkCheckedButton->setObjectName(QStringLiteral("checkCheckedButton"));
+    checkCheckedButton->setToolTip(QStringLiteral("逐个检查当前列表中已勾选且启用监控的商品。"));
     m_searchEdit = new QLineEdit(tablePane);
+    m_searchEdit->setObjectName(QStringLiteral("monitorListSearch"));
     m_searchEdit->setClearButtonEnabled(true);
     m_searchEdit->setPlaceholderText(QStringLiteral("搜索标题、系列、型号、店铺或平台"));
     m_searchEdit->setMaximumWidth(390);
     tableHeader->addWidget(tableTitle);
     tableHeader->addWidget(compareButton);
+    tableHeader->addWidget(selectVisibleButton);
+    tableHeader->addWidget(clearCheckedButton);
+    tableHeader->addWidget(checkCheckedButton);
     tableHeader->addStretch();
     tableHeader->addWidget(m_searchEdit);
     tablePaneLayout->addLayout(tableHeader);
@@ -1539,7 +2073,7 @@ MainWindow::MainWindow(SqliteStore* store, QWidget* parent)
     historyPaneLayout->setContentsMargins(11, 8, 11, 9);
     historyPaneLayout->setSpacing(5);
     auto* historyHeader = new QHBoxLayout;
-    auto* historyTitle = new QLabel(QStringLiteral("价格曲线与跨平台比价"), historyPane);
+    auto* historyTitle = new QLabel(QStringLiteral("商品价格图表与趋势"), historyPane);
     historyTitle->setStyleSheet(
         QStringLiteral("font-size:11pt; font-weight:700; color:#e3efff; padding-top:3px;"));
     m_forecastSummary = new QLabel(QStringLiteral("7日趋势参考 · 有效历史不足"), historyPane);
@@ -1557,8 +2091,30 @@ MainWindow::MainWindow(SqliteStore* store, QWidget* parent)
     historyHeader->addWidget(new QLabel(QStringLiteral("显示范围"), historyPane));
     historyHeader->addWidget(m_historyModelFilter);
     historyPaneLayout->addLayout(historyHeader);
-    m_history = new PriceHistoryWidget(historyPane);
-    historyPaneLayout->addWidget(m_history, 1);
+    m_history = new PriceHistoryWidget;
+    m_historyScrollArea = new QScrollArea(historyPane);
+    m_historyScrollArea->setWidgetResizable(true);
+    m_historyScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_historyScrollArea->setStyleSheet(QStringLiteral("QScrollArea { border:0; background:transparent; }"));
+    m_historyScrollArea->setWidget(m_history);
+    historyPaneLayout->addWidget(m_historyScrollArea, 1);
+    connect(m_history, &PriceHistoryWidget::productDetailRequested, this, [this](int productId)
+    {
+        for (int row = 0; row < m_model->rowCount(); ++row)
+        {
+            const ProductRecord product = m_model->at(row);
+            if (product.id != productId)
+                continue;
+            if (!parseProductUrl(product.canonicalUrl).success)
+            {
+                QMessageBox::information(this, QStringLiteral("无法打开商品详情"),
+                                         QStringLiteral("这条记录没有可用的商品详情链接。"));
+                return;
+            }
+            openAccountBrowser(product);
+            return;
+        }
+    });
     historyPane->setMinimumHeight(220);
 
     contentSplitter->addWidget(tablePane);
@@ -1606,13 +2162,18 @@ MainWindow::MainWindow(SqliteStore* store, QWidget* parent)
     m_model->setProducts(m_store->loadProducts());
     connect(addButton, &QPushButton::clicked, this, [this] { addProduct(); });
     connect(m_urlEdit, &QLineEdit::returnPressed, this, [this] { addProduct(); });
+    connect(productSearchButton, &QPushButton::clicked, this,
+            [this] { searchProductsByName(); });
+    connect(m_productSearchEdit, &QLineEdit::returnPressed, this,
+            [this] { searchProductsByName(); });
     connect(saveComparisonInfoButton, &QPushButton::clicked, this,
             [this] { updateSelectedComparisonInfo(); });
     connect(checkButton, &QPushButton::clicked, this, [this] { checkSelected(); });
+    connect(checkCheckedButton, &QPushButton::clicked, this, [this] { checkCheckedProducts(); });
     connect(thresholdButton, &QPushButton::clicked, this,
             [this] { updateSelectedThreshold(); });
     connect(accountButton, &QPushButton::clicked, this,
-            [this] { openAccountBrowser(); });
+            [this] { openAccountBrowser(selectedProduct()); });
     connect(exportButton, &QPushButton::clicked, this, [this] { exportHistoryCsv(); });
     connect(toggleProductButton, &QPushButton::clicked, this,
             [this] { toggleSelectedProduct(); });
@@ -1657,26 +2218,85 @@ MainWindow::MainWindow(SqliteStore* store, QWidget* parent)
                     QRegularExpression(QRegularExpression::escape(text),
                                        QRegularExpression::CaseInsensitiveOption));
             });
+    connect(selectVisibleButton, &QPushButton::clicked, this, [this]
+    {
+        const int count = m_proxyModel->rowCount();
+        for (int row = 0; row < count; ++row)
+            m_proxyModel->setData(m_proxyModel->index(row, 0), Qt::Checked, Qt::CheckStateRole);
+        m_status->setText(QStringLiteral("已勾选当前列表的 %1 个商品").arg(count));
+    });
+    connect(clearCheckedButton, &QPushButton::clicked, this, [this]
+    {
+        for (int row = 0; row < m_model->rowCount(); ++row)
+            m_model->setData(m_model->index(row, 0), Qt::Unchecked, Qt::CheckStateRole);
+        m_status->setText(QStringLiteral("已清空商品勾选"));
+    });
     connect(deleteButton, &QPushButton::clicked, this, [this] {
-        const QModelIndex index = m_table->currentIndex();
-        if (!index.isValid())
+        QVector<ProductRecord> selectedProducts = checkedVisibleProducts();
+        if (selectedProducts.isEmpty() && selectedProduct().id > 0)
+            selectedProducts.append(selectedProduct());
+        if (selectedProducts.isEmpty())
+        {
+            m_status->setText(QStringLiteral("请先勾选商品，或选中要删除的商品行。"));
             return;
-        const QModelIndex sourceIndex = m_proxyModel->mapToSource(index);
-        const ProductRecord product = m_model->remove(sourceIndex.row());
-        m_fetcher->cancelProduct(product.id);
-        m_store->removeProduct(product.id);
+        }
+        QStringList titles;
+        for (const ProductRecord& product : selectedProducts)
+            titles.append(product.title.isEmpty() ? product.canonicalUrl : product.title);
+        QString prompt = QStringLiteral("是否确认删除以下 %1 个商品及其价格历史和提醒记录？\n\n%2")
+                             .arg(selectedProducts.size()).arg(titles.mid(0, 5).join(QLatin1Char('\n')));
+        if (titles.size() > 5)
+            prompt += QStringLiteral("\n其余 %1 个商品可展开详情查看。").arg(titles.size() - 5);
+        QMessageBox confirmation(QMessageBox::Question, QStringLiteral("确认删除商品"), prompt,
+                                 QMessageBox::Yes | QMessageBox::Cancel, this);
+        confirmation.setTextFormat(Qt::PlainText);
+        confirmation.button(QMessageBox::Yes)->setText(QStringLiteral("确认删除"));
+        confirmation.button(QMessageBox::Cancel)->setText(QStringLiteral("取消"));
+        confirmation.setDefaultButton(QMessageBox::Cancel);
+        confirmation.setEscapeButton(QMessageBox::Cancel);
+        confirmation.setDetailedText(titles.join(QLatin1Char('\n')));
+        if (confirmation.exec() != QMessageBox::Yes)
+            return;
+
+        int removedCount = 0;
+        QStringList errors;
+        for (const ProductRecord& product : selectedProducts)
+        {
+            try
+            {
+                m_store->removeProduct(product.id);
+            }
+            catch (const std::exception& error)
+            {
+                errors.append(QString::fromUtf8(error.what()));
+                continue;
+            }
+            m_fetcher->cancelProduct(product.id);
+            for (int row = 0; row < m_model->rowCount(); ++row)
+            {
+                if (m_model->at(row).id == product.id)
+                {
+                    m_model->remove(row);
+                    break;
+                }
+            }
+            ++removedCount;
+        }
         if (m_proxyModel->rowCount() > 0)
         {
-            const int row = qMin(index.row(), m_proxyModel->rowCount() - 1);
-            m_table->selectRow(row);
-            m_table->setCurrentIndex(m_proxyModel->index(row, 0));
+            m_table->selectRow(0);
+            m_table->setCurrentIndex(m_proxyModel->index(0, 0));
         }
         else
         {
             m_history->setSeries({});
             m_forecastSummary->setText(QStringLiteral("7日趋势参考 · 有效历史不足"));
         }
-        m_status->setText(QStringLiteral("已删除商品"));
+        m_status->setText(QStringLiteral("已删除 %1 个商品").arg(removedCount));
+        if (!errors.isEmpty())
+            QMessageBox::warning(this, QStringLiteral("部分商品删除失败"),
+                                 QStringLiteral("已删除 %1 个，失败 %2 个。\n%3")
+                                     .arg(removedCount).arg(errors.size()).arg(errors.first()));
     });
     connect(m_monitorButton, &QPushButton::clicked, this, [this] {
         if (m_timer->isActive())
@@ -1723,6 +2343,7 @@ MainWindow::MainWindow(SqliteStore* store, QWidget* parent)
                 if (product.id > 0)
                     updateHistory(product);
             });
+    connect(m_fetcher, &PriceFetcher::checkStateChanged, m_model, &ProductTableModel::setCheckState);
     connect(m_fetcher, &PriceFetcher::finished, this,
             [this](int productId, PriceResult result) { handlePrice(productId, std::move(result)); });
     connect(m_fetcher, &PriceFetcher::retrying, this,
@@ -1803,31 +2424,73 @@ auto MainWindow::addProduct() -> void
     m_fetcher->fetch(product);
 }
 
-auto MainWindow::addProductsToMonitor(QVector<ProductRecord> products) -> void
+auto MainWindow::searchProductsByName() -> void
+{
+    const Platform platform = static_cast<Platform>(m_productSearchPlatform->currentData().toInt());
+    const QString keyword = m_productSearchEdit->text().trimmed();
+    const QUrl searchUrl = productSearchUrl(platform, keyword);
+    if (!searchUrl.isValid())
+    {
+        m_status->setText(keyword.isEmpty()
+                              ? QStringLiteral("请先输入商品名称")
+                              : QStringLiteral("当前平台暂不支持关键词搜索"));
+        m_productSearchEdit->setFocus();
+        return;
+    }
+
+    m_status->setText(QStringLiteral("正在打开 %1 的“%2”搜索结果…")
+                          .arg(platformName(platform), keyword));
+    openAccountBrowser({}, platform, searchUrl, true);
+}
+
+auto MainWindow::addProductsToMonitor(QVector<ProductRecord> products,
+                                      QWidget* feedbackParent) -> QString
 {
     if (products.isEmpty())
-        return;
+        return QStringLiteral("请先勾选要加入监控的商品。");
 
     QString comparisonGroup = m_groupEdit->text().trimmed();
     if (products.size() > 1 && comparisonGroup.isEmpty())
     {
         bool accepted = false;
         comparisonGroup = QInputDialog::getText(
-            this, QStringLiteral("设置产品系列"),
+            feedbackParent, QStringLiteral("设置产品系列"),
             QStringLiteral("为这批商品填写共同系列，例如 RTX 5080"),
             QLineEdit::Normal, {}, &accepted).trimmed();
         if (!accepted)
-            return;
+            return QStringLiteral("已取消本次导入。");
         m_groupEdit->setText(comparisonGroup);
     }
 
     m_searchEdit->clear();
     int addedCount = 0;
-    int skippedCount = 0;
+    int duplicateCount = 0;
+    int failedCount = 0;
     int lastAddedRow = -1;
     QString firstError;
+    QSet<QString> existingUrls;
+    for (int row = 0; row < m_model->rowCount(); ++row)
+        existingUrls.insert(m_model->at(row).canonicalUrl);
     for (ProductRecord& product : products)
     {
+        const auto parsed = parseProductUrl(product.canonicalUrl);
+        if (!parsed.success || parsed.product.productId.isEmpty())
+        {
+            ++failedCount;
+            if (firstError.isEmpty())
+                firstError = QStringLiteral("链接未指向具体商品详情页，请重新选品。");
+            continue;
+        }
+        product.originalUrl = parsed.product.originalUrl;
+        product.canonicalUrl = parsed.product.canonicalUrl;
+        product.platform = parsed.product.platform;
+        product.productId = parsed.product.productId;
+        product.skuId = parsed.product.skuId;
+        if (existingUrls.contains(product.canonicalUrl))
+        {
+            ++duplicateCount;
+            continue;
+        }
         product.comparisonGroup = comparisonGroup;
         if (products.size() == 1)
         {
@@ -1842,13 +2505,14 @@ auto MainWindow::addProductsToMonitor(QVector<ProductRecord> products) -> void
         }
         catch (const std::exception& error)
         {
-            ++skippedCount;
+            ++failedCount;
             if (firstError.isEmpty())
-                firstError = QString::fromLocal8Bit(error.what());
+                firstError = QString::fromUtf8(error.what());
             continue;
         }
 
         m_model->append(product);
+        existingUrls.insert(product.canonicalUrl);
         lastAddedRow = m_model->rowCount() - 1;
         ++addedCount;
         m_fetcher->fetch(product);
@@ -1865,14 +2529,14 @@ auto MainWindow::addProductsToMonitor(QVector<ProductRecord> products) -> void
         }
     }
 
-    QString status = QStringLiteral("已加入 %1 个商品，逐个排队检查").arg(addedCount);
-    if (skippedCount > 0)
-    {
-        status += QStringLiteral("，跳过 %1 个重复或保存失败项").arg(skippedCount);
-        if (!firstError.isEmpty())
-            status += QStringLiteral("（%1）").arg(firstError);
-    }
+    QString status = QStringLiteral("新增 %1 个，已在监控中 %2 个，添加失败 %3 个。")
+                         .arg(addedCount).arg(duplicateCount).arg(failedCount);
+    if (!firstError.isEmpty())
+        status += QLatin1Char('\n') + firstError;
+    if (addedCount > 0)
+        status += QStringLiteral("\n已保存到主界面。点击“返回监控列表”后开始逐个读取价格。");
     m_status->setText(status);
+    return status;
 }
 
 auto MainWindow::updateSelectedComparisonInfo() -> void
@@ -2026,18 +2690,17 @@ auto MainWindow::updateSelectedThreshold() -> void
     }
 }
 
-auto MainWindow::openAccountBrowser() -> void
+auto MainWindow::openAccountBrowser(const ProductRecord& product, Platform platform, const QUrl& url,
+                                   bool collectSearch) -> void
 {
-    QVector<ProductRecord> importedProducts;
     m_fetcher->setPaused(true);
     AccountBrowserDialog dialog(
-        m_browserProfile, selectedProduct(),
-        [&importedProducts](const QVector<ProductRecord>& products)
-        { importedProducts = products; }, this);
+        m_browserProfile, product,
+        [this](QVector<ProductRecord> products, QWidget* feedbackParent)
+        { return addProductsToMonitor(std::move(products), feedbackParent); },
+        this, platform, url, collectSearch);
     dialog.exec();
     m_fetcher->setPaused(false);
-    if (!importedProducts.isEmpty())
-        addProductsToMonitor(std::move(importedProducts));
 }
 
 auto MainWindow::toggleSelectedProduct() -> void
@@ -2409,6 +3072,48 @@ auto MainWindow::updateTrayMonitorAction() -> void
                                                          : QStringLiteral("开始定时监控"));
 }
 
+auto MainWindow::updateDecorativeAnimations() -> void
+{
+    if (!m_decorationTimer || !m_monitorGlowAnimation)
+        return;
+
+    const bool animate = isVisible() && isActiveWindow() && !isMinimized();
+    if (animate)
+    {
+        if (!m_decorationTimer->isActive())
+            m_decorationTimer->start();
+        if (m_monitorGlowAnimation->state() == QAbstractAnimation::Paused)
+            m_monitorGlowAnimation->resume();
+        else if (m_monitorGlowAnimation->state() == QAbstractAnimation::Stopped)
+            m_monitorGlowAnimation->start();
+    }
+    else
+    {
+        m_decorationTimer->stop();
+        if (m_monitorGlowAnimation->state() == QAbstractAnimation::Running)
+            m_monitorGlowAnimation->pause();
+    }
+}
+
+auto MainWindow::changeEvent(QEvent* event) -> void
+{
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::ActivationChange || event->type() == QEvent::WindowStateChange)
+        updateDecorativeAnimations();
+}
+
+auto MainWindow::showEvent(QShowEvent* event) -> void
+{
+    QMainWindow::showEvent(event);
+    updateDecorativeAnimations();
+}
+
+auto MainWindow::hideEvent(QHideEvent* event) -> void
+{
+    QMainWindow::hideEvent(event);
+    updateDecorativeAnimations();
+}
+
 auto MainWindow::closeEvent(QCloseEvent* event) -> void
 {
     if (m_timer->isActive() && QSystemTrayIcon::isSystemTrayAvailable())
@@ -2428,6 +3133,48 @@ auto MainWindow::selectedProduct() const -> ProductRecord
         return {};
     const QModelIndex sourceIndex = m_proxyModel->mapToSource(index);
     return sourceIndex.isValid() ? m_model->at(sourceIndex.row()) : ProductRecord{};
+}
+
+auto MainWindow::checkedVisibleProducts() const -> QVector<ProductRecord>
+{
+    QVector<ProductRecord> products;
+    for (int row = 0; row < m_proxyModel->rowCount(); ++row)
+    {
+        const QModelIndex index = m_proxyModel->index(row, 0);
+        if (index.data(Qt::CheckStateRole).toInt() == Qt::Checked)
+            products.append(m_model->at(m_proxyModel->mapToSource(index).row()));
+    }
+    return products;
+}
+
+auto MainWindow::checkCheckedProducts() -> void
+{
+    const auto products = checkedVisibleProducts();
+    if (products.isEmpty())
+    {
+        m_status->setText(QStringLiteral("请先勾选当前列表中要检查的商品"));
+        return;
+    }
+
+    int queued = 0;
+    int alreadyPending = 0;
+    int paused = 0;
+    for (const ProductRecord& product : products)
+    {
+        if (!product.enabled)
+            ++paused;
+        else if (m_fetcher->fetch(product))
+            ++queued;
+        else
+            ++alreadyPending;
+    }
+
+    QString summary = QStringLiteral("已加入 %1 个商品，按队列逐个检查").arg(queued);
+    if (alreadyPending > 0)
+        summary += QStringLiteral(" · %1 个已在检查队列").arg(alreadyPending);
+    if (paused > 0)
+        summary += QStringLiteral(" · 跳过 %1 个已暂停商品").arg(paused);
+    m_status->setText(summary);
 }
 
 auto MainWindow::checkSelected() -> void
@@ -2645,11 +3392,36 @@ auto MainWindow::updateHistory(const ProductRecord& selectedProduct, bool resetF
     const QSignalBlocker blocker(m_historyModelFilter);
     m_historyModelFilter->clear();
 
+    if (products.size() > 1)
+    {
+        int activeCount = 0;
+        for (const ProductRecord& product : products)
+            activeCount += product.enabled ? 1 : 0;
+        m_historyModelFilter->addItem(
+            QStringLiteral("全部商品当前价格（%1 件）").arg(activeCount),
+            QStringLiteral("portfolio"));
+        m_historyModelFilter->addItem(
+            QStringLiteral("全部商品变化趋势（%1 件）").arg(activeCount),
+            QStringLiteral("portfolio-trend"));
+    }
+
     if (familyProducts.size() > 1 && !selectedProduct.comparisonGroup.isEmpty())
     {
         m_historyModelFilter->addItem(
-            QStringLiteral("整个系列（%1 个链接）").arg(familyProducts.size()),
+            QStringLiteral("系列当前价格（%1 个链接）").arg(familyProducts.size()),
             QStringLiteral("all"));
+        if (familyProducts.size() > 12)
+        {
+            m_historyModelFilter->addItem(
+                QStringLiteral("系列变化趋势（%1 个链接）").arg(familyProducts.size()),
+                QStringLiteral("all-trend"));
+        }
+        else
+        {
+            m_historyModelFilter->addItem(
+                QStringLiteral("系列历史曲线（%1 个链接）").arg(familyProducts.size()),
+                QStringLiteral("all-history"));
+        }
     }
 
     QVector<QPair<QString, int>> modelCounts;
@@ -2677,7 +3449,14 @@ auto MainWindow::updateHistory(const ProductRecord& selectedProduct, bool resetF
                                   QStringLiteral("product:%1").arg(selectedProduct.id));
 
     QString preferredFilter;
-    if (!selectedProduct.comparisonModel.trimmed().isEmpty())
+    int activeProductCount = 0;
+    for (const ProductRecord& product : products)
+        activeProductCount += product.enabled ? 1 : 0;
+    if (familyProducts.size() > 1 && !selectedProduct.comparisonGroup.isEmpty())
+        preferredFilter = QStringLiteral("all");
+    else if (activeProductCount > 12)
+        preferredFilter = QStringLiteral("portfolio");
+    else if (!selectedProduct.comparisonModel.trimmed().isEmpty())
         preferredFilter = QStringLiteral("model:") + selectedProduct.comparisonModel.trimmed().toCaseFolded();
     else
         preferredFilter = QStringLiteral("product:%1").arg(selectedProduct.id);
@@ -2688,6 +3467,48 @@ auto MainWindow::updateHistory(const ProductRecord& selectedProduct, bool resetF
     m_historyModelFilter->setCurrentIndex(filterIndex >= 0 ? filterIndex : 0);
 
     const QString activeFilter = m_historyModelFilter->currentData().toString();
+    if (activeFilter == QLatin1String("portfolio") ||
+        (activeFilter == QLatin1String("all") && familyProducts.size() > 1))
+    {
+        const QVector<ProductRecord>& rankedProducts = activeFilter == QLatin1String("all")
+                                                           ? familyProducts : products;
+        QVector<ProductRecord> ranking;
+        for (const ProductRecord& product : rankedProducts)
+        {
+            if (activeFilter == QLatin1String("portfolio") && !product.enabled)
+                continue;
+            ranking.append(product);
+        }
+        m_forecastSummary->setText(QStringLiteral("当前价格排名 · %1 件商品")
+                                       .arg(ranking.size()));
+        m_forecastSummary->setToolTip(
+            QStringLiteral("按页面最近一次可信价格从低到高排序。橙色表示价格可信度较低，虚线表示目标价。滚动图表查看完整列表。"));
+        m_history->setPriceRanking(std::move(ranking));
+        return;
+    }
+    if (activeFilter == QLatin1String("portfolio-trend") ||
+        activeFilter == QLatin1String("all-trend"))
+    {
+        QVector<QVector<PricePoint>> histories;
+        const QVector<ProductRecord>& summaryProducts = activeFilter == QLatin1String("all-trend")
+                                                            ? familyProducts : products;
+        histories.reserve(summaryProducts.size());
+        for (const ProductRecord& product : summaryProducts)
+        {
+            if (activeFilter == QLatin1String("portfolio-trend") && !product.enabled)
+                continue;
+            histories.append(m_store->loadPriceHistory(product.id));
+        }
+        RelativePriceTrendSummary summary = buildRelativePriceTrendSummary(histories);
+        m_forecastSummary->setText(
+            QStringLiteral("30 日变化中位数 · %1 件有效商品").arg(summary.productCount));
+        m_forecastSummary->setToolTip(
+            QStringLiteral("每件商品以最近 30 天内首个可信日价为基准，再展示商品间每日价格变化的中位数和 25–75% 范围。悬停可查看每日覆盖数量。"));
+        m_history->setTrendSummary(std::move(summary));
+        return;
+    }
+    m_forecastSummary->setToolTip(
+        QStringLiteral("按最近30天的每日中位价计算稳健趋势，至少需要7个不同日期且跨度达到6天。区间表示历史残差波动，不是统计置信区间。当前不纳入优惠券或外部市场数据。"));
     QVector<PriceSeries> series;
     for (const ProductRecord& product : familyProducts)
     {
@@ -2720,6 +3541,21 @@ auto MainWindow::updateHistory(const ProductRecord& selectedProduct, bool resetF
                                          .arg(product.shopName.trimmed(), platformName(product.platform));
         const QString label = QStringLiteral("%1 · %2").arg(itemName, seller);
         series.append({label, product.targetPrice, isSelected, std::move(trustedPoints), forecast});
+    }
+    if (series.size() > 12)
+    {
+        QVector<ProductRecord> ranking;
+        for (const ProductRecord& product : familyProducts)
+        {
+            if (activeFilter.startsWith(QLatin1String("model:")) &&
+                product.comparisonModel.trimmed().compare(activeFilter.mid(6), Qt::CaseInsensitive) != 0)
+                continue;
+            ranking.append(product);
+        }
+        m_forecastSummary->setText(QStringLiteral("当前价格排名 · %1 件商品")
+                                       .arg(ranking.size()));
+        m_history->setPriceRanking(std::move(ranking));
+        return;
     }
     m_history->setSeries(std::move(series));
 }

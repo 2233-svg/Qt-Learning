@@ -183,7 +183,9 @@ auto SqliteStore::loadProducts() -> QVector<ProductRecord>
         product.priceConfidence = static_cast<PriceConfidence>(query.value(13).toInt());
         product.priceSource = query.value(14).toString();
         product.lastError = query.value(15).toString();
-        product.checkedAt = QDateTime::fromMSecsSinceEpoch(query.value(16).toLongLong());
+        const qint64 checkedAt = query.value(16).toLongLong();
+        if (checkedAt != 0)
+            product.checkedAt = QDateTime::fromMSecsSinceEpoch(checkedAt);
         product.enabled = query.value(17).toInt() != 0;
         product.alertOn30DayLow = query.value(18).toInt() != 0;
         product.alertDropPercent = query.value(19).toDouble();
@@ -438,7 +440,8 @@ auto SqliteStore::exportPortableBackup() -> QJsonDocument
         item.insert(QStringLiteral("priceConfidence"), static_cast<int>(product.priceConfidence));
         item.insert(QStringLiteral("priceSource"), product.priceSource);
         item.insert(QStringLiteral("lastError"), product.lastError);
-        item.insert(QStringLiteral("checkedAt"), product.checkedAt.toMSecsSinceEpoch());
+        item.insert(QStringLiteral("checkedAt"),
+                    product.checkedAt.isValid() ? product.checkedAt.toMSecsSinceEpoch() : 0);
         item.insert(QStringLiteral("enabled"), product.enabled);
         item.insert(QStringLiteral("alertOn30DayLow"), product.alertOn30DayLow);
         item.insert(QStringLiteral("alertDropPercent"), product.alertDropPercent);

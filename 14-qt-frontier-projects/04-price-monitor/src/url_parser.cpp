@@ -1,5 +1,6 @@
 #include "url_parser.h"
 
+#include <QRegularExpression>
 #include <QUrl>
 #include <QUrlQuery>
 
@@ -81,6 +82,18 @@ auto parseProductUrl(const QString& text) -> UrlParseResult
     }
 
     QUrl url = QUrl::fromUserInput(trimmed);
+    if (url.scheme() == QLatin1String("pinduoduo"))
+    {
+        static const QRegularExpression goodsPath(QStringLiteral("^/goods[0-9]*\\.html$"));
+        const QString path = url.host() == QLatin1String("com.xunmeng.pinduoduo")
+                                 ? url.path() : QStringLiteral("/") + url.host() + url.path();
+        if (!goodsPath.match(path).hasMatch())
+            return {false, {}, QStringLiteral("请使用拼多多商品详情链接")};
+        const QUrlQuery query(url);
+        url = QUrl(QStringLiteral("https://mobile.yangkeduo.com"));
+        url.setPath(path);
+        url.setQuery(query);
+    }
     if (!url.isValid() || (url.scheme() != QLatin1String("http") &&
                            url.scheme() != QLatin1String("https")))
     {
@@ -101,14 +114,9 @@ auto parseProductUrl(const QString& text) -> UrlParseResult
 
     if (platform == Platform::Jd)
     {
-        const QStringList parts = url.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
-        for (const QString& part : parts)
-        {
-            if (part.endsWith(QStringLiteral(".html")))
-            {
-                product.productId = part.left(part.size() - 5);
-            }
-        }
+        const auto match = QRegularExpression(QStringLiteral("^/(?:product/)?([0-9]+)\\.html$"))
+                               .match(url.path());
+        product.productId = match.captured(1);
         const QUrlQuery query(url);
         product.skuId = query.queryItemValue(QStringLiteral("sku"));
         if (product.skuId.isEmpty())
@@ -116,7 +124,9 @@ auto parseProductUrl(const QString& text) -> UrlParseResult
     }
     else if (platform == Platform::Taobao)
     {
-        product.productId = QUrlQuery(url).queryItemValue(QStringLiteral("id"));
+        if (url.path().endsWith(QStringLiteral("/item.htm")) ||
+            url.path().endsWith(QStringLiteral("/detail.htm")))
+            product.productId = QUrlQuery(url).queryItemValue(QStringLiteral("id"));
         const QUrlQuery query(url);
         product.skuId = query.queryItemValue(QStringLiteral("skuId"));
         if (product.skuId.isEmpty())
@@ -125,10 +135,16 @@ auto parseProductUrl(const QString& text) -> UrlParseResult
     else if (platform == Platform::Douyin)
     {
         const QUrlQuery query(url);
-        product.productId = query.queryItemValue(QStringLiteral("product_id"));
+        if (url.path().contains(QStringLiteral("/product/")))
+        {
+            product.productId = query.queryItemValue(QStringLiteral("product_id"));
+            if (product.productId.isEmpty())
+                product.productId = query.queryItemValue(QStringLiteral("id"));
+        }
         if (product.productId.isEmpty())
         {
-            product.productId = query.queryItemValue(QStringLiteral("id"));
+            product.productId = QRegularExpression(QStringLiteral("/ecommerce/product/([0-9]+)"))
+                                    .match(url.path()).captured(1);
         }
         product.skuId = query.queryItemValue(QStringLiteral("sku_id"));
         if (product.skuId.isEmpty())
@@ -137,13 +153,30 @@ auto parseProductUrl(const QString& text) -> UrlParseResult
     else if (platform == Platform::Pinduoduo)
     {
         const QUrlQuery query(url);
-        product.productId = query.queryItemValue(QStringLiteral("goods_id"));
-        if (product.productId.isEmpty())
-            product.productId = query.queryItemValue(QStringLiteral("goodsId"));
+        if (QRegularExpression(QStringLiteral("/goods[0-9]*\\.html$")).match(url.path()).hasMatch())
+        {
+            product.productId = query.queryItemValue(QStringLiteral("goods_id"));
+            if (product.productId.isEmpty())
+                product.productId = query.queryItemValue(QStringLiteral("goodsId"));
+        }
         product.skuId = query.queryItemValue(QStringLiteral("sku_id"));
         if (product.skuId.isEmpty())
             product.skuId = query.queryItemValue(QStringLiteral("skuId"));
     }
+
+    const QString path = url.path().toLower();
+    const bool listingPage = host.startsWith(QStringLiteral("cart.")) ||
+                             host.startsWith(QStringLiteral("search.")) ||
+                             path.contains(QStringLiteral("cart")) ||
+                             path.contains(QStringLiteral("search"));
+    const bool shortLink = !listingPage && path != QStringLiteral("/") && !path.isEmpty() &&
+                           (host == QStringLiteral("3.cn") || host == QStringLiteral("u.jd.com") ||
+                            host == QStringLiteral("m.tb.cn") || host == QStringLiteral("v.douyin.com") ||
+                            host == QStringLiteral("p.pinduoduo.com"));
+    const bool hasProductId = QRegularExpression(QStringLiteral("^[0-9]+$"))
+                                  .match(product.productId).hasMatch();
+    if (listingPage || (!hasProductId && !shortLink))
+        return {false, {}, QStringLiteral("请使用具体商品的详情链接，或在购物车/搜索页使用批量选品")};
 
     return {true, product, {}};
 }

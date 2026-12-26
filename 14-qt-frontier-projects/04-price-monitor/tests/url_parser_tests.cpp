@@ -1,6 +1,8 @@
 #include "url_parser.h"
+#include "browser_products.h"
 
 #include <QCoreApplication>
+#include <QUrlQuery>
 
 #include <iostream>
 
@@ -110,11 +112,75 @@ auto main(int argc, char* argv[]) -> int
         std::cerr << "Pinduoduo short link was not recognized\n";
         return 1;
     }
+    const auto pinduoduoApp = price_monitor::parseProductUrl(QStringLiteral(
+        "pinduoduo://com.xunmeng.pinduoduo/goods2.html?goods_id=556677&sku_id=8899&token=tracker"));
+    if (!pinduoduoApp.success || pinduoduoApp.product.productId != QStringLiteral("556677") ||
+        pinduoduoApp.product.skuId != QStringLiteral("8899") ||
+        pinduoduoApp.product.canonicalUrl !=
+            QStringLiteral("https://mobile.yangkeduo.com/goods2.html?goods_id=556677&sku_id=8899") ||
+        price_monitor::parseProductUrl(
+            QStringLiteral("pinduoduo://com.xunmeng.pinduoduo/search_result.html?goods_id=556677")).success)
+    {
+        std::cerr << "Pinduoduo app detail URL normalization failed\n";
+        return 1;
+    }
 
     const auto unsupported = price_monitor::parseProductUrl(QStringLiteral("https://example.com/item"));
     if (unsupported.success)
     {
         std::cerr << "Unsupported URL was accepted\n";
+        return 1;
+    }
+    const QStringList listingUrls = {
+        QStringLiteral("https://cart.jd.com/"),
+        QStringLiteral("https://www.jd.com/"),
+        QStringLiteral("https://search.jd.com/Search?keyword=GPU"),
+        QStringLiteral("https://cart.taobao.com/cart.htm?id=123"),
+        QStringLiteral("https://www.taobao.com/?id=123"),
+        QStringLiteral("https://www.douyin.com/?id=123"),
+        QStringLiteral("https://mobile.yangkeduo.com/cart.html?goods_id=123"),
+        QStringLiteral("https://mobile.yangkeduo.com/search_result.html?goods_id=123"),
+        QStringLiteral("https://item.jd.com/cart.html"),
+    };
+    for (const QString& url : listingUrls)
+    {
+        if (price_monitor::parseProductUrl(url).success)
+        {
+            std::cerr << "A cart, homepage or search URL was accepted as a product\n";
+            return 1;
+        }
+    }
+    const auto mobileJd = price_monitor::parseProductUrl(
+        QStringLiteral("https://item.m.jd.com/product/100012345678.html"));
+    const auto douyinPath = price_monitor::parseProductUrl(
+        QStringLiteral("https://www.douyin.com/ecommerce/product/123456"));
+    if (!mobileJd.success || mobileJd.product.productId != QStringLiteral("100012345678") ||
+        !douyinPath.success || douyinPath.product.productId != QStringLiteral("123456"))
+    {
+        std::cerr << "Mobile or path-based product URL was rejected\n";
+        return 1;
+    }
+    const auto jdSearch = price_monitor::productSearchUrl(
+        price_monitor::Platform::Jd, QStringLiteral("RTX 5060"));
+    const auto taobaoSearch = price_monitor::productSearchUrl(
+        price_monitor::Platform::Taobao, QStringLiteral("RTX 5060"));
+    const auto douyinSearch = price_monitor::productSearchUrl(
+        price_monitor::Platform::Douyin, QStringLiteral("RTX 5060"));
+    const auto pinduoduoSearch = price_monitor::productSearchUrl(
+        price_monitor::Platform::Pinduoduo, QStringLiteral("RTX 5060"));
+    if (!jdSearch.isValid() || QUrlQuery(jdSearch).queryItemValue(QStringLiteral("keyword")) !=
+                                    QStringLiteral("RTX 5060") ||
+        !taobaoSearch.isValid() || QUrlQuery(taobaoSearch).queryItemValue(QStringLiteral("q")) !=
+                                       QStringLiteral("RTX 5060") ||
+        douyinSearch.isValid() ||
+        !pinduoduoSearch.isValid() ||
+        QUrlQuery(pinduoduoSearch).queryItemValue(QStringLiteral("search_key")) !=
+            QStringLiteral("RTX 5060") ||
+        price_monitor::productSearchUrl(price_monitor::Platform::Jd, {}).isValid() ||
+        price_monitor::productSearchUrl(price_monitor::Platform::Unknown,
+                                        QStringLiteral("RTX 5060")).isValid())
+    {
+        std::cerr << "Platform product search URLs were not constructed correctly\n";
         return 1;
     }
     return 0;

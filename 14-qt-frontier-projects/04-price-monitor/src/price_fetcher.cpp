@@ -1,6 +1,7 @@
 #include "price_fetcher.h"
 
 #include "price_parser.h"
+#include "url_parser.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -20,29 +21,59 @@ PriceFetcher::PriceFetcher(QWebEngineProfile* profile, QObject* parent)
 {
 }
 
-auto PriceFetcher::fetch(const ProductRecord& product) -> void
+auto PriceFetcher::fetch(const ProductRecord& product) -> bool
 {
     if (product.id <= 0 || m_inFlight.contains(product.id) || m_queued.contains(product.id))
-        return;
+        return false;
 
     m_products.insert(product.id, product);
     if (!m_attempts.contains(product.id))
         m_attempts.insert(product.id, 0);
     m_queue.enqueue(product);
     m_queued.insert(product.id);
+    emit checkStateChanged(product.id, PriceCheckState::Queued);
     startNext();
+    return true;
 }
 
 auto PriceFetcher::setPaused(bool paused) -> void
 {
+    if (m_paused == paused)
+        return;
+
     m_paused = paused;
     if (!m_paused)
+    {
         startNext();
+        return;
+    }
+
+    // Release active hidden pages while the account browser is in use. Keep the
+    // interrupted products queued without treating this as a failed attempt.
+    const auto pages = m_pages;
+    m_pages.clear();
+    m_inFlight.clear();
+    for (auto it = pages.cbegin(); it != pages.cend(); ++it)
+    {
+        if (m_products.contains(it.key()) && !m_queued.contains(it.key()))
+        {
+            m_queue.prepend(m_products.value(it.key()));
+            m_queued.insert(it.key());
+            emit checkStateChanged(it.key(), PriceCheckState::Queued);
+        }
+        if (it.value())
+        {
+            it.value()->triggerAction(QWebEnginePage::Stop);
+            // The caller immediately enters the account dialog's nested event
+            // loop; deleteLater() would retain this page until that dialog closes.
+            delete it.value().data();
+        }
+    }
 }
 
 auto PriceFetcher::cancelProduct(int productId) -> void
 {
-    m_products.remove(productId);
+    const bool hadCheck = m_products.remove(productId);
     m_attempts.remove(productId);
     m_queued.remove(productId);
     QQueue<ProductRecord> remaining;
@@ -56,6 +87,8 @@ auto PriceFetcher::cancelProduct(int productId) -> void
 
     const QPointer<QWebEnginePage> page = m_pages.take(productId);
     m_inFlight.remove(productId);
+    if (hadCheck)
+        emit checkStateChanged(productId, PriceCheckState::Idle);
     if (page)
     {
         page->triggerAction(QWebEnginePage::Stop);
@@ -84,6 +117,7 @@ auto PriceFetcher::fetchNow(const ProductRecord& product) -> void
         PriceResult result;
         result.checkedAt = QDateTime::currentDateTime();
         result.error = QStringLiteral("标准链接无效");
+        emit checkStateChanged(product.id, PriceCheckState::Idle);
         emit finished(product.id, result);
         QTimer::singleShot(500, this, [this] { startNext(); });
         return;
@@ -92,6 +126,7 @@ auto PriceFetcher::fetchNow(const ProductRecord& product) -> void
     auto* page = new QWebEnginePage(m_profile, this);
     m_pages.insert(product.id, page);
     m_inFlight.insert(product.id);
+    emit checkStateChanged(product.id, PriceCheckState::Running);
     connect(page, &QWebEnginePage::loadFinished, this,
             [this, page, productId = product.id](bool loaded)
             {
@@ -130,7 +165,17 @@ auto PriceFetcher::samplePage(int productId, QWebEnginePage* page, int sampleNum
     if (m_pages.value(productId) != page)
         return;
 
-    const QString snapshotScript = QStringLiteral(
+    ProductRecord product = m_products.value(productId);
+    const bool detailOnly = requiresDetailPrice(product.platform);
+    const QUrl sampledUrl = page->url();
+    const auto detail = parseProductUrl(sampledUrl.toString());
+    const bool expectedDetail = detail.success && detail.product.platform == product.platform &&
+                                !detail.product.productId.isEmpty() &&
+                                (product.productId.isEmpty() || detail.product.productId == product.productId) &&
+                                (product.skuId.isEmpty() || detail.product.skuId == product.skuId);
+    if (expectedDetail && product.productId.isEmpty())
+        product.productId = detail.product.productId;
+    const QString snapshotScript = detailOnly ? detailPriceScript(product) : QStringLiteral(
         "(()=>{const visible=e=>e.getClientRects().length>0;"
         "const metadata=Array.from(document.querySelectorAll("
         "'script[type=\"application/ld+json\"],meta[itemprop=price],"
@@ -149,7 +194,8 @@ auto PriceFetcher::samplePage(int productId, QWebEnginePage* page, int sampleNum
         "text:document.body?document.body.innerText.slice(0,60000):'',candidates})})()");
 
     page->runJavaScript(snapshotScript,
-                        [this, page, productId, sampleNumber,
+                        [this, page, productId, sampleNumber, platform = product.platform,
+                         detailOnly, expectedDetail, sampledUrl,
                          previousResult = std::move(previousResult),
                          bestResult = std::move(bestResult), stableSamples](const QVariant& value)
     {
@@ -158,23 +204,21 @@ auto PriceFetcher::samplePage(int productId, QWebEnginePage* page, int sampleNum
 
         const QJsonDocument document = QJsonDocument::fromJson(value.toString().toUtf8());
         const QJsonObject object = document.object();
-        PricePageSnapshot snapshot;
-        snapshot.title = object.value(QStringLiteral("title")).toString();
-        snapshot.html = object.value(QStringLiteral("html")).toString().toUtf8();
-        snapshot.visibleText = object.value(QStringLiteral("text")).toString();
-        const QJsonArray candidates = object.value(QStringLiteral("candidates")).toArray();
-        for (const QJsonValue& entry : candidates)
-        {
-            const QJsonObject candidate = entry.toObject();
-            snapshot.candidates.append(
-                {candidate.value(QStringLiteral("value")).toString(),
-                 candidate.value(QStringLiteral("context")).toString(),
-                 candidate.value(QStringLiteral("struckThrough")).toBool(),
-                 candidate.value(QStringLiteral("machineReadable")).toBool()});
-        }
+        PricePageSnapshot snapshot = priceSnapshotFromJson(object, platform);
+        if (detailOnly && snapshot.accessIssue.isEmpty() && (!expectedDetail || page->url() != sampledUrl))
+            snapshot.accessIssue = QStringLiteral("different-page");
 
         PriceResult result = parsePagePrice(snapshot);
-        PriceResult updatedBest = bestResult;
+        if (detailOnly && !snapshot.accessIssue.isEmpty())
+        {
+            // An earlier preview price from this load cannot override a subsequent login or redirect.
+            if (snapshot.accessIssue != QLatin1String("different-page") || page->url() == sampledUrl)
+            {
+                finish(productId, page, std::move(result));
+                return;
+            }
+        }
+        PriceResult updatedBest = snapshot.accessIssue.isEmpty() ? bestResult : PriceResult{};
         if (result.success &&
             (result.confidence >= PriceConfidence::Medium || !updatedBest.success))
         {
@@ -212,12 +256,15 @@ auto PriceFetcher::samplePage(int productId, QWebEnginePage* page, int sampleNum
 auto PriceFetcher::cancelAll() -> void
 {
     const auto pages = m_pages.values();
+    const auto productIds = m_products.keys();
     m_pages.clear();
     m_inFlight.clear();
     m_queue.clear();
     m_queued.clear();
     m_products.clear();
     m_attempts.clear();
+    for (int productId : productIds)
+        emit checkStateChanged(productId, PriceCheckState::Idle);
     for (const QPointer<QWebEnginePage>& page : pages)
     {
         if (page)
@@ -244,6 +291,7 @@ auto PriceFetcher::finish(int productId, QWebEnginePage* page, PriceResult resul
         const ProductRecord product = m_products.value(productId);
         m_queue.enqueue(product);
         m_queued.insert(productId);
+        emit checkStateChanged(productId, PriceCheckState::Retrying);
         emit retrying(productId, attempts, result.error);
         const int delayMs = attempts == 1 ? 2500 : 7000;
         QTimer::singleShot(delayMs, this, [this] { startNext(); });
@@ -251,6 +299,7 @@ auto PriceFetcher::finish(int productId, QWebEnginePage* page, PriceResult resul
     }
     m_attempts.remove(productId);
     m_products.remove(productId);
+    emit checkStateChanged(productId, PriceCheckState::Idle);
     emit finished(productId, result);
     QTimer::singleShot(1200, this, [this] { startNext(); });
 }

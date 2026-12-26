@@ -24,6 +24,14 @@ enum class PriceConfidence : int
     High = 3,
 };
 
+enum class PriceCheckState
+{
+    Idle,
+    Queued,
+    Running,
+    Retrying,
+};
+
 auto platformName(Platform platform) -> QString;
 
 struct ProductRecord

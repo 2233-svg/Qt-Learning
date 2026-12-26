@@ -214,6 +214,8 @@ auto candidateRank(const PriceCandidate& candidate) -> int
     {
         return 4;
     }
+    if (context.contains(QStringLiteral("拼单")))
+        return 3;
     if (candidate.machineReadable)
         return 3;
     if (context.contains(QStringLiteral("price")) || context.contains(QStringLiteral("价格")))
@@ -266,10 +268,31 @@ auto parsePagePrice(const PricePageSnapshot& snapshot) -> PriceResult
     }
     result.title = QTextDocumentFragment::fromHtml(result.title).toPlainText().trimmed();
 
+    const bool detailOnly = requiresDetailPrice(snapshot.platform);
+    if (snapshot.accessIssue == QLatin1String("login"))
+    {
+        result.error = QStringLiteral("商品详情需要登录，请在账号网页登录后重试");
+        return result;
+    }
+    if (snapshot.accessIssue == QLatin1String("verification"))
+    {
+        result.error = QStringLiteral("页面要求完成验证，请在账号网页完成后重试");
+        return result;
+    }
+    if (snapshot.accessIssue == QLatin1String("different-page"))
+    {
+        result.error = QStringLiteral("链接打开后未到达对应商品详情，请在账号网页确认链接");
+        return result;
+    }
+
     QVector<PriceCandidate> candidates;
+    static const QRegularExpression singleAmount(
+        QStringLiteral(R"(^\s*[¥￥]?\s*[0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,2})?\s*(?:元)?\s*$)"));
     for (const PriceCandidate& candidate : snapshot.candidates)
     {
         if (candidate.struckThrough || isOldPriceContext(candidate.context))
+            continue;
+        if (detailOnly && !singleAmount.match(candidate.value).hasMatch())
             continue;
         const double price = parseAmount(candidate.value);
         if (price > 0.0)
@@ -287,6 +310,12 @@ auto parsePagePrice(const PricePageSnapshot& snapshot) -> PriceResult
                    candidate.context.isEmpty() ? QStringLiteral("页面价格元素")
                                                : candidate.context.left(80),
                    visibleText);
+        return result;
+    }
+
+    if (detailOnly)
+    {
+        result.error = QStringLiteral("未找到可确认的商品详情价，请打开详情并确认规格或登录状态");
         return result;
     }
 

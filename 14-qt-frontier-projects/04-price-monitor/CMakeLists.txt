@@ -15,10 +15,15 @@ add_library(price_monitor_core
     src/price_types.h
     src/url_parser.cpp
     src/url_parser.h
+    src/browser_products.cpp
+    src/browser_products.h
     src/price_parser.cpp
     src/price_parser.h
+    src/price_page_snapshot.cpp
     src/price_forecaster.cpp
     src/price_forecaster.h
+    src/price_trend_summary.cpp
+    src/price_trend_summary.h
     src/price_fetcher.cpp
     src/price_fetcher.h
     src/sqlite_store.cpp
@@ -57,11 +62,20 @@ add_executable(price_monitor_webengine_tests tests/webengine_tests.cpp)
 target_link_libraries(price_monitor_webengine_tests PRIVATE price_monitor_core Qt6::Widgets)
 add_test(NAME price_monitor_webengine_tests COMMAND price_monitor_webengine_tests)
 
+add_executable(price_monitor_pause_tests tests/fetcher_pause_tests.cpp)
+target_link_libraries(price_monitor_pause_tests PRIVATE price_monitor_core Qt6::Widgets)
+add_test(NAME price_monitor_pause_tests COMMAND price_monitor_pause_tests)
+
+add_executable(price_monitor_browser_tests tests/browser_workflow_tests.cpp src/mainwindow.cpp src/mainwindow.h)
+target_link_libraries(price_monitor_browser_tests PRIVATE price_monitor_core Qt6::Widgets)
+add_test(NAME price_monitor_browser_tests COMMAND price_monitor_browser_tests)
+set_tests_properties(price_monitor_browser_tests PROPERTIES TIMEOUT 60)
+
 if(WIN32)
     get_filename_component(QT_INSTALL_PREFIX "${Qt6_DIR}/../../../" ABSOLUTE)
     set_tests_properties(price_monitor_url_tests price_monitor_parser_tests price_monitor_forecaster_tests
         price_monitor_store_tests
         PROPERTIES ENVIRONMENT "PATH=${QT_INSTALL_PREFIX}/bin")
-    set_tests_properties(price_monitor_webengine_tests PROPERTIES
+    set_tests_properties(price_monitor_webengine_tests price_monitor_pause_tests price_monitor_browser_tests PROPERTIES
         ENVIRONMENT "PATH=${QT_INSTALL_PREFIX}/bin;QT_QPA_PLATFORM=windows;QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu --no-sandbox")
 endif()

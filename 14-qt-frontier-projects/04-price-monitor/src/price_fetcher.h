@@ -7,7 +7,6 @@
 #include <QPointer>
 #include <QQueue>
 #include <QSet>
-#include <QHash>
 
 class QWebEnginePage;
 class QWebEngineProfile;
@@ -22,12 +21,13 @@ class PriceFetcher final : public QObject
 public:
     explicit PriceFetcher(QWebEngineProfile* profile, QObject* parent = nullptr);
 
-    auto fetch(const ProductRecord& product) -> void;
+    auto fetch(const ProductRecord& product) -> bool;
     auto setPaused(bool paused) -> void;
     auto cancelProduct(int productId) -> void;
     auto cancelAll() -> void;
 
 signals:
+    void checkStateChanged(int productId, PriceCheckState state);
     void finished(int productId, PriceResult result);
     void retrying(int productId, int attempt, QString error);
 
