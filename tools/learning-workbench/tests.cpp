@@ -517,7 +517,7 @@ int main()
         auto* chapters = gtest.findChild<QComboBox*>("chapterPicker");
         auto* lessons = gtest.findChild<QComboBox*>("lessonPicker");
         if (!testCode || !testRun || !reports || !testStatus || !chapters || !lessons
-            || chapters->count() != 5 || lessons->count() != 3
+            || chapters->count() != 6 || lessons->count() != 3
             || gtest.findChild<QTabWidget*>() || gtest.findChild<QTableWidget*>())
             return fail(22, __LINE__);
         const auto starter = testCode->toPlainText();

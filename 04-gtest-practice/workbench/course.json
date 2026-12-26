@@ -9,6 +9,7 @@
     "实际值",
     "cards"
   ],
+  "materials": ["README.md"],
   "lessons": [
     {
       "id": "expectations",
@@ -176,6 +177,20 @@
       "exercise": "把 inputAvailable 改为 true，对照结果计数。",
       "expected": "默认显示跳过原因；有输入后测试通过。",
       "source": "workbench/lessons/skip-case.cpp",
+      "gtest": true
+    },
+    {
+      "id": "project-regression",
+      "title": "先看真实解析缺陷，再修复回归",
+      "section": "项目实作 · 回归测试",
+      "goal": "用正常输入和尾随字符复现一个可修复的解析错误。",
+      "exercise": "先运行观察 12x 的实际处理值，再补全文消费条件后重跑。",
+      "prediction": "from_chars 只读到数字前缀时，是完整输入吗？",
+      "expected": "初次能看到实际反例与失败断言，补齐判断后两条用例通过。",
+      "source": "workbench/lessons/project-regression.cpp",
+      "practice": [
+        "README.md"
+      ],
       "gtest": true
     }
   ]

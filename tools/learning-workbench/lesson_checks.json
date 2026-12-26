@@ -1755,5 +1755,24 @@
     "contains": [
       "边界"
     ]
+  },
+  "gtest/project-regression": {
+    "exit": 1,
+    "contains": [
+      "RejectsTrailingText",
+      "[\"实际\", \"12\"]"
+    ],
+    "frames": 2,
+    "mutations": [
+      {
+        "from": "parsed.ec == std::errc{} && result",
+        "to": "parsed.ec == std::errc{} && parsed.ptr == value.data() + value.size() && result",
+        "contains": [
+          "[  PASSED  ] 2 tests",
+          "[\"实际\", \"拒绝\"]"
+        ],
+        "frames": 2
+      }
+    ]
   }
 }
