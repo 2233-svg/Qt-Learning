@@ -226,7 +226,7 @@ int main(int argc, char** argv)
     auto* stdinField = io.findChild<QPlainTextEdit*>("fileInput");
     auto* arguments = io.findChild<QLineEdit*>("fileArguments");
     if (!ioRun || !ioFrames || !ioSteps || !ioFiles || !ioCode || !ioChapters || !ioLessons || !ioOperations || !ioBytes
-        || io.findChild<QTabWidget*>() || !inputOptions || !stdinField || !arguments || ioChapters->count() != 6
+        || io.findChild<QTabWidget*>() || !inputOptions || !stdinField || !arguments || ioChapters->count() != 7
         || ioLessons->count() != 5 || io.findChild<QTableWidget*>()
         || stdinField->isVisible())
         return fail(9, __LINE__);

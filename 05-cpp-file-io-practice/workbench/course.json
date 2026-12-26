@@ -8,6 +8,7 @@
     "实际值",
     "cards"
   ],
+  "materials": ["README.md"],
   "lessons": [
     {
       "id": "write-read",
@@ -407,6 +408,25 @@
       "supersededStarterHashes": [
         "c75d4320a4552c738cd52cd88094d9ce68d82e513d1129cdc9597e9f9e2655eb",
         "05f0b9df6fbdb35d4b93feb4f8e8435862c7c21c173a3fe88bd733e408aa4f17"
+      ]
+    },
+    {
+      "id": "project-report",
+      "title": "生成、发布并重新读回 CSV 报表",
+      "section": "项目实作 · 文件交付",
+      "goal": "把写入、关闭、替换和预览接成一条通路。",
+      "exercise": "改报表内容，再添加一行，修改回读段以收集实际数据。",
+      "prediction": "输出显示的是构造字符串还是已经重新打开的文件？",
+      "expected": "右侧可查看发布后的 report.csv 正文和文件操作时间线。",
+      "source": "workbench/lessons/project-report.cpp",
+      "practice": [
+        "README.md"
+      ],
+      "outcomes": [
+        {
+          "id": "file",
+          "label": "实际报表文件可重新读回"
+        }
       ]
     }
   ],
