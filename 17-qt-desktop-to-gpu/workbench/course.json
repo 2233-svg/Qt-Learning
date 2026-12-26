@@ -2,7 +2,7 @@
   "id": "gpu",
   "title": "17 Qt 桌面到 GPU",
   "navigation": "chapters",
-  "layout": {"editorShare": 37, "feedbackTitle": "图形与资源"},
+  "layout": {"editorShare": 37, "playback": true, "feedbackTitle": "图形与资源"},
   "view": [
     "顶点与资源状态",
     "坐标 / 资源",
@@ -48,7 +48,9 @@
     "06-*/*.S",
     "06-*/**/*.cpp",
     "07-*/**/*.cpp",
+    "07-*/*.hpp",
     "08-*/**/*.cpp",
+    "08-*/*.hpp",
     "08-*/**/*.frag",
     "08-*/**/*.vert",
     "CMakeLists.txt",
@@ -212,6 +214,222 @@
       "source": "workbench/lessons/in-flight.cpp",
       "practice": [
         "08-vulkan-triangle/README.md"
+      ]
+    },
+    {
+      "id": "project-import-worker",
+      "title": "将真实后台任务接入 Qt 表格",
+      "section": "项目实作 · 组合与验收",
+      "goal": "把原 ImportController 的后台结果接到原 TaskModel，核对线程亲和性。",
+      "exercise": "修改 worker 的数据产生或 model 的过滤，用画板核对行数与更新线程。",
+      "prediction": "工作线程结果应该在哪个线程写入模型？",
+      "expected": "4 条任务落入表格，模型写入均发生在 GUI 线程。",
+      "source": "workbench/lessons/project-worker.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "automoc": true,
+      "extra": [
+        "01-qt-model-worker/task_model.cpp",
+        "01-qt-model-worker/worker.cpp",
+        "01-qt-model-worker/worker.hpp"
+      ],
+      "edit": [
+        "01-qt-model-worker/worker.cpp",
+        "01-qt-model-worker/task_model.cpp"
+      ],
+      "include": [
+        "01-qt-model-worker"
+      ],
+      "practice": [
+        "01-qt-model-worker/README.md",
+        "01-qt-model-worker/main.cpp",
+        "01-qt-model-worker/worker.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "worker",
+          "label": "表格收到全部任务且更新在 GUI 线程"
+        }
+      ]
+    },
+    {
+      "id": "project-cancel-worker",
+      "title": "在后台导入期间取消并清理线程",
+      "section": "项目实作 · 组合与验收",
+      "goal": "在第一条记录进入模型后取消原 worker。",
+      "exercise": "沿 busyChanged、item 和 completed 跟踪取消，观察取消前后哪些记录保留。",
+      "prediction": "取消是否一定回滚已经显示的行？",
+      "expected": "只保留部分行，工作线程退出。",
+      "source": "workbench/lessons/project-worker.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "automoc": true,
+      "extra": [
+        "01-qt-model-worker/task_model.cpp",
+        "01-qt-model-worker/worker.cpp",
+        "01-qt-model-worker/worker.hpp"
+      ],
+      "edit": [
+        "01-qt-model-worker/worker.cpp",
+        "01-qt-model-worker/task_model.cpp"
+      ],
+      "include": [
+        "01-qt-model-worker"
+      ],
+      "practice": [
+        "01-qt-model-worker/README.md",
+        "01-qt-model-worker/main.cpp",
+        "01-qt-model-worker/worker.cpp"
+      ],
+      "args": [
+        "--cancel"
+      ],
+      "outcomes": [
+        {
+          "id": "cancel",
+          "label": "取消后停止导入并完成线程收尾"
+        }
+      ]
+    },
+    {
+      "id": "project-http-sqlite",
+      "title": "接通真实 HTTP、幂等请求和 SQLite",
+      "section": "项目实作 · 组合与验收",
+      "goal": "用 Qt 原后端接收局域回环请求，实际写入 SQLite。",
+      "exercise": "修改请求键和重复发送逻辑，在 http_server.cpp 与 store.cpp 找出请求校验和幂等边界。",
+      "prediction": "网络请求重复发生时，是否应重复插入任务？",
+      "expected": "两个 HTTP 请求返回同一个任务 ID，数据库仍只有一行。",
+      "source": "workbench/lessons/project-http-store.cpp",
+      "qt": [
+        "Widgets",
+        "Network",
+        "Sql"
+      ],
+      "extra": [
+        "03-http-backend-client/http_server.cpp",
+        "02-sqlite-repository/store.cpp"
+      ],
+      "edit": [
+        "03-http-backend-client/http_server.cpp",
+        "02-sqlite-repository/store.cpp"
+      ],
+      "include": [
+        "03-http-backend-client",
+        "02-sqlite-repository",
+        "include"
+      ],
+      "practice": [
+        "03-http-backend-client/README.md",
+        "02-sqlite-repository/README.md"
+      ],
+      "outcomes": [
+        {
+          "id": "request",
+          "label": "真实 HTTP 请求创建任务"
+        },
+        {
+          "id": "retry",
+          "label": "同一幂等键的重试复用原记录"
+        }
+      ]
+    },
+    {
+      "id": "project-opengl-geometry",
+      "title": "把自己的顶点真正画到 OpenGL 帧缓冲",
+      "goal": "把原项目 VBO、VAO 和着色器实际画出的图显示在右侧。",
+      "exercise": "切换到 triangle_widget.hpp，改变顶点位置或颜色，运行后直接看画面。",
+      "prediction": "改变一个顶点的 X 和颜色，哪一条边、哪一侧颜色会一起变化？",
+      "expected": "右侧是原项目 OpenGL 渲染的彩色图形，坐标和颜色随源码修改更新。",
+      "section": "项目实作 · OpenGL 渲染",
+      "source": "workbench/lessons/project-opengl.cpp",
+      "qt": [
+        "Widgets",
+        "OpenGL",
+        "OpenGLWidgets"
+      ],
+      "nativeGraphics": true,
+      "include": [
+        "07-opengl-triangle"
+      ],
+      "extra": [
+        "07-opengl-triangle/triangle_widget.hpp"
+      ],
+      "edit": [
+        "07-opengl-triangle/triangle_widget.hpp"
+      ],
+      "practice": [
+        "07-opengl-triangle/triangle_widget.hpp",
+        "07-opengl-triangle/main.cpp",
+        "07-opengl-triangle/README.md"
+      ]
+    },
+    {
+      "id": "project-opengl-transform",
+      "title": "并排时间点观察图形变换",
+      "goal": "用同一 OpenGL 组件渲染变换前后的图形。",
+      "exercise": "改变入口中的 angle，或者更改三角形组件中矩阵操作的顺序，对照两个帧缓冲。",
+      "prediction": "修改旋转角和长宽比后，顶点实际落在哪里？",
+      "expected": "步骤列表可切换原图和变换后的实际图形。",
+      "section": "项目实作 · OpenGL 渲染",
+      "source": "workbench/lessons/project-opengl.cpp",
+      "qt": [
+        "Widgets",
+        "OpenGL",
+        "OpenGLWidgets"
+      ],
+      "nativeGraphics": true,
+      "include": [
+        "07-opengl-triangle"
+      ],
+      "extra": [
+        "07-opengl-triangle/triangle_widget.hpp"
+      ],
+      "edit": [
+        "07-opengl-triangle/triangle_widget.hpp"
+      ],
+      "practice": [
+        "07-opengl-triangle/triangle_widget.hpp",
+        "07-opengl-triangle/main.cpp",
+        "07-opengl-triangle/README.md"
+      ],
+      "args": [
+        "--transform"
+      ]
+    },
+    {
+      "id": "project-vulkan-shaders",
+      "title": "修改着色器并看到 Vulkan 真正渲染的图形",
+      "section": "项目实作 · Vulkan 渲染",
+      "goal": "用原项目 QVulkanWindow 的实际渲染结果观察顶点和颜色变化。",
+      "exercise": "切换到 triangle.vert 手改三角形三个坐标，或切换到 triangle.frag 改输出颜色，运行后看帧缓冲。",
+      "prediction": "只改片段着色器时，形状会改变吗？",
+      "expected": "右侧可见当前 GLSL 编译所得 SPIR-V 的实际画面，属性面板显示所用设备与帧缓冲尺寸。",
+      "source": "workbench/lessons/project-vulkan.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "nativeGraphics": true,
+      "include": [
+        "08-vulkan-triangle"
+      ],
+      "extra": [
+        "08-vulkan-triangle/triangle_window.hpp"
+      ],
+      "shaders": [
+        "08-vulkan-triangle/triangle.vert",
+        "08-vulkan-triangle/triangle.frag"
+      ],
+      "edit": [
+        "08-vulkan-triangle/triangle.vert",
+        "08-vulkan-triangle/triangle.frag",
+        "08-vulkan-triangle/triangle_window.hpp"
+      ],
+      "practice": [
+        "08-vulkan-triangle/README.md",
+        "08-vulkan-triangle/main.cpp",
+        "08-vulkan-triangle/triangle_window.hpp"
       ]
     }
   ]

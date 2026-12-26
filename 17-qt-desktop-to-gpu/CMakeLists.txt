@@ -113,22 +113,12 @@ if(COURSE_WITH_QT)
     get_filename_component(course_qt_bin "${course_qmake}" DIRECTORY)
     find_program(COURSE_QSB qsb HINTS "${course_qt_bin}" NO_DEFAULT_PATH)
     if(EXISTS "${COURSE_VULKAN_HEADERS}/vulkan/vulkan.h" AND COURSE_QSB)
-        set(shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
-        foreach(stage vert frag)
-            set(input "${CMAKE_CURRENT_SOURCE_DIR}/08-vulkan-triangle/triangle.${stage}")
-            set(output "${shader_dir}/triangle.${stage}.spv")
-            add_custom_command(OUTPUT "${output}"
-                COMMAND "${CMAKE_COMMAND}" -E make_directory "${shader_dir}"
-                COMMAND "${COURSE_QSB}" -o "${shader_dir}/triangle.${stage}.qsb" "${input}"
-                COMMAND "${COURSE_QSB}" -x spirv,100 -o "${output}" "${shader_dir}/triangle.${stage}.qsb"
-                DEPENDS "${input}" VERBATIM)
-            set_source_files_properties("${output}" PROPERTIES QT_RESOURCE_ALIAS "triangle.${stage}.spv")
-            list(APPEND shader_outputs "${output}")
-        endforeach()
+        include(cmake/triangle_shaders.cmake)
         course_target(path08_vulkan 08-vulkan-triangle/main.cpp)
-        target_include_directories(path08_vulkan PRIVATE "${COURSE_VULKAN_HEADERS}")
         target_link_libraries(path08_vulkan PRIVATE Qt6::Gui)
-        qt_add_resources(path08_vulkan course_shaders PREFIX "/" FILES ${shader_outputs})
+        course_triangle_shaders(path08_vulkan "${COURSE_VULKAN_HEADERS}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/08-vulkan-triangle/triangle.vert"
+            "${CMAKE_CURRENT_SOURCE_DIR}/08-vulkan-triangle/triangle.frag")
         if(COURSE_GPU_TESTS)
             course_test(path08_gpu path08_vulkan --smoke)
         endif()
