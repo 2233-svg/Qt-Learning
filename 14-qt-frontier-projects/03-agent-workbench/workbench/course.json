@@ -146,6 +146,116 @@
       "practice": [
         "tests/workflow_tests.cpp"
       ]
+    },
+    {
+      "id": "project-approval",
+      "title": "把依赖计划接进审批界面",
+      "section": "项目实作 · 组合与验收",
+      "goal": "用原窗口展示计划表，并核对审批前的 UI 与审计状态。",
+      "exercise": "打开 workflow.cpp 找到 demoWorkflow 的依赖，把摘要尝试移到依赖完成前，对照原窗口计划。",
+      "prediction": "只打开预览会不会启动诊断或写审计？",
+      "expected": "原窗口展示 3 个计划节点，摘要排最后，等待显式执行。",
+      "source": "workbench/lessons/project-agent.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "extra": [
+        "src/mainwindow.cpp",
+        "src/workflow.cpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "practice": [
+        "src/mainwindow.cpp",
+        "src/workflow.cpp",
+        "tests/workflow_tests.cpp"
+      ],
+      "args": [
+        "--preview"
+      ],
+      "edit": [
+        "src/mainwindow.cpp",
+        "src/workflow.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "approval",
+          "label": "计划已显示，执行还未启动"
+        }
+      ]
+    },
+    {
+      "id": "project-cancel",
+      "title": "取消执行中的只读工作流",
+      "section": "项目实作 · 组合与验收",
+      "goal": "从原项目的取消按钮追踪 QProcess 中止与按钮恢复。",
+      "exercise": "阅读 cancelRun 的提前返回、停止超时与进程终止顺序，再试着只保留界面更新、观察差异。",
+      "prediction": "取消时哪个按钮应该恢复可用？",
+      "expected": "取消结束后执行按钮重新启用，输出区保留取消信息。",
+      "source": "workbench/lessons/project-agent.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "extra": [
+        "src/mainwindow.cpp",
+        "src/workflow.cpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "practice": [
+        "src/mainwindow.cpp",
+        "src/workflow.cpp",
+        "tests/workflow_tests.cpp"
+      ],
+      "args": [
+        "--cancel"
+      ],
+      "edit": [
+        "src/mainwindow.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "cancelled",
+          "label": "取消已记录，运行按钮恢复可用"
+        }
+      ]
+    },
+    {
+      "id": "project-audit",
+      "title": "按计划运行并读回审计",
+      "section": "项目实作 · 组合与验收",
+      "goal": "在临时 Git 仓库执行原项目的固定只读动作并核对审计。",
+      "exercise": "从工作流节点追到 runNext 和 writeAudit，找出动作 ID、退出码和顺序来自哪里。",
+      "prediction": "能不能用实际退出码判断每个动作成功？",
+      "expected": "临时审计记录 toolchain、git、summary，三项退出码均为 0。",
+      "source": "workbench/lessons/project-agent.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "extra": [
+        "src/mainwindow.cpp",
+        "src/workflow.cpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "practice": [
+        "src/mainwindow.cpp",
+        "src/workflow.cpp",
+        "tests/workflow_tests.cpp"
+      ],
+      "edit": [
+        "src/mainwindow.cpp",
+        "src/workflow.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "audit",
+          "label": "真实审计确认三步按顺序成功"
+        }
+      ]
     }
   ]
 }

@@ -17,8 +17,14 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QTimer>
+#include <utility>
 namespace agent {
-MainWindow::MainWindow(QWidget* parent) : QWidget(parent)
+MainWindow::MainWindow(QWidget* parent)
+    : MainWindow(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+                 + QStringLiteral("/audit.jsonl"), parent)
+{
+}
+MainWindow::MainWindow(QString auditPath, QWidget* parent) : QWidget(parent), m_auditPath(std::move(auditPath))
 {
     setWindowTitle(QStringLiteral("Agent Workbench · 可审批工作流")); resize(980, 690);
     setStyleSheet("QWidget { background:#111722; color:#e6edf7; font-family:'Microsoft YaHei UI'; }"
@@ -32,10 +38,12 @@ MainWindow::MainWindow(QWidget* parent) : QWidget(parent)
     note->setStyleSheet("color:#9aa8bd; padding-bottom:8px;");
     root->addWidget(title); root->addWidget(note);
     auto* pathRow = new QHBoxLayout; m_workspace = new QLineEdit(QDir::currentPath());
+    m_workspace->setObjectName("workspace");
     auto* browse = new QPushButton(QStringLiteral("选择工作区"));
     pathRow->addWidget(new QLabel(QStringLiteral("工作目录")));
     pathRow->addWidget(m_workspace, 1); pathRow->addWidget(browse); root->addLayout(pathRow);
     m_table = new QTableWidget(this); m_table->setColumnCount(4);
+    m_table->setObjectName("executionPlan");
     m_table->setHorizontalHeaderLabels({QStringLiteral("Action ID"), QStringLiteral("步骤"),
         QStringLiteral("依赖"), QStringLiteral("优先级")});
     m_table->horizontalHeader()->setStretchLastSection(true);
@@ -44,9 +52,12 @@ MainWindow::MainWindow(QWidget* parent) : QWidget(parent)
     auto* actions = new QHBoxLayout; auto* preview = new QPushButton(QStringLiteral("预览执行计划"));
     m_runButton = new QPushButton(QStringLiteral("运行只读诊断"));
     m_cancelButton = new QPushButton(QStringLiteral("取消")); m_cancelButton->setEnabled(false);
+    m_runButton->setObjectName("approveRun");
+    m_cancelButton->setObjectName("cancelRun");
     actions->addWidget(preview); actions->addStretch(); actions->addWidget(m_runButton);
     actions->addWidget(m_cancelButton); root->addLayout(actions);
     m_output = new QTextEdit(this); m_output->setReadOnly(true);
+    m_output->setObjectName("commandOutput");
     m_output->setMaximumHeight(210); root->addWidget(m_output);
     appendOutput(QStringLiteral("默认流程只读取工具链版本和 Git 状态；不会修改工作区。"));
     connect(browse, &QPushButton::clicked, this, [this] { chooseWorkspace(); });
@@ -153,9 +164,9 @@ void MainWindow::appendOutput(const QString& text)
 }
 void MainWindow::writeAudit(const QString& actionId, int exitCode)
 {
-    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    const QString dataDir = QFileInfo(m_auditPath).absolutePath();
     if (!QDir().mkpath(dataDir)) return;
-    QFile file(dataDir + QStringLiteral("/audit.jsonl"));
+    QFile file(m_auditPath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Append)) return;
     QJsonObject record;
     record.insert(QStringLiteral("time"), QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));

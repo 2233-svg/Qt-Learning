@@ -12,6 +12,7 @@ namespace agent {
 class MainWindow final : public QWidget {
 public:
     explicit MainWindow(QWidget* parent = nullptr);
+    explicit MainWindow(QString auditPath, QWidget* parent = nullptr);
 private:
     void chooseWorkspace();
     void previewPlan();
@@ -30,6 +31,7 @@ private:
     std::vector<WorkflowNode> m_order;
     std::size_t m_next = 0;
     QString m_currentAction;
+    QString m_auditPath;
     bool m_running = false;
     bool m_timedOut = false;
 };
