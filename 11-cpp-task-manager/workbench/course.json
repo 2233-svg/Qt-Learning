@@ -28,7 +28,8 @@
     "README.md",
     "src/*.cpp",
     "src/**/*.cpp",
-    "workbench/课程设计.md"
+    "workbench/课程设计.md",
+    "src/*.hpp"
   ],
   "lessons": [
     {
@@ -112,6 +113,74 @@
       "source": "workbench/lessons/candidate-load.cpp",
       "practice": [
         "src/main.cpp"
+      ]
+    },
+    {
+      "id": "project-reopen",
+      "title": "增删改后重新打开任务文件",
+      "section": "项目实作 · 组合与验收",
+      "goal": "调用拆出的原项目 TaskStore，逐步验证命令行背后的文件操作。",
+      "exercise": "在 task_store.hpp 找到对应的保存或标题校验分支，改动一条规则后重新观察回读结果。",
+      "prediction": "引号和完成标记能跨重新打开文件保留吗？",
+      "expected": "回读只有 ID 2，标题含引号且已完成。",
+      "source": "workbench/lessons/project-task-store.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "args": [],
+      "extra": [
+        "src/task_store.hpp"
+      ],
+      "edit": [
+        "src/task_store.hpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "practice": [
+        "src/main.cpp",
+        "src/task_store.hpp"
+      ],
+      "outcomes": [
+        {
+          "id": "reopened",
+          "label": "真实任务文件保留稳定 ID 与完成状态"
+        }
+      ]
+    },
+    {
+      "id": "project-invalid",
+      "title": "从非法标题回归原文件",
+      "section": "项目实作 · 组合与验收",
+      "goal": "调用拆出的原项目 TaskStore，逐步验证命令行背后的文件操作。",
+      "exercise": "在 task_store.hpp 找到对应的保存或标题校验分支，改动一条规则后重新观察回读结果。",
+      "prediction": "失败操作是否会污染上一次写入？",
+      "expected": "非法标题被拒绝，原任务仍能重新加载。",
+      "source": "workbench/lessons/project-task-store.cpp",
+      "qt": [
+        "Widgets"
+      ],
+      "args": [
+        "--guard"
+      ],
+      "extra": [
+        "src/task_store.hpp"
+      ],
+      "edit": [
+        "src/task_store.hpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "practice": [
+        "src/main.cpp",
+        "src/task_store.hpp"
+      ],
+      "outcomes": [
+        {
+          "id": "guarded",
+          "label": "非法输入不影响已持久化的任务"
+        }
       ]
     }
   ]
