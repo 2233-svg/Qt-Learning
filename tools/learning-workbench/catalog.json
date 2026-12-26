@@ -83,6 +83,11 @@
     "workbench": "14-qt-frontier-projects/03-agent-workbench/workbench"
   },
   {
+    "id": "price",
+    "folder": "14-qt-frontier-projects/04-price-monitor",
+    "workbench": "14-qt-frontier-projects/04-price-monitor/workbench"
+  },
+  {
     "id": "architecture",
     "folder": "15-computer-architecture-and-assembly",
     "workbench": "15-computer-architecture-and-assembly/workbench"

@@ -1,0 +1,284 @@
+{
+  "id": "price",
+  "title": "14.04 Price Monitor",
+  "navigation": "chapters",
+  "layout": {
+    "editorShare": 39,
+    "playback": true,
+    "feedbackTitle": "商品与价格观测"
+  },
+  "view": [
+    "价格监控",
+    "项目阶段",
+    "运行结果",
+    "diagram"
+  ],
+  "materials": [
+    "README.md",
+    "src/*.h",
+    "src/*.cpp",
+    "tests/*.cpp",
+    "workbench/课程设计.md"
+  ],
+  "lessons": [
+    {
+      "id": "project-links",
+      "title": "从选品结果提取唯一商品",
+      "section": "项目实作 · 组合与验收",
+      "goal": "调用原项目导入逻辑，从本地页面链接样本识别商品。",
+      "exercise": "单步检查 productsFromLinks 的平台过滤、去重和清理参数；另加一个商品，核对两个实际 ID。",
+      "prediction": "同商品两种链接与购物车入口会产生几条？",
+      "expected": "3 条输入中保留 1 条无追踪参数的商品链接。",
+      "source": "workbench/lessons/project-price-data.cpp",
+      "qt": [
+        "Widgets",
+        "Sql"
+      ],
+      "extra": [
+        "src/browser_products.cpp",
+        "src/url_parser.cpp",
+        "src/price_types.cpp",
+        "src/price_parser.cpp",
+        "src/price_page_snapshot.cpp",
+        "src/sqlite_store.cpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "args": [
+        "--links"
+      ],
+      "edit": [
+        "src/browser_products.cpp",
+        "src/url_parser.cpp"
+      ],
+      "practice": [
+        "src/browser_products.cpp",
+        "tests/url_parser_tests.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "links",
+          "label": "只保留唯一且可监控的商品地址"
+        }
+      ]
+    },
+    {
+      "id": "project-quote",
+      "title": "确认详情报价并拒绝推荐价",
+      "section": "项目实作 · 组合与验收",
+      "goal": "复现本地详情候选、划线价与推荐价格的分流。",
+      "exercise": "修改候选词和金额，逐个跟踪 parsePagePrice 的拒绝与接受分支。",
+      "prediction": "划线价和推荐价能否当作采样？",
+      "expected": "详情价 2599 被接收，只有推荐价的详情快照被拒绝。",
+      "source": "workbench/lessons/project-price-data.cpp",
+      "qt": [
+        "Widgets",
+        "Sql"
+      ],
+      "extra": [
+        "src/browser_products.cpp",
+        "src/url_parser.cpp",
+        "src/price_types.cpp",
+        "src/price_parser.cpp",
+        "src/price_page_snapshot.cpp",
+        "src/sqlite_store.cpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "args": [
+        "--quote"
+      ],
+      "edit": [
+        "src/price_parser.cpp"
+      ],
+      "practice": [
+        "src/price_parser.cpp",
+        "tests/price_parser_tests.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "quote",
+          "label": "采用明确详情价，拒绝推荐价"
+        }
+      ]
+    },
+    {
+      "id": "project-backup",
+      "title": "保存采样和提醒，重复导入备份",
+      "section": "项目实作 · 组合与验收",
+      "goal": "用临时数据库练习价格历史、提醒和可移植备份。",
+      "exercise": "打开 SqliteStore 的合并分支，追踪商品标准地址和采样去重；添加第二条不同时间的采样再恢复。",
+      "prediction": "同一个备份导入两次会不会产生重复记录？",
+      "expected": "恢复库留有一个商品、一个历史采样和一个提醒。",
+      "source": "workbench/lessons/project-price-data.cpp",
+      "qt": [
+        "Widgets",
+        "Sql"
+      ],
+      "extra": [
+        "src/browser_products.cpp",
+        "src/url_parser.cpp",
+        "src/price_types.cpp",
+        "src/price_parser.cpp",
+        "src/price_page_snapshot.cpp",
+        "src/sqlite_store.cpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "edit": [
+        "src/sqlite_store.cpp"
+      ],
+      "practice": [
+        "src/sqlite_store.cpp",
+        "tests/store_tests.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "backup",
+          "label": "重复导入只恢复一份记录"
+        }
+      ]
+    },
+    {
+      "id": "project-ranking",
+      "title": "用真实排名图追踪商品 ID",
+      "section": "项目实作 · 组合与验收",
+      "goal": "将价格排名结果交给原项目的可点击图表。",
+      "exercise": "更改低价商品 ID 或交换两个报价，核对点击首行返回的商品 ID。",
+      "prediction": "按价格排序后点击首行，应定位输入顺序还是排序后的对象？",
+      "expected": "原项目绘制两条价格条，点击首行返回低价商品 ID 20。",
+      "source": "workbench/lessons/project-price-chart.cpp",
+      "qt": [
+        "Widgets",
+        "Sql",
+        "Network",
+        "WebEngineWidgets"
+      ],
+      "automoc": true,
+      "extra": [
+        "src/mainwindow.cpp",
+        "src/mainwindow.h",
+        "src/browser_products.cpp",
+        "src/url_parser.cpp",
+        "src/price_types.cpp",
+        "src/price_parser.cpp",
+        "src/price_page_snapshot.cpp",
+        "src/sqlite_store.cpp",
+        "src/price_fetcher.cpp",
+        "src/price_fetcher.h",
+        "src/price_forecaster.cpp",
+        "src/price_trend_summary.cpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "args": [
+        "--ranking"
+      ],
+      "edit": [
+        "src/mainwindow.cpp"
+      ],
+      "practice": [
+        "src/mainwindow.cpp",
+        "tests/browser_workflow_tests.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "ranking",
+          "label": "排名首行点击命中实际最低价商品"
+        }
+      ]
+    },
+    {
+      "id": "project-trend",
+      "title": "将可信历史变成趋势图",
+      "section": "项目实作 · 组合与验收",
+      "goal": "从多个价格序列计算相对趋势并直接交给原项目画板组件。",
+      "exercise": "把低可信报价改为可信，观察中位数或曲线如何变化，并解释为何来源校验属于前置步骤。",
+      "prediction": "不同价格量级如何放在同一趋势图上？",
+      "expected": "两件商品按首日归一化，次日变化中位数为 −12.5%。",
+      "source": "workbench/lessons/project-price-chart.cpp",
+      "qt": [
+        "Widgets",
+        "Sql",
+        "Network",
+        "WebEngineWidgets"
+      ],
+      "automoc": true,
+      "extra": [
+        "src/mainwindow.cpp",
+        "src/mainwindow.h",
+        "src/browser_products.cpp",
+        "src/url_parser.cpp",
+        "src/price_types.cpp",
+        "src/price_parser.cpp",
+        "src/price_page_snapshot.cpp",
+        "src/sqlite_store.cpp",
+        "src/price_fetcher.cpp",
+        "src/price_fetcher.h",
+        "src/price_forecaster.cpp",
+        "src/price_trend_summary.cpp"
+      ],
+      "include": [
+        "src"
+      ],
+      "edit": [
+        "src/price_trend_summary.cpp"
+      ],
+      "practice": [
+        "src/price_trend_summary.cpp",
+        "tests/price_forecaster_tests.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "trend",
+          "label": "可信日价合成真实相对变化曲线"
+        }
+      ]
+    },
+    {
+      "id": "project-queue",
+      "title": "看实际 WebEngine 报价如何经过检查队列",
+      "section": "项目实作 · 组合与验收",
+      "goal": "把真实检查队列、取消以及网页价格读取连起来。",
+      "exercise": "修改两个离线 HTML 的报价，或改变被取消的 ID，观察剩余队列和实际报价。",
+      "prediction": "暂停后入队再取消的商品会产生报价吗？",
+      "expected": "队列表显示实际进入与退出的状态。恢复后只读到未取消商品的 79.90。",
+      "source": "workbench/lessons/project-price-queue.cpp",
+      "args": [],
+      "automoc": true,
+      "qt": [
+        "Widgets",
+        "Network",
+        "WebEngineWidgets"
+      ],
+      "include": [
+        "src"
+      ],
+      "extra": [
+        "src/price_fetcher.cpp",
+        "src/price_fetcher.h",
+        "src/price_types.cpp",
+        "src/price_parser.cpp",
+        "src/price_page_snapshot.cpp",
+        "src/url_parser.cpp"
+      ],
+      "edit": [
+        "src/price_fetcher.cpp"
+      ],
+      "practice": [
+        "src/price_fetcher.cpp",
+        "tests/fetcher_pause_tests.cpp"
+      ],
+      "outcomes": [
+        {
+          "id": "queue",
+          "label": "真实检查队列读取剩余商品的报价"
+        }
+      ]
+    }
+  ]
+}

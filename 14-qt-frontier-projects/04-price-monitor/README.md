@@ -1,5 +1,7 @@
 # Price Monitor
 
+从仓库根目录运行 `.	oolsuild.ps1 -Practice price -Configuration Debug`，可按选品、可信报价、数据恢复、价格排名和趋势拆练原项目。 [项目实作](workbench/课程设计.md)
+
 这是一个使用 Qt Widgets 和 SQLite 编写的商品价格监控 MVP。用户粘贴京东、淘宝、天猫、抖音或拼多多商品链接，程序会识别平台、保存商品记录，并按设定间隔读取商品页面中的常见价格字段。
 
 当前版本支持以下能力：

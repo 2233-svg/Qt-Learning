@@ -44,9 +44,9 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "%s\n", error.toUtf8().constData());
         return fail(1, __LINE__);
     }
-    if (courses.size() != 19)
+    if (courses.size() != 20)
         return fail(2, __LINE__);
-    if (!courseFile(QStringLiteral("14-qt-frontier-projects/04-price-monitor/README.md")).isEmpty())
+    if (courseFile(QStringLiteral("14-qt-frontier-projects/04-price-monitor/README.md")).isEmpty())
         return fail(16, __LINE__);
 
     bool gpuLessonManifestIncluded = false;
@@ -73,8 +73,7 @@ int main(int argc, char** argv)
         qsizetype runnableInCourse = 0;
         for (const auto& lesson : course.lessons) {
             const bool missingSource = courseFile(lesson.source).isEmpty();
-            if (lesson.id.isEmpty() || ids.contains(lesson.id) || missingSource
-                || lesson.source.contains("04-price-monitor")) {
+            if (lesson.id.isEmpty() || ids.contains(lesson.id) || missingSource) {
                 std::fprintf(stderr, "Course=%s lesson=%s source=%s duplicate=%d empty=%d.\n",
                     course.id.toUtf8().constData(), lesson.id.toUtf8().constData(),
                     lesson.source.toUtf8().constData(), ids.contains(lesson.id), missingSource);
@@ -603,7 +602,7 @@ int main()
         auto* chapter = courseWindow.findChild<QComboBox*>("chapterPicker");
         auto* lesson = courseWindow.findChild<QComboBox*>("lessonPicker");
         const auto* editor = courseWindow.findChild<QPlainTextEdit*>("codeEditor");
-        if (!chapter || !lesson || chapter->count() < 2 || !editor
+        if (!chapter || !lesson || chapter->count() < 1 || !editor
             || courseWindow.findChild<QTabWidget*>() || courseWindow.findChild<QTableWidget*>())
             return fail(18, __LINE__);
         qsizetype listed = 0;

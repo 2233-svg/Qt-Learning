@@ -179,9 +179,7 @@ QString courseFile(const QString& relativePath)
     if (repo.isEmpty() || QDir::isAbsolutePath(relativePath))
         return {};
     const auto absolute = QFileInfo(QDir(repo).filePath(relativePath)).canonicalFilePath();
-    const auto excluded = repo + QStringLiteral("/14-qt-frontier-projects/04-price-monitor");
-    if (!absolute.startsWith(repo + "/")
-        || absolute == excluded || absolute.startsWith(excluded + "/"))
+    if (!absolute.startsWith(repo + "/"))
         return {};
     return absolute;
 }
