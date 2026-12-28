@@ -1,0 +1,290 @@
+#pragma once
+
+#include "avatarimporter.h"
+#include "modelclient.h"
+
+#include <QJsonArray>
+#include <QDateTime>
+#include <QHash>
+#include <QJsonObject>
+#include <QProcess>
+#include <QSettings>
+#include <QVariantList>
+#include <QWindow>
+#include <QtQml/qqmlregistration.h>
+
+class StudyCompanion : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("StudyCompanion is created by the application")
+
+    Q_PROPERTY(QString baseUrl READ baseUrl NOTIFY settingsChanged)
+    Q_PROPERTY(QString model READ model NOTIFY settingsChanged)
+    Q_PROPERTY(QString persona READ persona NOTIFY settingsChanged)
+    Q_PROPERTY(QString defaultPersona READ defaultPersona NOTIFY characterChanged)
+    Q_PROPERTY(QString characterId READ characterId NOTIFY characterChanged)
+    Q_PROPERTY(QString characterName READ characterName NOTIFY characterChanged)
+    Q_PROPERTY(QVariantList characterSources READ characterSources NOTIFY characterChanged)
+    Q_PROPERTY(bool hasApiKey READ hasApiKey NOTIFY settingsChanged)
+    Q_PROPERTY(bool localKeyStorage READ localKeyStorage CONSTANT)
+    Q_PROPERTY(bool configured READ configured NOTIFY settingsChanged)
+    Q_PROPERTY(QUrl avatarRig READ avatarRig NOTIFY avatarRigChanged)
+    Q_PROPERTY(bool importingAvatar READ importingAvatar NOTIFY importingAvatarChanged)
+    Q_PROPERTY(bool customAvatar READ customAvatar NOTIFY avatarRigChanged)
+    Q_PROPERTY(QString avatarName READ avatarName NOTIFY avatarRigChanged)
+    Q_PROPERTY(QString selectedPreset READ selectedPreset NOTIFY avatarRigChanged)
+    Q_PROPERTY(QVariantList avatarPresets READ avatarPresets CONSTANT)
+    Q_PROPERTY(QVariantList chat READ chat NOTIFY chatChanged)
+    Q_PROPERTY(QVariantList requestContext READ requestContext NOTIFY contextChanged)
+    Q_PROPERTY(int contextTokenEstimate READ contextTokenEstimate NOTIFY contextChanged)
+    Q_PROPERTY(int inputTokens READ inputTokens NOTIFY usageChanged)
+    Q_PROPERTY(int outputTokens READ outputTokens NOTIFY usageChanged)
+    Q_PROPERTY(int totalInputTokens READ totalInputTokens NOTIFY usageChanged)
+    Q_PROPERTY(int totalOutputTokens READ totalOutputTokens NOTIFY usageChanged)
+    Q_PROPERTY(bool usageEstimated READ usageEstimated NOTIFY usageChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(QString chatError READ chatError NOTIFY chatErrorChanged)
+    Q_PROPERTY(bool canRetry READ canRetry NOTIFY chatErrorChanged)
+    Q_PROPERTY(ReplyStage replyStage READ replyStage NOTIFY replyFeedbackChanged)
+    Q_PROPERTY(QString replyTone READ replyTone NOTIFY replyFeedbackChanged)
+    Q_PROPERTY(QString replySummary READ replySummary NOTIFY replyFeedbackChanged)
+    Q_PROPERTY(bool alwaysOnTop READ alwaysOnTop WRITE setAlwaysOnTop NOTIFY alwaysOnTopChanged)
+    Q_PROPERTY(bool gameCompanionMode READ gameCompanionMode WRITE setGameCompanionMode NOTIFY gameCompanionModeChanged)
+    Q_PROPERTY(int avatarSize READ avatarSize WRITE setAvatarSize NOTIFY avatarSizeChanged)
+    Q_PROPERTY(bool focusing READ focusing NOTIFY focusChanged)
+    Q_PROPERTY(bool reviewPending READ reviewPending NOTIFY focusChanged)
+    Q_PROPERTY(int remainingSeconds READ remainingSeconds NOTIFY focusChanged)
+    Q_PROPERTY(int totalSeconds READ totalSeconds NOTIFY focusChanged)
+    Q_PROPERTY(int focusMinutes READ focusMinutes NOTIFY focusChanged)
+    Q_PROPERTY(QString focusGoal READ focusGoal NOTIFY focusChanged)
+    Q_PROPERTY(bool autoSpeak READ autoSpeak WRITE setAutoSpeak NOTIFY voiceChanged)
+    Q_PROPERTY(int voiceVolume READ voiceVolume WRITE setVoiceVolume NOTIFY voiceChanged)
+    Q_PROPERTY(bool voiceRuntimeReady READ voiceRuntimeReady NOTIFY voiceChanged)
+    Q_PROPERTY(bool voiceBusy READ voiceBusy NOTIFY voiceChanged)
+    Q_PROPERTY(bool voiceBuildBusy READ voiceBuildBusy NOTIFY voiceChanged)
+    Q_PROPERTY(bool voiceListening READ voiceListening NOTIFY voiceChanged)
+    Q_PROPERTY(bool voiceSpeaking READ voiceSpeaking NOTIFY voiceChanged)
+    Q_PROPERTY(QString voiceStatus READ voiceStatus NOTIFY voiceChanged)
+    Q_PROPERTY(bool officialVoiceReady READ officialVoiceReady NOTIFY voiceChanged)
+    Q_PROPERTY(int officialVoiceClipCount READ officialVoiceClipCount NOTIFY voiceChanged)
+    Q_PROPERTY(bool officialVoiceBuildBusy READ officialVoiceBuildBusy NOTIFY voiceChanged)
+    Q_PROPERTY(bool voiceTrainerBusy READ voiceTrainerBusy NOTIFY voiceTrainerChanged)
+    Q_PROPERTY(QString voiceTrainerStatus READ voiceTrainerStatus NOTIFY voiceTrainerChanged)
+    Q_PROPERTY(bool agentBusy READ agentBusy NOTIFY agentChanged)
+    Q_PROPERTY(QString agentStatus READ agentStatus NOTIFY agentChanged)
+
+public:
+    enum ReplyStage { NoReply, Thinking, Writing, Answered, Failed, Canceled };
+    Q_ENUM(ReplyStage)
+
+    explicit StudyCompanion(QObject *parent = nullptr);
+
+    QString baseUrl() const;
+    QString model() const;
+    QString persona() const;
+    QString defaultPersona() const;
+    QString characterId() const;
+    QString characterName() const;
+    QVariantList characterSources() const;
+    bool hasApiKey() const;
+    bool localKeyStorage() const;
+    bool configured() const;
+    QUrl avatarRig() const;
+    bool importingAvatar() const;
+    bool customAvatar() const;
+    QString avatarName() const;
+    QString selectedPreset() const;
+    QVariantList avatarPresets() const;
+    QVariantList chat() const;
+    QVariantList requestContext() const;
+    int contextTokenEstimate() const;
+    int inputTokens() const;
+    int outputTokens() const;
+    int totalInputTokens() const;
+    int totalOutputTokens() const;
+    bool usageEstimated() const;
+    bool busy() const;
+    QString chatError() const;
+    bool canRetry() const;
+    ReplyStage replyStage() const;
+    QString replyTone() const;
+    QString replySummary() const;
+    bool alwaysOnTop() const;
+    void setAlwaysOnTop(bool enabled);
+    bool gameCompanionMode() const;
+    void setGameCompanionMode(bool enabled);
+    int avatarSize() const;
+    void setAvatarSize(int percent);
+    bool focusing() const;
+    bool reviewPending() const;
+    int remainingSeconds() const;
+    int totalSeconds() const;
+    int focusMinutes() const;
+    QString focusGoal() const;
+    bool autoSpeak() const;
+    void setAutoSpeak(bool enabled);
+    int voiceVolume() const;
+    void setVoiceVolume(int percent);
+    bool voiceRuntimeReady() const;
+    bool voiceBusy() const;
+    bool voiceBuildBusy() const;
+    bool voiceListening() const;
+    bool voiceSpeaking() const;
+    QString voiceStatus() const;
+    bool officialVoiceReady() const;
+    int officialVoiceClipCount() const;
+    bool officialVoiceBuildBusy() const;
+    bool voiceTrainerBusy() const;
+    QString voiceTrainerStatus() const;
+    bool agentBusy() const;
+    QString agentStatus() const;
+
+    Q_INVOKABLE QString saveModel(const QString &baseUrl, const QString &model,
+                                  const QString &key, bool clearKey, const QString &persona);
+    Q_INVOKABLE bool isCurrentModelAddress(const QString &baseUrl) const;
+    Q_INVOKABLE QString importAvatar(const QUrl &file);
+    Q_INVOKABLE void restoreAvatar();
+    Q_INVOKABLE void selectAvatarPreset(const QString &id);
+    Q_INVOKABLE void avatarLoadFinished(const QUrl &rig, bool ready);
+    Q_INVOKABLE QRect workArea(QWindow *window) const;
+    Q_INVOKABLE QPoint cursorPosition(QWindow *window) const;
+    Q_INVOKABLE bool sendMessage(const QString &text);
+    Q_INVOKABLE void cancelReply();
+    Q_INVOKABLE void retry();
+    Q_INVOKABLE void clearChat();
+    Q_INVOKABLE void exportChat();
+    Q_INVOKABLE void startVoiceInput();
+    Q_INVOKABLE void stopVoiceInput();
+    Q_INVOKABLE void speakText(const QString &text);
+    Q_INVOKABLE void stopVoice();
+    Q_INVOKABLE void buildVoiceRuntime();
+    Q_INVOKABLE void chooseOfficialVoiceLibrary();
+    Q_INVOKABLE bool maintainProject(const QString &request);
+    Q_INVOKABLE void prepareCharacterVoiceTraining();
+    Q_INVOKABLE bool launchVoiceTrainer();
+    Q_INVOKABLE void cancelAgentTask();
+    Q_INVOKABLE void startFocus(const QString &goal, int minutes);
+    Q_INVOKABLE void stopFocus();
+    Q_INVOKABLE void requestReview();
+
+signals:
+    void settingsChanged();
+    void avatarRigChanged();
+    void characterChanged();
+    void importingAvatarChanged();
+    void avatarImportFailed(const QString &message);
+    void chatChanged();
+    void contextChanged();
+    void usageChanged();
+    void busyChanged();
+    void voiceChanged();
+    void voiceTrainerChanged();
+    void agentChanged();
+    void transcriptionReady(const QString &text);
+    void replyReceived(const QString &text, const QString &tone, int durationMs);
+    void replyFailed();
+    void replyFeedbackChanged();
+    void chatErrorChanged();
+    void alwaysOnTopChanged();
+    void gameCompanionModeChanged();
+    void avatarSizeChanged();
+    void focusChanged();
+    void focusStarted();
+    void focusFinished();
+    void openChatRequested();
+    void openFocusRequested();
+    void resetPositionRequested();
+
+private:
+    bool send(const QString &input, bool newBubble);
+    void append(const QString &kind, const QString &text);
+    void setError(const QString &reason);
+    void setReplyFeedback(ReplyStage stage, const QString &tone = {}, const QString &summary = {});
+    void finishReply(const QString &text);
+    void failReply(const QString &reason, bool canceled);
+    void tick();
+    void greet();
+    QString selectedCharacter() const;
+    void updateCharacter();
+    bool restoreConversation(const QString &characterId);
+    void saveConversation(const QString &characterId);
+    static int estimateTokens(const QString &text);
+    void setVoiceStatus(const QString &status);
+    void handleVoiceOutput();
+    void startVoiceProcess(const QString &mode, const QString &text = {});
+    bool startSelfMaintenance(const QString &request, bool newBubble);
+    bool rememberPreference(const QString &request);
+    bool prepareVoiceTraining();
+    void readAgentOutput();
+    void finishAgentTask(int exitCode, QProcess::ExitStatus status);
+    QString officialVoiceIndexPath() const;
+    QString officialVoiceModelPath() const;
+    void refreshOfficialVoice();
+
+    QSettings m_settings;
+    ModelClient m_client;
+    AvatarImporter m_avatarImporter;
+    QString m_baseUrl;
+    QString m_model;
+    QString m_apiKey;
+    QJsonObject m_profiles;
+    QHash<QString, QString> m_presetCharacters;
+    QString m_characterId;
+    struct Conversation {
+        QVariantList chat;
+        QJsonArray history;
+    };
+    QHash<QString, Conversation> m_conversations;
+    QUrl m_customAvatarRig;
+    QUrl m_pendingAvatarRig;
+    QVariantList m_avatarPresets;
+    QString m_selectedPreset;
+    QVariantList m_chat;
+    QVariantList m_requestContext;
+    QJsonArray m_history;
+    QString m_pendingInput;
+    QString m_retryInput;
+    QString m_chatError;
+    ReplyStage m_replyStage = NoReply;
+    QString m_replyTone;
+    QString m_replySummary;
+    QString m_publicPrefix;
+    int m_inputTokens = 0;
+    int m_outputTokens = 0;
+    int m_totalInputTokens = 0;
+    int m_totalOutputTokens = 0;
+    int m_contextTokenEstimate = 0;
+    bool m_usageEstimated = true;
+    bool m_usageReportedForCurrentReply = false;
+    bool m_alwaysOnTop = true;
+    bool m_gameCompanionMode = false;
+    bool m_autoSpeak = true;
+    int m_voiceVolume = 80;
+    int m_avatarSize = 100;
+    QProcess m_voiceProcess;
+    QProcess m_voiceBuilder;
+    QProcess m_voiceIndexer;
+    QProcess m_voiceTrainerProcess;
+    QProcess m_agentProcess;
+    QByteArray m_voiceBuffer;
+    QByteArray m_agentBuffer;
+    QString m_agentStatus;
+    QString m_agentMessage;
+    QString m_agentPrompt;
+    QString m_agentTaskMode;
+    bool m_agentBusy = false;
+    bool m_agentCanceled = false;
+    QString m_voiceMode;
+    QString m_voiceStatus;
+    QString m_voiceTrainerStatus;
+    int m_officialVoiceClipCount = 0;
+    QTimer m_focusTimer;
+    QDateTime m_focusDeadline;
+    QString m_focusGoal;
+    QString m_reviewGoal;
+    bool m_reviewPending = false;
+    int m_focusMinutes = 25;
+    int m_remainingSeconds = 0;
+    int m_totalSeconds = 0;
+};

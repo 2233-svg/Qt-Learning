@@ -1,0 +1,336 @@
+import json
+import os
+import queue
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+for stream in (sys.stdin, sys.stdout, sys.stderr):
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+
+
+ROOT = Path(__file__).resolve().parent
+MODEL_CACHE = ROOT / "models" / "whisper"
+SPEECH_RATE = {
+    "dracaena": (1.03, 0),
+    "remielle": (0.90, 1),
+    "jufufu": (1.18, 0),
+    "vivian": (0.96, 1),
+    "yixuan": (0.84, 0),
+    "nangongyu": (1.12, 1),
+    "trigger": (0.96, 0),
+    "lindwyn": (0.91, 1),
+    "elda": (0.95, 0),
+    "burnice": (1.15, 1),
+    "yuzuha": (1.04, 0),
+    "alice": (1.00, 1),
+    "airi": (0.92, 0),
+    "ellen": (0.85, 1),
+    "norma": (1.08, 0),
+    "qingyi": (0.91, 1),
+    "claret": (1.02, 0),
+}
+
+
+def emit(event, **fields):
+    print(json.dumps({"event": event, **fields}, ensure_ascii=False), flush=True)
+
+
+def normalize_text(text):
+    return re.sub(r"""[\s\u3000，。！？、；：,.!?;:「」『』（）()【】\[\]…—\-_"'“”‘’]+""", "",
+                  text).strip().casefold()
+
+
+def load_official_index(path):
+    if not path:
+        return {}
+    index_path = Path(path).resolve()
+    try:
+        data = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    result = {}
+    for entry in data.get("entries", []):
+        normalized = str(entry.get("normalized") or normalize_text(entry.get("text", "")))
+        audio = Path(str(entry.get("audio", "")))
+        if not audio.is_absolute():
+            audio = index_path.parent / audio
+        if normalized and str(audio) and audio.is_file():
+            result.setdefault(normalized, str(audio.resolve()))
+    return result
+
+
+def play_wav(path, volume):
+    import sounddevice as sd
+    import soundfile as sf
+
+    audio, sample_rate = sf.read(path, dtype="float32", always_2d=True)
+    if audio.size == 0:
+        return False
+    gain = max(0, min(100, int(volume))) / 100.0
+    if gain == 0:
+        return True
+    sd.play(audio * gain, sample_rate)
+    sd.wait()
+    return True
+
+
+def play_audio(path, volume):
+    audio = Path(path)
+    if not audio.is_file():
+        return False
+    if audio.suffix.lower() == ".wem":
+        decoder_candidates = [
+            ROOT / "vgmstream" / "vgmstream-cli.exe",
+            ROOT.parent / "voice-tools" / "vgmstream" / "vgmstream-cli.exe",
+        ]
+        decoder = next((candidate for candidate in decoder_candidates if candidate.is_file()), None)
+        if decoder is None:
+            return False
+        try:
+            with tempfile.TemporaryDirectory(prefix="study-companion-voice-") as directory:
+                wav = Path(directory) / "voice.wav"
+                subprocess.run([str(decoder), "-o", str(wav), str(audio)],
+                               check=True, timeout=120,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if not wav.is_file():
+                    return False
+                return play_wav(wav, volume)
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired, RuntimeError):
+            return False
+    if audio.suffix.lower() == ".wav":
+        try:
+            return play_wav(audio, volume)
+        except Exception:
+            pass
+    player = shutil.which("ffplay") if "shutil" in globals() else None
+    if player:
+        try:
+            subprocess.run([player, "-nodisp", "-autoexit", "-loglevel", "quiet", str(audio)],
+                           check=True, timeout=120)
+            return True
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            return False
+    return False
+
+
+def split_sentences(text):
+    return [part.strip() for part in re.split(r"[。！？!?；;\n]+", text) if part.strip()]
+
+
+def speak_with_official_library(text, index_path, volume):
+    index = load_official_index(index_path)
+    if not index:
+        return False
+    full = index.get(normalize_text(text))
+    if full and play_audio(full, volume):
+        emit("status", message="已播放游戏原声台词。")
+        return True
+    sentences = split_sentences(text)
+    matches = [index.get(normalize_text(sentence)) for sentence in sentences]
+    if sentences and all(matches):
+        emit("status", message="已按台词片段播放游戏原声。")
+        for audio in matches:
+            if not play_audio(audio, volume):
+                return False
+        return True
+    return False
+
+
+def speak_with_gpt_sovits(text, model_path, volume):
+    if not model_path or not Path(model_path).is_file():
+        return False
+    try:
+        model_file = Path(model_path).resolve()
+        model = json.loads(model_file.read_text(encoding="utf-8"))
+        if model.get("engine") != "gpt_sovits_http":
+            return False
+        reference_audio = Path(str(model.get("ref_audio_path", "")))
+        if not reference_audio.is_absolute():
+            beside_model = model_file.parent / reference_audio
+            beside_application = ROOT.parent / reference_audio
+            if beside_model.is_file():
+                reference_audio = beside_model
+            elif beside_application.is_file():
+                reference_audio = beside_application
+        payload = {
+            "text": text,
+            "text_lang": model.get("text_language", "zh"),
+            "ref_audio_path": str(reference_audio.resolve()),
+            "prompt_text": model.get("prompt_text", ""),
+            "prompt_lang": model.get("prompt_language", "zh"),
+            "batch_size": 1,
+            "media_type": "wav",
+            "streaming_mode": False,
+        }
+        request = Request(model["endpoint"], data=json.dumps(payload).encode("utf-8"),
+                          headers={"Content-Type": "application/json"}, method="POST")
+        with urlopen(request, timeout=120) as response:
+            audio = response.read()
+        descriptor, temporary_name = tempfile.mkstemp(suffix=".wav")
+        os.close(descriptor)
+        temporary = Path(temporary_name)
+        temporary.write_bytes(audio)
+        try:
+            if play_audio(temporary, volume):
+                emit("status", message="已使用本地角色音色合成。")
+                return True
+        finally:
+            temporary.unlink(missing_ok=True)
+    except Exception as error:
+        emit("status", message=f"本地角色音色暂不可用：{error}")
+    return False
+
+
+def speak_with_windows_sapi(text, volume, character_id):
+    powershell = shutil.which("powershell.exe")
+    if not powershell:
+        raise RuntimeError("找不到 Windows PowerShell，无法启动系统中文语音。")
+
+    rate_factor, _ = SPEECH_RATE.get(character_id, (1.0, 0))
+    rate = max(-10, min(10, round((rate_factor - 1.0) * 8)))
+    request = json.dumps({"text": text, "volume": volume, "rate": rate}, ensure_ascii=False)
+    environment = os.environ.copy()
+    environment["STUDY_COMPANION_TTS_REQUEST"] = request
+    script = r"""
+$ErrorActionPreference = 'Stop'
+$request = $env:STUDY_COMPANION_TTS_REQUEST | ConvertFrom-Json
+Add-Type -AssemblyName System.Speech
+$synthesizer = New-Object System.Speech.Synthesis.SpeechSynthesizer
+try {
+    $synthesizer.Volume = [Math]::Max(0, [Math]::Min(100, [int]$request.volume))
+    $synthesizer.Rate = [Math]::Max(-10, [Math]::Min(10, [int]$request.rate))
+    $voice = $synthesizer.GetInstalledVoices() |
+        Where-Object { $_.VoiceInfo.Culture.Name -like 'zh*' -or $_.VoiceInfo.Name -match 'Chinese|中文|Huihui|Tingting' } |
+        Select-Object -First 1
+    if ($voice) {
+        $synthesizer.SelectVoice($voice.VoiceInfo.Name)
+    }
+    $synthesizer.Speak([string]$request.text)
+} finally {
+    $synthesizer.Dispose()
+}
+"""
+    result = subprocess.run(
+        [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+        env=environment, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        raise RuntimeError(detail[-600:] if detail else "Windows 系统语音合成失败。")
+
+
+def listen():
+    try:
+        import numpy as np
+        import sounddevice as sd
+    except Exception as error:
+        emit("error", message=f"无法启动麦克风：{error}")
+        return 2
+
+    audio_queue = queue.Queue()
+
+    def receive_audio(data, frames, clock, status):
+        audio_queue.put(data.copy())
+
+    blocks = []
+    started_at = time.monotonic()
+    last_voice_at = None
+    speech_started = False
+    emit("status", message="正在听，请开始说话…")
+    try:
+        with sd.InputStream(samplerate=16000, channels=1, dtype="float32",
+                            blocksize=8000, callback=receive_audio):
+            while time.monotonic() - started_at < 32:
+                try:
+                    block = audio_queue.get(timeout=0.5)
+                except queue.Empty:
+                    if speech_started and time.monotonic() - last_voice_at > 1.15:
+                        break
+                    continue
+                blocks.append(block)
+                now = time.monotonic()
+                level = float(np.sqrt(np.mean(np.square(block))))
+                if level >= 0.014:
+                    last_voice_at = now
+                    if not speech_started:
+                        speech_started = True
+                        emit("status", message="检测到语音，正在记录…")
+                elif speech_started and last_voice_at is not None and now - last_voice_at > 1.15:
+                    break
+                elif not speech_started and now - started_at > 12:
+                    emit("error", message="没有检测到语音，请检查麦克风后重试。")
+                    return 1
+    except Exception as error:
+        emit("error", message=f"麦克风不可用：{error}")
+        return 1
+
+    if not speech_started or not blocks:
+        emit("error", message="没有录到可识别的语音。")
+        return 1
+
+    emit("status", message="正在本机识别…")
+    try:
+        from faster_whisper import WhisperModel
+
+        emit("status", message="正在加载本机 ASR 模型（首次使用会下载）…")
+        model = WhisperModel("base", device="cpu", compute_type="int8",
+                             download_root=str(MODEL_CACHE))
+        samples = np.concatenate(blocks, axis=0).reshape(-1)
+        segments, _ = model.transcribe(samples, beam_size=4, vad_filter=True,
+                                       condition_on_previous_text=False)
+        transcript = "".join(segment.text for segment in segments).strip()
+    except Exception as error:
+        emit("error", message=f"本机识别失败：{error}")
+        return 1
+
+    if not transcript:
+        emit("error", message="没有识别出文字，可以再说一次。")
+        return 1
+    emit("transcribed", text=transcript)
+    return 0
+
+
+def speak():
+    try:
+        request = json.loads(sys.stdin.read())
+        text = str(request.get("text", "")).strip()
+        character_id = str(request.get("characterId", "dracaena"))
+        volume = max(0, min(100, int(request.get("volume", 80))))
+        if not text:
+            return 0
+
+        official_index = str(request.get("officialIndex", "")).strip()
+        if speak_with_official_library(text, official_index, volume):
+            return 0
+        if speak_with_gpt_sovits(text, str(request.get("voiceModel", "")).strip(), volume):
+            return 0
+
+        speak_with_windows_sapi(text, volume, character_id)
+        emit("status", message="已使用 Windows 中文语音朗读。")
+    except Exception as error:
+        emit("error", message=f"本机朗读失败：{error}")
+        return 1
+    return 0
+
+
+def main():
+    if len(sys.argv) != 2:
+        emit("error", message="语音运行参数无效。")
+        return 2
+    if sys.argv[1] == "listen":
+        return listen()
+    if sys.argv[1] == "speak":
+        return speak()
+    emit("error", message="不支持的语音任务。")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

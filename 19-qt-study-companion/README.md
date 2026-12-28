@@ -1,0 +1,100 @@
+# 德蕾琪娜 · 学习陪伴
+
+基于 Qt 6.5+、Qt Quick 3D 和 C++17 的独立桌宠。桌宠可拖到屏幕角落。左键点开对话，右键可切换预设角色、导入 PMX、打开专注计时或切换置顶。Windows 托盘菜单可以打开聊天、计时和重置位置。
+
+## Windows 构建
+
+已安装的桌宠位于本目录的 `out/install/bin/StudyCompanion.exe`。运行时请保留整个 `out/install` 目录。
+
+分发时把完整安装目录压缩成 ZIP。收件人解压后运行 `bin/StudyCompanion.exe`，右键「预设角色」即可选择随包发布的模型。Qt 运行库、角色网格和贴图都放在安装目录中。聊天使用收件人自己配置的 API Key。
+
+发布包保留模型自带的说明。部分模型的说明写明「请勿二次配布」，分享含这些模型的发布包前，请确认已取得再分发许可。
+
+重新构建需要带 C++ 工作负载的 Visual Studio、CMake 3.24+ 和同架构的 Qt 6.5+ Desktop Kit（Qt Quick、Qt Quick 3D、Qt Quick Controls、Qt Network 和 Qt Widgets）。可用 Visual Studio 或 Qt Creator 打开本目录。Windows 下，CMake 的常规搜索找不到 Qt 时，会先查看本目录 `qt-kit.txt` 第一行的 Qt Kit 路径，再尝试仓库的 Qt 配置。编译后会把当前配置的 Qt DLL、插件和 QML 模块部署到 exe 旁。
+
+在本项目目录运行：
+
+```powershell
+cmake -S . -B out/build/package -A x64
+cmake --build out/build/package --config Release
+$installPath = Join-Path (Get-Location).Path 'out/install'
+cmake --install out/build/package --config Release --prefix $installPath
+& .\out\install\bin\StudyCompanion.exe
+```
+
+换电脑重新构建时，在 `qt-kit.txt` 写入该电脑上的 Qt Kit 路径，也可以通过 `-DCMAKE_PREFIX_PATH` 指定。
+
+## 3D 角色和 PMX 导入
+
+右键「预设角色」可以切换装好的角色和皮肤，程序会记住当前选择。右键「导入 3D 角色」可选本地 `.pmx`，请保留 PMX 原有的贴图目录。程序会把转换结果保存到本机应用数据目录。角色能使用哪些手势、眨眼和口型，取决于原模型提供的骨骼和表情。
+
+27 个预设对应 17 位角色，同一角色的皮肤共用设定。右键打开「模型设置」，可以编辑当前角色的设定、恢复内置版本，或在「设定来源」查看官方代理人档案、角色展示及游戏内情报的转录。内置设定包含官方性格的摘要，以及桌宠的说话方式与学习陪伴设定。
+
+预设模型按各自的皮肤、头发和衣料贴图使用卡通光照，并保留睫毛、眼部高光和半透明饰件的透明度。诺姆预设对面部贴图和大腿半透明材质做了轻微暖肤色校正。取景按身高确定缩放。带大翅膀或宽饰件的角色会自动加宽窗口。工作区太窄时，翅膀最外侧可能超出窗口。
+
+原皮 PMX 和贴图位于本项目的 `assets/local-model/pmx`。需要重新转换时，安装 Python 的 Pillow，然后在本项目目录执行：
+
+```powershell
+$qtKit = Get-Content qt-kit.txt -TotalCount 1
+python tools/prepare_avatar.py --pmx "assets/local-model/pmx/德蕾琪娜.pmx" --balsam "$qtKit/bin/balsam.exe" --output "assets/local-model/avatar"
+```
+
+转换保留原皮网格、原始贴图、骨骼和选用的 PMX 表情，并使用包里的皮肤和头发阴影渐变图。当前版本省略武器和叠在同一表面的两层 MMD 材质。源模型说明标注模型编辑为杏子酱Kyouko，模型版权归 miHoYo。原始模型和转换产物保存在本地，并由 Git 忽略。
+
+默认读取 `assets/local-model/avatar`。构建和安装会把模型放到 exe 旁的 `avatars/dracaene`。模型转换到其他目录时，用 `STUDY_COMPANION_AVATAR_DIR` 指定路径。`assets/local-model/presets` 有 `presets.json` 时，构建和安装会一并复制该目录。可用 `python tools/prepare_presets.py <已解压模型目录> assets/local-model/presets <balsam路径>` 生成预设。
+
+源代码构建需要 Python 和 Pillow 才能通过界面转换新的 PMX。制作可独立分发的版本时，可以将 `prepare_avatar.py` 与 `OfficialRampMaterial.qml`、`official-ramp.frag` 用 PyInstaller 打包成 `prepare-avatar`，然后通过 `STUDY_COMPANION_PMX_RUNTIME` 将该程序的完整输出目录安装到发布包。现成预设直接加载转换好的文件。
+
+## 接入模型
+
+右键桌宠或在聊天窗口里打开「模型设置」。支持 OpenAI 兼容的 Chat Completions 和 Responses 接口。
+
+| 配置 | 本地 Ollama | 兼容的云端服务 |
+| --- | --- | --- |
+| API 地址 | `http://127.0.0.1:11434/v1` | 服务商的 HTTPS API 地址，例如 `https://api.openai.com/v1` |
+| 模型名称 | 从 `ollama list` 复制准确的名称 | 服务商 API 提供的模型 ID |
+| API Key | 留空 | 填入服务商的 Key |
+
+使用 Chat Completions 时可填写 API 基础地址，或以 `/chat/completions` 结尾的完整地址。若 Codex 的 `wire_api` 为 `responses`，在其 `base_url` 后加 `/responses`，模型名称填写 Codex 配置里的 `model`。
+
+Windows 版把界面填写的 Key 保存在当前 Windows 用户的本机凭据管理器中，并按接口地址分别保存。重启后可直接使用。在「模型设置」勾选「移除此地址的 Key」并保存即可删除该凭据。临时启动时也可通过 `STUDY_COMPANION_API_KEY` 环境变量为当前进程提供 Key。
+
+模型名称、地址、角色设定和桌宠选项保存在普通本机设置中。对话记录与模型上下文保存在本机设置，可导出 Markdown 或文本。上下文页展示最近一次请求实际发送的系统设定和对话消息。Token 页显示接口返回的精确用量，服务未返回用量时标注为估算，并按角色累计输入和输出。`.env`、密钥文件和本地构建产物已加入 Git 忽略规则。请通过「模型设置」输入 Key。
+
+可在本项目目录运行 `python tools/check_git_secrets.py` 扫描将纳入版本控制的本地文件，或追加 `history` 扫描本机已有提交。运行 `python tools/check_git_secrets.py install` 安装本地 `pre-push` 检查。它会检查即将推送的提交中的本项目文件，识别常见密钥格式、私密文件名和本项目在 Windows 凭据管理器中保存的 Key，发现匹配时只报告文件名。
+
+聊天发送时会携带当前角色的设定、与该角色最近八轮成功的对话和这条消息。切换到另一位角色会结束进行中的请求，并恢复本次运行中与新角色的对话。支持请求取消、失败重试和超时提示。未配置模型时，桌宠和专注计时仍可使用。
+
+## 语音输入和朗读
+
+聊天窗口提供本机听写、逐条朗读和自动朗读。首次点击「构建语音」会创建便携 Python 3.11 环境并安装 faster-whisper 和音频组件。Whisper base ASR 模型在第一次听写时按需下载，之后听写在本机 CPU 上完成。朗读优先匹配角色原声，其他句子使用 Windows SAPI 中已安装的中文语音。聊天窗口的音量滑块控制两种播放音量，并在本机记住设置。也可从项目目录运行 `tools/build_voice_runtime.bat` 构建环境。语音环境默认安装在程序旁的 `voice-runtime` 目录。
+
+此构建流程参考了 [AnimeWwise 2026.12.20 的便携运行时启动方式](https://github.com/sshd-123/AnimeWwise-Dialogue-mapping-version/releases/tag/AnimeWwise-Dialogue_mapping_version-by_sshd_2026.12.20)。
+
+聊天窗口的「接入游戏原声」会整理 AnimeWwise 提取目录里的音频和同名 `.txt` 台词，生成 `index.json` 与 GPT-SoVITS 格式的 `dataset.list`。索引使用语音库内的相对路径，整理时会把 WAV 或可转换的 WEM 放进语音库，因此移动程序目录后仍能播放。已配置角色映射时会按角色筛选音频；若该角色没有路径映射，请选择 AnimeWwise 输出中该角色自己的子目录。回复与原台词完全匹配时优先播放游戏原声。准备好本地 GPT-SoVITS HTTP 服务后，可以把生成的 `voice-model.example.json` 复制为 `voice-model.json`，未命中的新句子会交给角色音色模型合成，最后才回退到 Windows SAPI。私人 Release 可用 `-DSTUDY_COMPANION_VOICE_LIBRARY=本机语音库目录` 将本机语音一并安装到程序旁的 `voice-library`。公开分发版不应包含提取出的游戏音频或训练模型，官方音频和训练模型请只在你有权使用的本机目录保存。
+
+## 本机学习记忆、项目维护和音色训练准备
+
+在聊天中以「记住」或「以后请记得」开头的话会存成本机角色偏好，最多保留 24 条。后续对话会把相关偏好加入模型上下文，密钥、密码和访问令牌不会写入记忆。
+
+说「帮我新增功能」「修复项目」或「自我维护」会调用本机 Codex CLI 的现有配置，在桌宠项目目录里检查、修改、构建和测试。聊天窗口的「项目维护」按钮也能把输入框中的任务交给 Codex。任务在本机运行，保留 Codex CLI 自己的授权和沙盒设置。
+
+说「训练音色」或点击「准备音色训练」会把当前角色随包原声解码为 WAV，并生成 `dataset.list` 和 GPT-SoVITS 示例配置。点击「打开 GPT-SoVITS 训练器」会在程序目录旁准备官方 Windows 整合包，将角色数据复制到其项目目录并启动 WebUI，训练清单会预先填入。WebUI 的 `1-GPT-SoVITS-TTS` 页先运行 `1A` 的训练集格式化，再在 `1B` 依次执行 SoVITS 和 GPT 训练。整合包和训练结果保存在程序目录的 `gpt-sovits` 中，复制整个项目目录到另一台电脑即可继续使用。首次准备需要联网下载约 6.8 GB 整合包，目标磁盘需留出约 12 GB 空间。GPT-SoVITS v3 LoRA 官方建议至少 8 GB 显存，因此这台 4 GB 显存的 RTX 3050 Laptop 可准备数据和打开 WebUI，GPU 微调需在显存更大的电脑完成。六条包含铃/哲分支占位符的台词会从训练集排除，避免把未实际说出的文字当成标签。
+
+提问后，角色会歪头思考，头顶提示会显示「正在思考」或「正在整理回答」。模型可在答复中提供一句给用户看的答题要点，桌宠会把它短暂显示在头顶。模型判断解答正确、部分正确、需要纠正或还需确认时，角色会配合不同的表情和动作。普通提问使用自然的回答动作。
+
+## 专注和角色素材
+
+- 专注默认为 25 分钟，可设为 1–180 分钟。到点时桌宠会提示，Windows 支持托盘提醒时也会发出通知。
+- 已连接模型时，到点后会把学习目标作为上下文生成一个复盘问题。若当时正在等待上一条回复，聊天窗口会保留「复盘」按钮供稍后发送。
+- 每位内置角色有各自的站姿、待机小动作、思考、答复和庆祝表现。点击角色会回应并打开对话，鼠标在发顶稍停也会得到相应的反应。拖动时会微屈手臂，松开时会回稳。右键「预览动作」可单独试动作。
+- 右键角色启用「游戏陪玩模式」后，角色窗会保持置顶且不抢键盘焦点，适合与窗口化或无边框游戏同时显示。独占全屏由游戏直接控制显示层时，Windows 不保证外部窗口能覆盖它。
+- 对话动作会按反馈轮次交替使用左右手，答复时会在递出、确认、收回和思考手势之间错开时序，手腕、手指和肩肘保持延迟与回弹，避免每次回复都重复同一套抬手动作。
+- 反应层新增捂嘴惊讶、歪头疑惑、叉腰得意、抱臂生气、害羞捂脸、思考托腮、挥手、欢呼、害怕后退、打哈欠、摊手、探头、挠头、鼓掌、比心、指人和双手合十。单击、双击、长按、拖拽、右键、悬停和长时间空闲会进入不同变体，完整组合说明见 `docs/animation-action-library.md`。模型没有独立眉毛或红晕键时，使用眼球、眼睑、头部补偿、笑眼和口型通道替代。
+- 待机会在两脚之间缓慢换重心，膝盖微屈，手指和手腕会偶尔放松。点头、思考和对话手势会带动腰、胸和肩。支持腿部骨骼的模型会把两脚的位置固定在原地，由髋、膝和踝配合完成换重心。
+- 右键「角色大小」可在 70% 到 175% 之间选择尺寸，重启后继续使用所选尺寸。
+- 3D 版用 Qt Quick 3D 实时渲染原皮 PMX。腰和脊柱先带动重心，肩、肘、手腕、手指和头部依次响应并带回弹。鼠标在桌宠窗口外也能引导她的视线，眼睛先跟随，头部随后轻转。拖动桌宠或打开右键菜单时暂停跟随，专注时跟随幅度会减小。口型根据回复文字和标点估算，沿用 PMX 自带的张口、扁口和圆口形状。
+
+[官方代理人档案](https://zzz.mihoyo.com/news/167018) · [剧情正面对话](https://www.bilibili.com/video/BV1iB1kzjE2W/) · [剧情抬手参考](https://www.bilibili.com/video/BV1UgCjzQEoj/) · [小挽昼比耶](https://www.bilibili.com/video/BV1jw1dzEEZr/)
+
+交互参考见 [Desktop Mate](https://store.steampowered.com/app/3301060/Desktop_Mate/)、[Live2D Cubism 示例](https://github.com/Live2D/CubismWebSamples/blob/develop/Samples/TypeScript/Demo/src/lapplive2dmanager.ts) 和 [VPet 的触碰动作](https://github.com/LorisYounger/VPet/blob/main/VPet-Simulator.Core/Display/MainDisplay.cs)。

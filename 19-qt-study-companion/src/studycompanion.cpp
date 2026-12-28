@@ -1,0 +1,1441 @@
+#include "studycompanion.h"
+#include "localcredentials.h"
+
+#include <QCursor>
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcessEnvironment>
+#include <QRegularExpression>
+#include <QScreen>
+#include <QStandardPaths>
+#include <QTextStream>
+#include <QVariantMap>
+
+namespace
+{
+constexpr int MaxInput = 4000;
+constexpr int MaxTranscriptEntries = 80;
+constexpr int MaxHistoryMessages = 16;
+constexpr int MaxHistoryMessageChars = 4000;
+constexpr QLatin1StringView ReplyMarker("[[pet]]");
+
+struct ReplyFeedback {
+    QString tone;
+    QString summary;
+};
+
+ReplyFeedback parseReplyFeedback(const QString &line, const QString &key)
+{
+    if (!line.startsWith(ReplyMarker))
+        return {};
+    const auto data = QJsonDocument::fromJson(line.sliced(ReplyMarker.size()).trimmed().toUtf8()).object();
+    QString tone = data.value(QStringLiteral("tone")).toString();
+    if (tone != QStringLiteral("correct") && tone != QStringLiteral("partial")
+        && tone != QStringLiteral("incorrect") && tone != QStringLiteral("clarify"))
+        tone.clear();
+    QString summary = data.value(QStringLiteral("summary")).toString();
+    if (!key.isEmpty())
+        summary.replace(key, QStringLiteral("••••"));
+    return {tone, summary.simplified().left(48)};
+}
+
+QJsonObject message(const QString &role, const QString &text)
+{
+    return {{QStringLiteral("role"), role}, {QStringLiteral("content"), text}};
+}
+
+QDir avatarDirectory()
+{
+    return QDir(QCoreApplication::applicationDirPath() + QStringLiteral("/avatars"));
+}
+
+QUrl presetRig(const QString &id)
+{
+    const QString relative = id.isEmpty() ? QStringLiteral("dracaene/OfficialRig.qml")
+                                         : QStringLiteral("presets/") + id + QStringLiteral("/OfficialRig.qml");
+    const QString path = avatarDirectory().filePath(relative);
+    return QFileInfo(path).isFile() ? QUrl::fromLocalFile(path) : QUrl();
+}
+
+QString personaKey(const QString &characterId)
+{
+    return QStringLiteral("characters/") + characterId + QStringLiteral("/persona");
+}
+
+QString memoryKey(const QString &characterId)
+{
+    return QStringLiteral("agent/memory/%1").arg(characterId);
+}
+
+QString projectDirectory()
+{
+    QDir directory(QCoreApplication::applicationDirPath());
+    for (int depth = 0; depth < 9 && directory.cdUp(); ++depth) {
+        if (QFileInfo(directory.filePath(QStringLiteral("CMakeLists.txt"))).isFile()
+            && QFileInfo(directory.filePath(QStringLiteral("src/studycompanion.cpp"))).isFile())
+            return directory.absolutePath();
+    }
+    return {};
+}
+
+QString sanitizedAgentText(QString text)
+{
+    text.replace(QRegularExpression(QStringLiteral(R"((sk-[A-Za-z0-9_-]{12,}))")), QStringLiteral("••••"));
+    return text.trimmed();
+}
+
+}
+
+StudyCompanion::StudyCompanion(QObject *parent)
+    : QObject(parent),
+      m_baseUrl(m_settings.value(QStringLiteral("model/baseUrl"),
+                                 QStringLiteral("http://127.0.0.1:11434/v1")).toString()),
+      m_model(m_settings.value(QStringLiteral("model/name")).toString()),
+      m_apiKey(qEnvironmentVariable("STUDY_COMPANION_API_KEY").trimmed()),
+      m_alwaysOnTop(m_settings.value(QStringLiteral("pet/alwaysOnTop"), true).toBool()),
+      m_gameCompanionMode(m_settings.value(QStringLiteral("pet/gameCompanionMode"), false).toBool()),
+      m_autoSpeak(m_settings.value(QStringLiteral("voice/autoSpeak"), true).toBool()),
+      m_voiceVolume(qBound(0, m_settings.value(QStringLiteral("voice/volume"), 80).toInt(), 100)),
+      m_avatarSize(qBound(70, m_settings.value(QStringLiteral("pet/sizePercent"), 100).toInt(), 175)),
+      m_focusMinutes(qBound(1, m_settings.value(QStringLiteral("focus/minutes"), 25).toInt(), 180))
+{
+    const QUrl endpoint = ModelClient::endpointFor(m_baseUrl);
+    if (!ModelClient::canSendKeyTo(endpoint))
+        m_apiKey.clear();
+    else if (m_apiKey.isEmpty())
+        m_apiKey = LocalCredentials::read(endpoint);
+
+    const auto legacyPersona = tr("你是德蕾琪娜·挽昼，来自《绝区零》的同人桌面学习陪伴。"
+                                  "日常用中文，语气亲近俏皮，简短自然地和我聊天。"
+                                  "遇到技术问题，先给一个具体的小例子，再解释关键点。"
+                                  "专注结束时，围绕这轮目标问一个容易回答的复盘问题。"
+                                  "如果目标是空的，就问我这轮有什么收获。");
+    const auto previousDefault = tr("你是德蕾琪娜·挽昼，来自《绝区零》的同人桌面学习陪伴。"
+                                    "你认真、坦率、关心别人，平时说话清楚有礼，偶尔会一本正经地开个小玩笑。"
+                                    "遇到分心时可以俏皮地提醒一句。对方完成目标时，先肯定具体的进步，再轻松地庆祝。"
+                                    "用中文简短自然地聊天。遇到技术问题，先给一个具体的小例子，再解释关键点。"
+                                    "专注结束时，围绕目标问一个好回答的复盘问题。目标为空时，问我这轮有什么收获。");
+    const QString oldPersona = m_settings.value(QStringLiteral("model/persona")).toString().trimmed();
+    const QString defaultKey = personaKey(QStringLiteral("dracaena"));
+    if (!oldPersona.isEmpty() && oldPersona != legacyPersona && oldPersona != previousDefault
+        && !m_settings.contains(defaultKey))
+        m_settings.setValue(defaultKey, oldPersona);
+    m_settings.remove(QStringLiteral("model/persona"));
+
+    QFile profiles(QStringLiteral(":/assets/character-profiles.json"));
+    if (profiles.open(QIODevice::ReadOnly)) {
+        m_profiles = QJsonDocument::fromJson(profiles.readAll()).object();
+        for (auto it = m_profiles.constBegin(); it != m_profiles.constEnd(); ++it) {
+            for (const auto &preset : it.value().toObject().value(QStringLiteral("presets")).toArray())
+                m_presetCharacters.insert(preset.toString(), it.key());
+        }
+    }
+
+    m_settings.remove(QStringLiteral("pet/sprite"));
+    QFile catalog(avatarDirectory().filePath(QStringLiteral("presets/presets.json")));
+    if (catalog.open(QIODevice::ReadOnly)) {
+        const auto entries = QJsonDocument::fromJson(catalog.readAll()).array();
+        for (const auto &entry : entries) {
+            const auto preset = entry.toObject();
+            const auto id = preset.value(QStringLiteral("id")).toString();
+            const auto name = preset.value(QStringLiteral("name")).toString();
+            if (id.startsWith(QStringLiteral("preset-")) && QFileInfo(id).fileName() == id
+                && !name.isEmpty() && !presetRig(id).isEmpty())
+                m_avatarPresets.append(preset.toVariantMap());
+        }
+    }
+    const QString savedPreset = m_settings.value(QStringLiteral("pet/preset")).toString();
+    for (const auto &entry : m_avatarPresets) {
+        if (entry.toMap().value(QStringLiteral("id")).toString() == savedPreset) {
+            m_selectedPreset = savedPreset;
+            break;
+        }
+    }
+    const QString importedFolder = m_settings.value(QStringLiteral("pet/importedAvatar")).toString();
+    if (importedFolder.startsWith(QStringLiteral("pmx-")) && QFileInfo(importedFolder).fileName() == importedFolder) {
+        const QString rig = QDir(AvatarImporter::storagePath()).filePath(importedFolder + QStringLiteral("/OfficialRig.qml"));
+        if (QFileInfo(rig).isFile())
+            m_customAvatarRig = QUrl::fromLocalFile(rig);
+    }
+    m_characterId = selectedCharacter();
+    connect(&m_avatarImporter, &AvatarImporter::busyChanged, this, &StudyCompanion::importingAvatarChanged);
+    connect(&m_avatarImporter, &AvatarImporter::failed, this, &StudyCompanion::avatarImportFailed);
+    connect(&m_avatarImporter, &AvatarImporter::prepared, this, [this](const QUrl &rig) {
+        m_pendingAvatarRig = rig;
+        emit avatarRigChanged();
+    });
+
+    connect(&m_client, &ModelClient::busyChanged, this, &StudyCompanion::busyChanged);
+    connect(&m_client, &ModelClient::tokenUsageReceived, this,
+            [this](int inputTokens, int outputTokens, int) {
+        m_inputTokens = qMax(0, inputTokens);
+        m_outputTokens = qMax(0, outputTokens);
+        m_usageEstimated = false;
+        m_usageReportedForCurrentReply = true;
+        emit usageChanged();
+    });
+    connect(&m_client, &ModelClient::succeeded, this, &StudyCompanion::finishReply);
+    connect(&m_client, &ModelClient::failed, this, &StudyCompanion::failReply);
+    connect(&m_client, &ModelClient::publicOutput, this, [this](const QString &delta) {
+        if (m_publicPrefix.contains(u'\n'))
+            return;
+        m_publicPrefix += delta;
+        const auto lineEnd = m_publicPrefix.indexOf(u'\n');
+        const auto feedback = lineEnd < 0 ? ReplyFeedback{} : parseReplyFeedback(m_publicPrefix.left(lineEnd), m_apiKey);
+        setReplyFeedback(Writing, {}, feedback.summary);
+    });
+
+    m_focusTimer.setInterval(200);
+    connect(&m_focusTimer, &QTimer::timeout, this, &StudyCompanion::tick);
+    connect(&m_voiceProcess, &QProcess::readyReadStandardOutput,
+            this, &StudyCompanion::handleVoiceOutput);
+    connect(&m_voiceProcess, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus) {
+        handleVoiceOutput();
+        const QString error = QString::fromUtf8(m_voiceProcess.readAllStandardError()).trimmed();
+        if (exitCode != 0) {
+            if (!error.isEmpty()) {
+                setVoiceStatus(error.left(240));
+            } else if (m_voiceStatus == tr("正在朗读…") || m_voiceStatus == tr("正在听…")) {
+                setVoiceStatus(tr("语音进程异常结束，退出码 %1。").arg(exitCode));
+            }
+        } else if (m_voiceMode == QStringLiteral("listen") && m_voiceStatus == tr("正在听…")) {
+            setVoiceStatus(tr("没有识别到语音。"));
+        } else if (m_voiceMode == QStringLiteral("speak")) {
+            setVoiceStatus(tr("朗读完成。"));
+        }
+        m_voiceMode.clear();
+        emit voiceChanged();
+    });
+    connect(&m_voiceBuilder, &QProcess::readyReadStandardOutput, this, [this] {
+        const QString output = QString::fromUtf8(m_voiceBuilder.readAllStandardOutput()).trimmed();
+        if (!output.isEmpty())
+            setVoiceStatus(output.section(u'\n', -1).left(240));
+    });
+    connect(&m_voiceBuilder, &QProcess::readyReadStandardError, this, [this] {
+        const QString output = QString::fromUtf8(m_voiceBuilder.readAllStandardError()).trimmed();
+        if (!output.isEmpty())
+            setVoiceStatus(output.section(u'\n', -1).left(240));
+    });
+    connect(&m_voiceBuilder, &QProcess::finished, this, [this](int, QProcess::ExitStatus) {
+        const bool ready = voiceRuntimeReady();
+        setVoiceStatus(ready ? tr("语音环境已就绪。")
+                             : tr("语音环境构建失败，查看构建日志后重试。"));
+        emit voiceChanged();
+    });
+    connect(&m_voiceIndexer, &QProcess::readyReadStandardOutput, this, [this] {
+        const QString output = QString::fromUtf8(m_voiceIndexer.readAllStandardOutput()).trimmed();
+        if (!output.isEmpty())
+            setVoiceStatus(output.section(u'\n', -1).left(240));
+    });
+    connect(&m_voiceIndexer, &QProcess::readyReadStandardError, this, [this] {
+        const QString output = QString::fromUtf8(m_voiceIndexer.readAllStandardError()).trimmed();
+        if (!output.isEmpty())
+            setVoiceStatus(output.section(u'\n', -1).left(240));
+    });
+    connect(&m_voiceIndexer, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus) {
+        refreshOfficialVoice();
+        if (exitCode == 0 && officialVoiceReady())
+            setVoiceStatus(tr("已接入 %1 条游戏原声台词。").arg(m_officialVoiceClipCount));
+        else
+            setVoiceStatus(tr("官方语音索引失败，请检查提取目录和同名台词文本。"));
+        emit voiceChanged();
+    });
+    connect(&m_voiceTrainerProcess, &QProcess::readyReadStandardOutput, this, [this] {
+        const QStringList lines = QString::fromUtf8(m_voiceTrainerProcess.readAllStandardOutput())
+            .split(u'\n', Qt::SkipEmptyParts);
+        if (!lines.isEmpty())
+            m_voiceTrainerStatus = lines.last().trimmed().left(240);
+        emit voiceTrainerChanged();
+    });
+    connect(&m_voiceTrainerProcess, &QProcess::readyReadStandardError, this, [this] {
+        const QString detail = QString::fromUtf8(m_voiceTrainerProcess.readAllStandardError()).trimmed();
+        if (!detail.isEmpty() && m_voiceTrainerProcess.state() == QProcess::NotRunning)
+            m_voiceTrainerStatus = detail.right(240);
+        emit voiceTrainerChanged();
+    });
+    connect(&m_voiceTrainerProcess, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus status) {
+        const QString error = QString::fromUtf8(m_voiceTrainerProcess.readAllStandardError()).trimmed();
+        if (exitCode == 0 && status == QProcess::NormalExit) {
+            if (m_voiceTrainerStatus.isEmpty())
+                m_voiceTrainerStatus = tr("训练数据与 GPT-SoVITS 已准备完成。");
+        } else {
+            m_voiceTrainerStatus = error.isEmpty()
+                ? tr("GPT-SoVITS 准备失败，退出码 %1。").arg(exitCode)
+                : error.right(240);
+        }
+        emit voiceTrainerChanged();
+    });
+    connect(&m_voiceTrainerProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
+        m_voiceTrainerStatus = tr("无法启动本机 GPT-SoVITS 准备流程：%1").arg(m_voiceTrainerProcess.errorString());
+        emit voiceTrainerChanged();
+    });
+    connect(&m_agentProcess, &QProcess::readyReadStandardOutput,
+            this, &StudyCompanion::readAgentOutput);
+    connect(&m_agentProcess, &QProcess::readyReadStandardError, this, [this] {
+        const QString detail = sanitizedAgentText(QString::fromUtf8(m_agentProcess.readAllStandardError()));
+        if (!detail.isEmpty())
+            m_agentStatus = detail.right(220);
+        emit agentChanged();
+    });
+    connect(&m_agentProcess, &QProcess::started, this, [this] {
+        if (!m_agentPrompt.isEmpty()) {
+            m_agentProcess.write(m_agentPrompt.toUtf8());
+            m_agentProcess.write("\n");
+            m_agentProcess.closeWriteChannel();
+            m_agentPrompt.clear();
+        }
+    });
+    connect(&m_agentProcess, &QProcess::finished, this, &StudyCompanion::finishAgentTask);
+    connect(&m_agentProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        m_agentBusy = false;
+        m_agentPrompt.clear();
+        m_agentStatus = tr("本机任务进程启动失败：%1").arg(m_agentProcess.errorString());
+        emit agentChanged();
+        emit busyChanged();
+    });
+    m_totalInputTokens = m_settings.value(QStringLiteral("usage/%1/input").arg(m_characterId)).toInt();
+    m_totalOutputTokens = m_settings.value(QStringLiteral("usage/%1/output").arg(m_characterId)).toInt();
+    if (!restoreConversation(m_characterId))
+        greet();
+    m_voiceStatus = voiceRuntimeReady() ? tr("本机语音可用。") : tr("语音环境尚未构建。点击「语音」开始构建。");
+    refreshOfficialVoice();
+}
+
+QString StudyCompanion::baseUrl() const { return m_baseUrl; }
+QString StudyCompanion::model() const { return m_model; }
+QString StudyCompanion::persona() const
+{
+    const QString custom = m_settings.value(personaKey(m_characterId)).toString().trimmed();
+    return custom.isEmpty() ? defaultPersona() : custom;
+}
+bool StudyCompanion::hasApiKey() const { return !m_apiKey.isEmpty(); }
+bool StudyCompanion::localKeyStorage() const { return LocalCredentials::available(); }
+bool StudyCompanion::configured() const
+{
+    const QUrl endpoint = ModelClient::endpointFor(m_baseUrl);
+    return !m_model.isEmpty() && !endpoint.isEmpty()
+        && (m_apiKey.isEmpty() || ModelClient::canSendKeyTo(endpoint));
+}
+QUrl StudyCompanion::avatarRig() const
+{
+    if (!m_pendingAvatarRig.isEmpty())
+        return m_pendingAvatarRig;
+    if (!m_customAvatarRig.isEmpty())
+        return m_customAvatarRig;
+    return presetRig(m_selectedPreset);
+}
+bool StudyCompanion::importingAvatar() const { return m_avatarImporter.busy(); }
+bool StudyCompanion::customAvatar() const { return !m_customAvatarRig.isEmpty() || !m_selectedPreset.isEmpty(); }
+QString StudyCompanion::selectedPreset() const { return m_customAvatarRig.isEmpty() ? m_selectedPreset : QString(); }
+QVariantList StudyCompanion::avatarPresets() const { return m_avatarPresets; }
+QString StudyCompanion::avatarName() const
+{
+    if (!m_customAvatarRig.isEmpty())
+        return tr("自定义角色");
+    for (const auto &entry : m_avatarPresets) {
+        const auto preset = entry.toMap();
+        if (preset.value(QStringLiteral("id")).toString() == m_selectedPreset)
+            return preset.value(QStringLiteral("name")).toString();
+    }
+    return tr("德蕾琪娜");
+}
+
+QString StudyCompanion::selectedCharacter() const
+{
+    if (!m_customAvatarRig.isEmpty())
+        return QFileInfo(m_customAvatarRig.toLocalFile()).dir().dirName();
+    const QString preset = m_selectedPreset.isEmpty() ? QStringLiteral("default") : m_selectedPreset;
+    return m_presetCharacters.value(preset, preset);
+}
+
+QString StudyCompanion::characterId() const { return m_characterId; }
+
+QString StudyCompanion::characterName() const
+{
+    const auto name = m_profiles.value(m_characterId).toObject().value(QStringLiteral("name")).toString();
+    return name.isEmpty() ? avatarName() : name;
+}
+
+QVariantList StudyCompanion::characterSources() const
+{
+    QVariantList sources;
+    const auto profile = m_profiles.value(m_characterId).toObject();
+    for (const auto &entry : profile.value(QStringLiteral("sources")).toArray()) {
+        const auto source = entry.toObject();
+        const QString post = source.value(QStringLiteral("post")).toString();
+        const QString archive = source.value(QStringLiteral("archive")).toString();
+        const bool official = !post.isEmpty();
+        const QUrl url(official ? QStringLiteral("https://www.miyoushe.com/zzz/article/") + post
+                                : QStringLiteral("https://wiki.biligame.com/zzz/") + archive + QStringLiteral("#详细情报"));
+        sources.append(QVariantMap{{QStringLiteral("title"), source.value(QStringLiteral("title")).toString()},
+                                   {QStringLiteral("url"), url},
+                                   {QStringLiteral("official"), official}});
+    }
+    return sources;
+}
+
+void StudyCompanion::updateCharacter()
+{
+    const QString next = selectedCharacter();
+    if (next == m_characterId)
+        return;
+
+    if (busy()) {
+        const auto bubble = m_chat.isEmpty() ? QVariantMap{} : m_chat.last().toMap();
+        if (bubble.value(QStringLiteral("kind")).toString() == QStringLiteral("user")
+            && bubble.value(QStringLiteral("text")).toString() == m_pendingInput)
+            m_chat.removeLast();
+        m_client.cancel();
+    }
+    saveConversation(m_characterId);
+    m_characterId = next;
+    m_retryInput.clear();
+    m_publicPrefix.clear();
+    setError({});
+    setReplyFeedback(NoReply);
+    refreshOfficialVoice();
+    emit characterChanged();
+    emit settingsChanged();
+    emit voiceChanged();
+    if (!restoreConversation(next))
+        greet();
+}
+
+bool StudyCompanion::restoreConversation(const QString &characterId)
+{
+    m_requestContext.clear();
+    m_contextTokenEstimate = 0;
+    const QString usageKey = QStringLiteral("usage/%1/").arg(characterId);
+    m_inputTokens = m_settings.value(usageKey + QStringLiteral("lastInput")).toInt();
+    m_outputTokens = m_settings.value(usageKey + QStringLiteral("lastOutput")).toInt();
+    m_usageEstimated = m_settings.value(usageKey + QStringLiteral("estimated"), true).toBool();
+    m_totalInputTokens = m_settings.value(usageKey + QStringLiteral("input")).toInt();
+    m_totalOutputTokens = m_settings.value(usageKey + QStringLiteral("output")).toInt();
+    const auto cached = m_conversations.find(characterId);
+    if (cached != m_conversations.end()) {
+        m_chat = cached->chat;
+        m_history = cached->history;
+    } else {
+        const QString key = QStringLiteral("conversations/%1/").arg(characterId);
+        m_chat = m_settings.value(key + QStringLiteral("transcript")).toList();
+        m_history = QJsonArray::fromVariantList(m_settings.value(key + QStringLiteral("context")).toList());
+        if (m_chat.isEmpty() && m_history.isEmpty())
+            return false;
+        m_conversations.insert(characterId, {m_chat, m_history});
+    }
+    m_requestContext = m_settings.value(QStringLiteral("conversations/%1/requestContext").arg(characterId)).toList();
+
+    for (const auto &entry : m_requestContext)
+        m_contextTokenEstimate += estimateTokens(entry.toMap().value(QStringLiteral("content")).toString());
+    emit chatChanged();
+    emit contextChanged();
+    emit usageChanged();
+    return true;
+}
+
+void StudyCompanion::saveConversation(const QString &characterId)
+{
+    if (characterId.isEmpty())
+        return;
+    m_conversations.insert(characterId, {m_chat, m_history});
+    const QString key = QStringLiteral("conversations/%1/").arg(characterId);
+    m_settings.setValue(key + QStringLiteral("transcript"), m_chat);
+    m_settings.setValue(key + QStringLiteral("context"), m_history.toVariantList());
+    m_settings.setValue(key + QStringLiteral("requestContext"), m_requestContext);
+    const QString usageKey = QStringLiteral("usage/%1/").arg(characterId);
+    m_settings.setValue(usageKey + QStringLiteral("lastInput"), m_inputTokens);
+    m_settings.setValue(usageKey + QStringLiteral("lastOutput"), m_outputTokens);
+    m_settings.setValue(usageKey + QStringLiteral("estimated"), m_usageEstimated);
+}
+
+int StudyCompanion::estimateTokens(const QString &text)
+{
+    int tokens = 0;
+    int asciiRun = 0;
+    for (const QChar character : text) {
+        if (character.unicode() <= 0x7f) {
+            ++asciiRun;
+        } else {
+            tokens += (asciiRun + 3) / 4;
+            asciiRun = 0;
+            ++tokens;
+        }
+    }
+    return tokens + (asciiRun + 3) / 4;
+}
+
+QVariantList StudyCompanion::chat() const { return m_chat; }
+QVariantList StudyCompanion::requestContext() const { return m_requestContext; }
+int StudyCompanion::contextTokenEstimate() const { return m_contextTokenEstimate; }
+int StudyCompanion::inputTokens() const { return m_inputTokens; }
+int StudyCompanion::outputTokens() const { return m_outputTokens; }
+int StudyCompanion::totalInputTokens() const { return m_totalInputTokens; }
+int StudyCompanion::totalOutputTokens() const { return m_totalOutputTokens; }
+bool StudyCompanion::usageEstimated() const { return m_usageEstimated; }
+bool StudyCompanion::busy() const { return m_client.busy() || m_agentBusy; }
+QString StudyCompanion::chatError() const { return m_chatError; }
+bool StudyCompanion::canRetry() const { return !m_retryInput.isEmpty(); }
+StudyCompanion::ReplyStage StudyCompanion::replyStage() const { return m_replyStage; }
+QString StudyCompanion::replyTone() const { return m_replyTone; }
+QString StudyCompanion::replySummary() const { return m_replySummary; }
+bool StudyCompanion::alwaysOnTop() const { return m_alwaysOnTop; }
+bool StudyCompanion::gameCompanionMode() const { return m_gameCompanionMode; }
+int StudyCompanion::avatarSize() const { return m_avatarSize; }
+bool StudyCompanion::focusing() const { return m_focusDeadline.isValid(); }
+bool StudyCompanion::reviewPending() const { return m_reviewPending; }
+int StudyCompanion::remainingSeconds() const { return m_remainingSeconds; }
+int StudyCompanion::totalSeconds() const { return m_totalSeconds; }
+int StudyCompanion::focusMinutes() const { return m_focusMinutes; }
+QString StudyCompanion::focusGoal() const { return m_focusGoal; }
+bool StudyCompanion::autoSpeak() const { return m_autoSpeak; }
+int StudyCompanion::voiceVolume() const { return m_voiceVolume; }
+bool StudyCompanion::voiceRuntimeReady() const
+{
+    const QDir appDirectory(QCoreApplication::applicationDirPath());
+    return QFileInfo(appDirectory.filePath(QStringLiteral("voice-runtime/python.exe"))).isFile()
+        && QFileInfo(appDirectory.filePath(QStringLiteral("voice-runtime/voice_runtime.py"))).isFile();
+}
+bool StudyCompanion::voiceBusy() const { return m_voiceProcess.state() != QProcess::NotRunning; }
+bool StudyCompanion::voiceBuildBusy() const { return m_voiceBuilder.state() != QProcess::NotRunning; }
+bool StudyCompanion::voiceListening() const { return m_voiceMode == QStringLiteral("listen"); }
+bool StudyCompanion::voiceSpeaking() const { return m_voiceMode == QStringLiteral("speak"); }
+QString StudyCompanion::voiceStatus() const { return m_voiceStatus; }
+QString StudyCompanion::officialVoiceIndexPath() const
+{
+    const QDir appDirectory(QCoreApplication::applicationDirPath());
+    return appDirectory.filePath(QStringLiteral("voice-library/%1/index.json").arg(m_characterId));
+}
+QString StudyCompanion::officialVoiceModelPath() const
+{
+    const QDir appDirectory(QCoreApplication::applicationDirPath());
+    return appDirectory.filePath(QStringLiteral("voice-library/%1/voice-model.json").arg(m_characterId));
+}
+bool StudyCompanion::officialVoiceReady() const
+{
+    return QFileInfo(officialVoiceIndexPath()).isFile();
+}
+int StudyCompanion::officialVoiceClipCount() const { return m_officialVoiceClipCount; }
+bool StudyCompanion::agentBusy() const { return m_agentBusy; }
+QString StudyCompanion::agentStatus() const { return m_agentStatus; }
+bool StudyCompanion::officialVoiceBuildBusy() const
+{
+    return m_voiceIndexer.state() != QProcess::NotRunning;
+}
+bool StudyCompanion::voiceTrainerBusy() const
+{
+    return m_voiceTrainerProcess.state() != QProcess::NotRunning;
+}
+QString StudyCompanion::voiceTrainerStatus() const { return m_voiceTrainerStatus; }
+
+void StudyCompanion::refreshOfficialVoice()
+{
+    m_officialVoiceClipCount = 0;
+    QFile file(officialVoiceIndexPath());
+    if (file.open(QIODevice::ReadOnly))
+        m_officialVoiceClipCount = QJsonDocument::fromJson(file.readAll()).object()
+            .value(QStringLiteral("clipCount")).toInt();
+}
+
+void StudyCompanion::setAutoSpeak(bool enabled)
+{
+    if (m_autoSpeak == enabled)
+        return;
+    m_autoSpeak = enabled;
+    m_settings.setValue(QStringLiteral("voice/autoSpeak"), enabled);
+    emit voiceChanged();
+}
+
+void StudyCompanion::setVoiceVolume(int percent)
+{
+    const int volume = qBound(0, percent, 100);
+    if (m_voiceVolume == volume)
+        return;
+    m_voiceVolume = volume;
+    m_settings.setValue(QStringLiteral("voice/volume"), volume);
+    emit voiceChanged();
+}
+
+void StudyCompanion::setVoiceStatus(const QString &status)
+{
+    if (m_voiceStatus == status)
+        return;
+    m_voiceStatus = status;
+    emit voiceChanged();
+}
+
+void StudyCompanion::startVoiceProcess(const QString &mode, const QString &text)
+{
+    if (!voiceRuntimeReady()) {
+        setVoiceStatus(tr("语音环境尚未构建。点击「语音」开始构建。"));
+        return;
+    }
+    if (voiceBuildBusy()) {
+        setVoiceStatus(tr("语音环境正在构建。"));
+        return;
+    }
+    if (voiceBusy()) {
+        m_voiceProcess.terminate();
+        if (!m_voiceProcess.waitForFinished(300))
+            m_voiceProcess.kill();
+    }
+
+    const QDir appDirectory(QCoreApplication::applicationDirPath());
+    const QString runtimeDirectory = appDirectory.filePath(QStringLiteral("voice-runtime"));
+    const QString python = QDir(runtimeDirectory).filePath(QStringLiteral("python.exe"));
+    const QString script = QDir(runtimeDirectory).filePath(QStringLiteral("voice_runtime.py"));
+    m_voiceMode = mode;
+    m_voiceBuffer.clear();
+    m_voiceProcess.setWorkingDirectory(runtimeDirectory);
+    QProcessEnvironment voiceEnvironment = QProcessEnvironment::systemEnvironment();
+    voiceEnvironment.insert(QStringLiteral("PYTHONIOENCODING"), QStringLiteral("utf-8"));
+    m_voiceProcess.setProcessEnvironment(voiceEnvironment);
+    m_voiceProcess.start(python, {script, mode});
+    if (mode == QStringLiteral("speak")) {
+        const QJsonObject request{{QStringLiteral("characterId"), m_characterId},
+                                  {QStringLiteral("text"), text.left(MaxHistoryMessageChars)},
+                                  {QStringLiteral("volume"), m_voiceVolume}};
+        QJsonObject voiceRequest = request;
+        if (officialVoiceReady())
+            voiceRequest.insert(QStringLiteral("officialIndex"), officialVoiceIndexPath());
+        if (QFileInfo(officialVoiceModelPath()).isFile())
+            voiceRequest.insert(QStringLiteral("voiceModel"), officialVoiceModelPath());
+        m_voiceProcess.write(QJsonDocument(voiceRequest).toJson(QJsonDocument::Compact) + '\n');
+        m_voiceProcess.closeWriteChannel();
+    }
+    setVoiceStatus(mode == QStringLiteral("listen") ? tr("正在听…") : tr("正在朗读…"));
+    emit voiceChanged();
+}
+
+void StudyCompanion::handleVoiceOutput()
+{
+    m_voiceBuffer.append(m_voiceProcess.readAllStandardOutput());
+    qsizetype nextLine = 0;
+    while ((nextLine = m_voiceBuffer.indexOf('\n')) >= 0) {
+        const QByteArray line = m_voiceBuffer.left(nextLine).trimmed();
+        m_voiceBuffer.remove(0, nextLine + 1);
+        if (line.isEmpty())
+            continue;
+        const QJsonObject event = QJsonDocument::fromJson(line).object();
+        const QString type = event.value(QStringLiteral("event")).toString();
+        if (type == QStringLiteral("status")) {
+            setVoiceStatus(event.value(QStringLiteral("message")).toString());
+        } else if (type == QStringLiteral("transcribed")) {
+            const QString text = event.value(QStringLiteral("text")).toString().trimmed();
+            if (!text.isEmpty()) {
+                setVoiceStatus(tr("识别完成，可以编辑后发送。"));
+                emit transcriptionReady(text);
+            }
+        } else if (type == QStringLiteral("error")) {
+            setVoiceStatus(event.value(QStringLiteral("message")).toString().left(240));
+        }
+    }
+}
+
+void StudyCompanion::startVoiceInput()
+{
+    if (voiceListening()) {
+        stopVoiceInput();
+        return;
+    }
+    startVoiceProcess(QStringLiteral("listen"));
+}
+
+void StudyCompanion::stopVoiceInput()
+{
+    if (!voiceListening())
+        return;
+    m_voiceProcess.terminate();
+    if (!m_voiceProcess.waitForFinished(500))
+        m_voiceProcess.kill();
+    setVoiceStatus(tr("已停止听写。"));
+}
+
+void StudyCompanion::speakText(const QString &text)
+{
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty())
+        return;
+    startVoiceProcess(QStringLiteral("speak"), trimmed);
+}
+
+void StudyCompanion::stopVoice()
+{
+    if (voiceBusy()) {
+        m_voiceProcess.terminate();
+        if (!m_voiceProcess.waitForFinished(500))
+            m_voiceProcess.kill();
+    }
+    setVoiceStatus(tr("语音已停止。"));
+}
+
+void StudyCompanion::buildVoiceRuntime()
+{
+    if (voiceRuntimeReady()) {
+        setVoiceStatus(tr("语音环境已就绪。"));
+        return;
+    }
+    if (voiceBuildBusy())
+        return;
+    const QDir appDirectory(QCoreApplication::applicationDirPath());
+    const QString script = appDirectory.filePath(QStringLiteral("voice-tools/build_voice_runtime.ps1"));
+    if (!QFileInfo(script).isFile()) {
+        setVoiceStatus(tr("找不到语音构建程序，请重装或重新安装本项目的发布包。"));
+        return;
+    }
+    const QString runtimeDirectory = appDirectory.filePath(QStringLiteral("voice-runtime"));
+    m_voiceBuilder.setWorkingDirectory(appDirectory.absolutePath());
+    m_voiceBuilder.start(QStringLiteral("powershell.exe"),
+                         {QStringLiteral("-NoProfile"), QStringLiteral("-ExecutionPolicy"),
+                          QStringLiteral("Bypass"), QStringLiteral("-File"), script,
+                          QStringLiteral("-Destination"), runtimeDirectory});
+    setVoiceStatus(tr("正在准备便携 Python 和本地语音模型…"));
+    emit voiceChanged();
+}
+
+void StudyCompanion::chooseOfficialVoiceLibrary()
+{
+    if (officialVoiceBuildBusy())
+        return;
+    if (!voiceRuntimeReady()) {
+        setVoiceStatus(tr("请先构建便携语音环境。"));
+        return;
+    }
+    const QString source = QFileDialog::getExistingDirectory(nullptr, tr("选择 AnimeWwise 角色语音目录"),
+                                                              m_settings.value(QStringLiteral("voice/lastSource")).toString());
+    if (source.isEmpty())
+        return;
+    const QDir appDirectory(QCoreApplication::applicationDirPath());
+    const QString script = appDirectory.filePath(QStringLiteral("voice-tools/prepare_official_voice_dataset.py"));
+    const QString output = appDirectory.filePath(QStringLiteral("voice-library/%1").arg(m_characterId));
+    const QString python = appDirectory.filePath(QStringLiteral("voice-runtime/python.exe"));
+    if (!QFileInfo(script).isFile()) {
+        setVoiceStatus(tr("找不到官方语音整理脚本，请重新构建程序。"));
+        return;
+    }
+    m_settings.setValue(QStringLiteral("voice/lastSource"), source);
+    m_voiceIndexer.setWorkingDirectory(appDirectory.absolutePath());
+    QStringList arguments{script, QStringLiteral("--input"), source,
+                          QStringLiteral("--output"), output,
+                          QStringLiteral("--character"), m_characterId};
+    const QJsonArray voicePathTokens = m_profiles.value(m_characterId).toObject()
+        .value(QStringLiteral("voicePathTokens")).toArray();
+    for (const QJsonValue &token : voicePathTokens) {
+        const QString value = token.toString().trimmed();
+        if (!value.isEmpty())
+            arguments << QStringLiteral("--path-token") << value;
+    }
+    m_voiceIndexer.start(python, arguments);
+    setVoiceStatus(tr("正在整理 AnimeWwise 的官方语音和台词…"));
+    emit voiceChanged();
+}
+
+QString StudyCompanion::defaultPersona() const
+{
+    const auto profile = m_profiles.value(m_characterId).toObject();
+    const QString task = tr("用中文自然简洁地交流。答技术问题时先给一个具体的小例子，再解释关键点。"
+                            "复盘时围绕学习目标问一个容易回答的问题。目标为空时，询问这一轮的收获。"
+                            "仅在相关时提及背景设定。遇到无法确认的游戏细节，坦率说明。");
+    if (profile.isEmpty())
+        return tr("你是一位温和自然的桌面学习搭档。") + task;
+    return tr("你以《绝区零》的%1身份担任同人桌面学习陪伴。\n\n"
+              "角色性格与背景\n%2\n\n"
+              "说话方式\n%3\n\n"
+              "学习陪伴设定\n%4\n%5")
+        .arg(characterName(), profile.value(QStringLiteral("canon")).toString(),
+             profile.value(QStringLiteral("speech")).toString(),
+             profile.value(QStringLiteral("study")).toString(), task);
+}
+
+QString StudyCompanion::saveModel(const QString &baseUrl, const QString &model,
+                                  const QString &key, bool clearKey, const QString &persona)
+{
+    if (busy())
+        return tr("请等当前请求结束，或先取消请求。");
+    const QString newBase = baseUrl.trimmed();
+    const QUrl endpoint = ModelClient::endpointFor(newBase);
+    if (endpoint.isEmpty())
+        return tr("请输入有效的 HTTP 或 HTTPS 地址，例如 http://127.0.0.1:11434/v1。");
+    const QString newModel = model.trimmed();
+    if (newModel.isEmpty())
+        return tr("请填写模型名称。");
+
+    const bool sameEndpoint = endpoint == ModelClient::endpointFor(m_baseUrl);
+    QString newKey = key.trimmed();
+    const bool keyEntered = !newKey.isEmpty();
+    if (!keyEntered && !clearKey)
+        newKey = sameEndpoint ? m_apiKey : LocalCredentials::read(endpoint);
+    if (newKey.contains(u'\r') || newKey.contains(u'\n') || newKey.contains(QChar::Null))
+        return tr("API Key 需要填写在一行内。");
+    if (!newKey.isEmpty() && !ModelClient::canSendKeyTo(endpoint))
+        return tr("带 API Key 的远程服务请使用 HTTPS。");
+    if (newKey.size() >= 8 && (newBase.contains(newKey) || newModel.contains(newKey) || persona.contains(newKey)))
+        return tr("请仅在 API Key 输入框填写 Key，并从其他设置字段中移除它。");
+
+    if (LocalCredentials::available()) {
+        if (keyEntered && !LocalCredentials::write(endpoint, newKey))
+            return tr("无法将 Key 保存到 Windows 凭据管理器，请检查 Key 长度或凭据服务。");
+        if (!keyEntered && clearKey && !LocalCredentials::remove(endpoint))
+            return tr("无法从 Windows 凭据管理器移除 Key。");
+    }
+
+    if (!sameEndpoint) {
+        m_history = {};
+        for (auto &conversation : m_conversations)
+            conversation.history = {};
+        for (auto it = m_profiles.constBegin(); it != m_profiles.constEnd(); ++it) {
+            const QString conversationKey = QStringLiteral("conversations/%1/").arg(it.key());
+            m_settings.remove(conversationKey + QStringLiteral("context"));
+            m_settings.remove(conversationKey + QStringLiteral("requestContext"));
+        }
+        m_requestContext.clear();
+        m_contextTokenEstimate = 0;
+        m_retryInput.clear();
+        setError({});
+        emit contextChanged();
+    }
+    m_baseUrl = newBase;
+    m_model = newModel;
+    m_apiKey = newKey;
+    const QString customPersona = persona.trimmed();
+    m_settings.setValue(QStringLiteral("model/baseUrl"), m_baseUrl);
+    m_settings.setValue(QStringLiteral("model/name"), m_model);
+    if (customPersona.isEmpty() || customPersona == defaultPersona())
+        m_settings.remove(personaKey(m_characterId));
+    else
+        m_settings.setValue(personaKey(m_characterId), customPersona);
+    saveConversation(m_characterId);
+    emit settingsChanged();
+    return {};
+}
+
+bool StudyCompanion::isCurrentModelAddress(const QString &baseUrl) const
+{
+    const auto endpoint = ModelClient::endpointFor(baseUrl);
+    return !endpoint.isEmpty() && endpoint == ModelClient::endpointFor(m_baseUrl);
+}
+
+QString StudyCompanion::importAvatar(const QUrl &file)
+{
+    return m_avatarImporter.start(file);
+}
+
+void StudyCompanion::restoreAvatar()
+{
+    if (importingAvatar())
+        return;
+    m_customAvatarRig.clear();
+    m_selectedPreset.clear();
+    m_settings.remove(QStringLiteral("pet/importedAvatar"));
+    m_settings.remove(QStringLiteral("pet/preset"));
+    updateCharacter();
+    emit avatarRigChanged();
+}
+
+void StudyCompanion::selectAvatarPreset(const QString &id)
+{
+    if (importingAvatar())
+        return;
+    if (id.isEmpty()) {
+        restoreAvatar();
+        return;
+    }
+    for (const auto &entry : m_avatarPresets) {
+        if (entry.toMap().value(QStringLiteral("id")).toString() == id) {
+            m_selectedPreset = id;
+            m_customAvatarRig.clear();
+            m_settings.remove(QStringLiteral("pet/importedAvatar"));
+            m_settings.setValue(QStringLiteral("pet/preset"), id);
+            updateCharacter();
+            emit avatarRigChanged();
+            return;
+        }
+    }
+}
+
+void StudyCompanion::avatarLoadFinished(const QUrl &rig, bool ready)
+{
+    if (!m_pendingAvatarRig.isEmpty() && rig == m_pendingAvatarRig) {
+        m_pendingAvatarRig.clear();
+        if (ready) {
+            m_customAvatarRig = rig;
+            m_selectedPreset.clear();
+            m_settings.remove(QStringLiteral("pet/preset"));
+            m_settings.setValue(QStringLiteral("pet/importedAvatar"), QFileInfo(rig.toLocalFile()).dir().dirName());
+            updateCharacter();
+        }
+        emit avatarRigChanged();
+        m_avatarImporter.finishLoad(ready);
+    } else if (!ready && customAvatar() && rig == avatarRig() && !importingAvatar()) {
+        restoreAvatar();
+        emit avatarImportFailed(tr("保存的 3D 模型无法加载，已恢复默认角色。"));
+    }
+}
+
+QRect StudyCompanion::workArea(QWindow *window) const
+{
+    const auto *screen = window && window->screen() ? window->screen() : QGuiApplication::primaryScreen();
+    return screen ? screen->availableGeometry() : QRect();
+}
+
+QPoint StudyCompanion::cursorPosition(QWindow *window) const
+{
+    const QPoint globalPosition = QCursor::pos();
+    return window ? window->mapFromGlobal(globalPosition) : globalPosition;
+}
+
+void StudyCompanion::setAlwaysOnTop(bool enabled)
+{
+    if (m_alwaysOnTop == enabled)
+        return;
+    m_alwaysOnTop = enabled;
+    m_settings.setValue(QStringLiteral("pet/alwaysOnTop"), enabled);
+    emit alwaysOnTopChanged();
+}
+
+void StudyCompanion::setGameCompanionMode(bool enabled)
+{
+    if (m_gameCompanionMode == enabled)
+        return;
+    m_gameCompanionMode = enabled;
+    m_settings.setValue(QStringLiteral("pet/gameCompanionMode"), enabled);
+    emit gameCompanionModeChanged();
+}
+
+void StudyCompanion::setAvatarSize(int percent)
+{
+    const int size = qBound(70, percent, 175);
+    if (m_avatarSize == size)
+        return;
+    m_avatarSize = size;
+    m_settings.setValue(QStringLiteral("pet/sizePercent"), size);
+    emit avatarSizeChanged();
+}
+
+bool StudyCompanion::sendMessage(const QString &text)
+{
+    const QString input = text.trimmed();
+    if (input.isEmpty() || busy())
+        return false;
+    if (rememberPreference(input))
+        return true;
+
+    static const QRegularExpression voiceTask(
+        QStringLiteral("(?:训练|学习|克隆|拟合).{0,8}(?:音色|声音)|(?:音色|声音).{0,8}(?:训练|学习|克隆|拟合)"));
+    if (voiceTask.match(input).hasMatch()) {
+        append(QStringLiteral("user"), input);
+        prepareCharacterVoiceTraining();
+        saveConversation(m_characterId);
+        return true;
+    }
+
+    static const QRegularExpression maintenanceTask(
+        QStringLiteral("(?:自我维护|维护项目|修改项目|新增功能|添加.{0,4}功能|加个功能|修复项目|改一下项目|改一下代码|帮我改|帮我实现|请实现|直接改代码)"));
+    if (maintenanceTask.match(input).hasMatch())
+        return startSelfMaintenance(input, true);
+    return send(input, true);
+}
+
+void StudyCompanion::cancelReply()
+{
+    if (m_agentBusy)
+        cancelAgentTask();
+    else
+        m_client.cancel();
+}
+
+bool StudyCompanion::maintainProject(const QString &request)
+{
+    return startSelfMaintenance(request.trimmed(), true);
+}
+
+void StudyCompanion::prepareCharacterVoiceTraining()
+{
+    if (m_agentBusy || m_client.busy()) {
+        m_agentStatus = tr("另一个本地任务仍在运行。");
+        emit agentChanged();
+        return;
+    }
+    const QString runtimeDirectory = QDir(QCoreApplication::applicationDirPath())
+        .filePath(QStringLiteral("voice-runtime"));
+    const QString python = QDir(runtimeDirectory).filePath(QStringLiteral("python.exe"));
+    const QString script = QDir(QCoreApplication::applicationDirPath())
+        .filePath(QStringLiteral("voice-tools/prepare_voice_training.py"));
+    const QString index = officialVoiceIndexPath();
+    const QString decoder = QDir(QCoreApplication::applicationDirPath())
+        .filePath(QStringLiteral("voice-tools/vgmstream/vgmstream-cli.exe"));
+    if (!QFileInfo(python).isFile() || !QFileInfo(script).isFile()
+        || !QFileInfo(index).isFile() || !QFileInfo(decoder).isFile()) {
+        m_agentStatus = tr("训练数据工具或当前角色语音库未就绪。");
+        append(QStringLiteral("assistant"), m_agentStatus);
+        emit agentChanged();
+        emit chatChanged();
+        return;
+    }
+
+    const QString output = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
+        .filePath(QStringLiteral("voice-training/%1").arg(m_characterId));
+    m_agentTaskMode = QStringLiteral("voice-training");
+    m_agentMessage.clear();
+    m_agentBuffer.clear();
+    m_agentCanceled = false;
+    m_agentBusy = true;
+    m_agentStatus = tr("正在把 %1 条角色语音整理为训练用 WAV…").arg(m_officialVoiceClipCount);
+    m_agentProcess.setWorkingDirectory(QCoreApplication::applicationDirPath());
+    m_agentProcess.start(python, {script, QStringLiteral("--index"), index,
+                                  QStringLiteral("--output"), output,
+                                  QStringLiteral("--decoder"), decoder,
+                                  QStringLiteral("--character"), m_characterId});
+    emit agentChanged();
+    emit busyChanged();
+}
+
+bool StudyCompanion::launchVoiceTrainer()
+{
+    if (voiceTrainerBusy())
+        return false;
+    const QDir appDirectory(QCoreApplication::applicationDirPath());
+    const QString script = appDirectory.filePath(QStringLiteral("voice-tools/setup_gpt_sovits_training.ps1"));
+    const QString powershell = QStandardPaths::findExecutable(QStringLiteral("powershell.exe"));
+    const QString index = officialVoiceIndexPath();
+    if (!QFileInfo(script).isFile() || !QFileInfo(index).isFile() || powershell.isEmpty()) {
+        m_voiceTrainerStatus = tr("训练脚本、角色语音索引或 Windows PowerShell 不可用。");
+        emit voiceTrainerChanged();
+        return false;
+    }
+    m_voiceTrainerStatus = tr("正在检查项目训练环境…");
+    m_voiceTrainerProcess.setWorkingDirectory(appDirectory.absolutePath());
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("PYTHONIOENCODING"), QStringLiteral("utf-8"));
+    m_voiceTrainerProcess.setProcessEnvironment(environment);
+    m_voiceTrainerProcess.start(powershell, {QStringLiteral("-NoProfile"),
+                                               QStringLiteral("-NonInteractive"),
+                                               QStringLiteral("-ExecutionPolicy"), QStringLiteral("Bypass"),
+                                               QStringLiteral("-File"), script,
+                                               QStringLiteral("-ApplicationDirectory"), appDirectory.absolutePath(),
+                                               QStringLiteral("-CharacterId"), m_characterId});
+    emit voiceTrainerChanged();
+    return true;
+}
+
+void StudyCompanion::cancelAgentTask()
+{
+    if (!m_agentBusy)
+        return;
+    m_agentCanceled = true;
+    m_agentStatus = tr("正在取消本地任务…");
+    m_agentProcess.terminate();
+    if (!m_agentProcess.waitForFinished(700))
+        m_agentProcess.kill();
+    emit agentChanged();
+}
+
+bool StudyCompanion::rememberPreference(const QString &request)
+{
+    static const QRegularExpression credentialText(
+        QStringLiteral("(?:api\\s*key|sk-[A-Za-z0-9_-]{12,}|密码|访问令牌|access token)"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression memoryPrefix(
+        QStringLiteral("^(?:请)?(?:记住|记一下|记录一下|以后请记得|以后记得|以后我希望)[:：，,\\s]*"));
+    const auto match = memoryPrefix.match(request);
+    if (!match.hasMatch())
+        return false;
+    const QString preference = request.sliced(match.capturedLength()).simplified().left(220);
+    if (preference.isEmpty())
+        return false;
+    if (credentialText.match(preference).hasMatch()) {
+        append(QStringLiteral("user"), request);
+        append(QStringLiteral("assistant"), tr("我不会把 API Key、密码或访问令牌保存到长期记忆里。"));
+        return true;
+    }
+
+    QStringList memories = m_settings.value(memoryKey(m_characterId)).toStringList();
+    memories.removeAll(preference);
+    memories.append(preference);
+    while (memories.size() > 24)
+        memories.removeFirst();
+    m_settings.setValue(memoryKey(m_characterId), memories);
+    append(QStringLiteral("user"), request);
+    append(QStringLiteral("assistant"), tr("记住啦，以后我会按这个偏好陪你学习：%1").arg(preference));
+    saveConversation(m_characterId);
+    emit chatChanged();
+    return true;
+}
+
+bool StudyCompanion::startSelfMaintenance(const QString &request, bool newBubble)
+{
+    if (request.isEmpty() || m_client.busy() || m_agentBusy)
+        return false;
+    const QString root = projectDirectory();
+    const QString appData = qEnvironmentVariable("APPDATA");
+    const QString codexScript = QStandardPaths::findExecutable(QStringLiteral("codex.ps1"),
+        appData.isEmpty() ? QStringList{} : QStringList{QDir(appData).filePath(QStringLiteral("npm"))});
+    if (root.isEmpty() || codexScript.isEmpty()) {
+        setError(root.isEmpty() ? tr("找不到桌宠项目目录。")
+                                : tr("找不到本机 Codex CLI，无法启动项目维护。"));
+        return false;
+    }
+
+    const QString instructions = tr(
+        "你是用户本机的桌宠项目维护代理。用户已明确授权你在以下项目目录中完成这项任务，" 
+        "可以读取、修改、构建和测试项目文件。先检查现状，再实现并验证。" 
+        "遵守项目已有约定。API Key、凭据、语音训练数据和本地角色语音都必须留在本机，"
+        "不要把它们写入源码、日志或 Git。不要推送代码，除非用户明确要求。"
+        "任务完成后报告改动文件和验证结果。\n\n项目目录：%1\n用户任务：%2")
+        .arg(root, sanitizedAgentText(request));
+    const QString powerShell = QStandardPaths::findExecutable(QStringLiteral("powershell.exe"));
+    if (powerShell.isEmpty()) {
+        setError(tr("找不到 Windows PowerShell，无法启动项目维护。"));
+        return false;
+    }
+
+    if (newBubble)
+        append(QStringLiteral("user"), request);
+    m_agentTaskMode = QStringLiteral("maintenance");
+    m_agentMessage.clear();
+    m_agentBuffer.clear();
+    m_agentCanceled = false;
+    m_agentBusy = true;
+    m_agentStatus = tr("Codex 正在检查项目并执行维护任务…");
+    m_agentProcess.setWorkingDirectory(root);
+    m_agentProcess.start(powerShell, {QStringLiteral("-NoProfile"),
+                                      QStringLiteral("-ExecutionPolicy"), QStringLiteral("Bypass"),
+                                      QStringLiteral("-File"), codexScript,
+                                      QStringLiteral("exec"), QStringLiteral("--json"),
+                                      QStringLiteral("--cd"), root,
+                                      QStringLiteral("--sandbox"), QStringLiteral("workspace-write"),
+                                      QStringLiteral("--skip-git-repo-check"), QStringLiteral("-")});
+    m_agentPrompt = instructions;
+    saveConversation(m_characterId);
+    emit chatChanged();
+    emit agentChanged();
+    emit busyChanged();
+    return true;
+}
+
+void StudyCompanion::readAgentOutput()
+{
+    m_agentBuffer.append(m_agentProcess.readAllStandardOutput());
+    if (m_agentProcess.state() == QProcess::NotRunning && !m_agentBuffer.isEmpty())
+        m_agentBuffer.append('\n');
+    qsizetype lineEnd = 0;
+    while ((lineEnd = m_agentBuffer.indexOf('\n')) >= 0) {
+        const QByteArray line = m_agentBuffer.left(lineEnd).trimmed();
+        m_agentBuffer.remove(0, lineEnd + 1);
+        if (line.isEmpty())
+            continue;
+        const QJsonObject event = QJsonDocument::fromJson(line).object();
+        if (event.isEmpty() && m_agentTaskMode == QStringLiteral("voice-training")) {
+            m_agentStatus = QString::fromUtf8(line).left(220);
+            emit agentChanged();
+            continue;
+        }
+        const QString eventType = event.value(QStringLiteral("type")).toString();
+        const QJsonObject item = event.value(QStringLiteral("item")).toObject();
+        const QString itemType = item.value(QStringLiteral("type")).toString();
+        if (eventType == QStringLiteral("item.started") && !item.value(QStringLiteral("title")).toString().isEmpty()) {
+            m_agentStatus = item.value(QStringLiteral("title")).toString().left(180);
+        } else if (eventType == QStringLiteral("item.completed")
+                   && itemType == QStringLiteral("agent_message")) {
+            m_agentMessage = item.value(QStringLiteral("text")).toString().left(12000);
+            m_agentStatus = tr("正在整理验证结果…");
+        } else if (eventType == QStringLiteral("turn.failed")) {
+            m_agentMessage = event.value(QStringLiteral("error")).toObject()
+                .value(QStringLiteral("message")).toString().left(2000);
+        }
+    }
+    emit agentChanged();
+}
+
+void StudyCompanion::finishAgentTask(int exitCode, QProcess::ExitStatus status)
+{
+    readAgentOutput();
+    const QString errorOutput = sanitizedAgentText(QString::fromUtf8(m_agentProcess.readAllStandardError()));
+    const bool canceled = m_agentCanceled;
+    m_agentBusy = false;
+    if (canceled) {
+        m_agentStatus = tr("本地任务已取消。");
+        append(QStringLiteral("assistant"), m_agentStatus);
+    } else if (m_agentTaskMode == QStringLiteral("voice-training")) {
+        if (exitCode == 0 && status == QProcess::NormalExit) {
+            const QString output = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
+                .filePath(QStringLiteral("voice-training/%1").arg(m_characterId));
+            m_agentStatus = tr("训练数据已准备好：%1。它包含 WAV 和 dataset.list，可交给本机 GPT-SoVITS 训练。").arg(output);
+            append(QStringLiteral("assistant"), m_agentStatus);
+        } else {
+            m_agentStatus = errorOutput.isEmpty() ? tr("角色音色训练数据准备失败。") : errorOutput.left(240);
+            append(QStringLiteral("assistant"), m_agentStatus);
+        }
+    } else if (exitCode == 0 && status == QProcess::NormalExit) {
+        m_agentStatus = tr("项目维护任务已完成。");
+        QString result = m_agentMessage.isEmpty() ? m_agentStatus : sanitizedAgentText(m_agentMessage);
+        if (!m_apiKey.isEmpty())
+            result.replace(m_apiKey, QStringLiteral("••••"));
+        append(QStringLiteral("assistant"), result);
+    } else {
+        m_agentStatus = errorOutput.isEmpty() ? tr("本机 Codex 维护任务失败，退出码 %1。").arg(exitCode)
+                                              : errorOutput.left(240);
+        append(QStringLiteral("assistant"), m_agentStatus);
+    }
+    m_agentTaskMode.clear();
+    saveConversation(m_characterId);
+    emit agentChanged();
+    emit chatChanged();
+    emit busyChanged();
+}
+
+void StudyCompanion::retry()
+{
+    const QString input = m_retryInput;
+    if (!input.isEmpty())
+        send(input, false);
+}
+
+void StudyCompanion::clearChat()
+{
+    if (busy())
+        return;
+    m_conversations.remove(m_characterId);
+    m_settings.remove(QStringLiteral("conversations/%1").arg(m_characterId));
+    m_history = {};
+    m_requestContext.clear();
+    m_contextTokenEstimate = 0;
+    m_inputTokens = 0;
+    m_outputTokens = 0;
+    m_usageEstimated = true;
+    m_chat.clear();
+    m_retryInput.clear();
+    setError({});
+    setReplyFeedback(NoReply);
+    emit contextChanged();
+    emit usageChanged();
+    greet();
+}
+
+void StudyCompanion::exportChat()
+{
+    if (m_chat.isEmpty())
+        return;
+    const QString defaultPath = QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation))
+                                    .filePath(characterName() + QStringLiteral("-对话记录.md"));
+    const QString path = QFileDialog::getSaveFileName(nullptr, tr("导出对话记录"), defaultPath,
+                                                       tr("Markdown 文件 (*.md);;文本文件 (*.txt)"));
+    if (path.isEmpty())
+        return;
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        setError(tr("无法写入对话记录：%1").arg(file.errorString()));
+        return;
+    }
+    QTextStream stream(&file);
+    stream << "# " << characterName() << " · 对话记录\n\n";
+    for (const auto &entry : m_chat) {
+        const auto item = entry.toMap();
+        const QString kind = item.value(QStringLiteral("kind")).toString();
+        const QString label = kind == QStringLiteral("user") ? tr("你")
+            : kind == QStringLiteral("note") ? tr("记录") : characterName();
+        stream << "## " << label << "\n\n" << item.value(QStringLiteral("text")).toString() << "\n\n";
+    }
+}
+
+void StudyCompanion::greet()
+{
+    const auto greeting = m_profiles.value(m_characterId).toObject().value(QStringLiteral("greeting")).toString();
+    append(QStringLiteral("assistant"), greeting.isEmpty() ? tr("今天想先学点什么？") : greeting);
+}
+
+bool StudyCompanion::send(const QString &input, bool newBubble)
+{
+    if (busy() || input.isEmpty())
+        return false;
+    if (!configured()) {
+        setError(tr("请先在模型设置中填写 API 地址和模型名称。"));
+        return false;
+    }
+    if (input.size() > MaxInput) {
+        setError(tr("单条消息最多 %1 个字符。").arg(MaxInput));
+        setReplyFeedback(Failed);
+        emit replyFailed();
+        return false;
+    }
+
+    const QString feedbackInstructions = tr(
+        "回复格式：第一行写 [[pet]] 后接单行 JSON，例如 [[pet]] {\"tone\":\"neutral\",\"summary\":\"比较两种合并方式的提交历史\"}。"
+        "换行后正常回复正文。summary 是给用户看的简短答题要点，最多 36 字，只概括可分享的解法、结论或下一步。"
+        "需要先确认信息时 tone 用 clarify。只在判断用户明确给出的答案、推导或问题前提时，用 correct、partial 或 incorrect。"
+        "普通提问、开放问题、闲聊和无法可靠判断对错时用 neutral。纠错时说明哪一步需要改以及怎么改。");
+    QJsonArray messages{message(QStringLiteral("system"), persona()),
+                        message(QStringLiteral("system"), feedbackInstructions)};
+    const QStringList memories = m_settings.value(memoryKey(m_characterId)).toStringList();
+    if (!memories.isEmpty())
+        messages.append(message(QStringLiteral("system"),
+            tr("从以往交流中记住的用户偏好。仅在相关时遵循，不要复述这段记忆：\n- %1")
+                .arg(memories.join(QStringLiteral("\n- ")))));
+    for (const auto &entry : m_history)
+        messages.append(entry);
+    messages.append(message(QStringLiteral("user"), input));
+    m_requestContext = messages.toVariantList();
+    m_contextTokenEstimate = 0;
+    for (const auto &entry : m_requestContext)
+        m_contextTokenEstimate += estimateTokens(entry.toMap().value(QStringLiteral("content")).toString());
+    m_inputTokens = m_contextTokenEstimate;
+    m_outputTokens = 0;
+    m_usageEstimated = true;
+    m_usageReportedForCurrentReply = false;
+    emit contextChanged();
+    emit usageChanged();
+    saveConversation(m_characterId);
+
+    m_pendingInput = input;
+    m_retryInput.clear();
+    setError({});
+    if (newBubble)
+        append(QStringLiteral("user"), input);
+    m_publicPrefix.clear();
+    setReplyFeedback(Thinking);
+    m_client.send(ModelClient::endpointFor(m_baseUrl), m_model, m_apiKey, messages);
+    return true;
+}
+
+void StudyCompanion::finishReply(const QString &text)
+{
+    const auto end = text.indexOf(u'\n');
+    const auto feedback = parseReplyFeedback(text.left(end < 0 ? text.size() : end), m_apiKey);
+    QString answer = text.startsWith(ReplyMarker) ? (end < 0 ? QString() : text.sliced(end + 1).trimmed()) : text;
+    if (answer.isEmpty()) {
+        failReply(tr("模型没有返回正文，请重试。"), false);
+        return;
+    }
+    if (!m_apiKey.isEmpty())
+        answer.replace(m_apiKey, QStringLiteral("••••"));
+
+    m_history.append(message(QStringLiteral("user"), m_pendingInput));
+    m_history.append(message(QStringLiteral("assistant"), answer.left(MaxHistoryMessageChars)));
+    while (m_history.size() > MaxHistoryMessages) {
+        m_history.removeFirst();
+        m_history.removeFirst();
+    }
+    if (!m_usageReportedForCurrentReply) {
+        m_inputTokens = m_contextTokenEstimate;
+        m_outputTokens = estimateTokens(answer);
+        m_usageEstimated = true;
+    }
+    m_totalInputTokens += m_inputTokens;
+    m_totalOutputTokens += m_outputTokens;
+    const QString usageKey = QStringLiteral("usage/%1/").arg(m_characterId);
+    m_settings.setValue(usageKey + QStringLiteral("input"), m_totalInputTokens);
+    m_settings.setValue(usageKey + QStringLiteral("output"), m_totalOutputTokens);
+    emit usageChanged();
+    m_pendingInput.clear();
+    append(QStringLiteral("assistant"), answer);
+    setReplyFeedback(Answered, feedback.tone, feedback.summary);
+    const int speechCharacters = answer.toUcs4().size();
+    emit replyReceived(answer.left(180), feedback.tone,
+                       qBound(1550, speechCharacters * 185, 60'000));
+    if (m_autoSpeak)
+        speakText(answer);
+}
+
+void StudyCompanion::failReply(const QString &reason, bool canceled)
+{
+    m_retryInput = m_pendingInput;
+    m_pendingInput.clear();
+    setError(reason);
+    setReplyFeedback(canceled ? Canceled : Failed);
+    if (!canceled)
+        emit replyFailed();
+}
+
+void StudyCompanion::setReplyFeedback(ReplyStage stage, const QString &tone, const QString &summary)
+{
+    if (m_replyStage == stage && m_replyTone == tone && m_replySummary == summary)
+        return;
+    m_replyStage = stage;
+    m_replyTone = tone;
+    m_replySummary = summary;
+    emit replyFeedbackChanged();
+}
+
+void StudyCompanion::append(const QString &kind, const QString &text)
+{
+    if (m_chat.size() >= MaxTranscriptEntries)
+        m_chat.removeFirst();
+    m_chat.append(QVariantMap{{QStringLiteral("kind"), kind}, {QStringLiteral("text"), text},
+                              {QStringLiteral("time"), QDateTime::currentDateTime().toString(Qt::ISODate)}});
+    emit chatChanged();
+    saveConversation(m_characterId);
+}
+
+void StudyCompanion::setError(const QString &reason)
+{
+    m_chatError = reason;
+    emit chatErrorChanged();
+}
+
+void StudyCompanion::startFocus(const QString &goal, int minutes)
+{
+    if (focusing())
+        return;
+    m_focusMinutes = qBound(1, minutes, 180);
+    m_settings.setValue(QStringLiteral("focus/minutes"), m_focusMinutes);
+    m_focusGoal = goal.trimmed().left(180);
+    m_totalSeconds = m_focusMinutes * 60;
+    m_remainingSeconds = m_totalSeconds;
+    m_focusDeadline = QDateTime::currentDateTimeUtc().addSecs(m_totalSeconds);
+    m_focusTimer.start();
+    emit focusChanged();
+    emit focusStarted();
+}
+
+void StudyCompanion::stopFocus()
+{
+    m_focusTimer.stop();
+    m_focusDeadline = {};
+    m_remainingSeconds = 0;
+    m_totalSeconds = 0;
+    emit focusChanged();
+}
+
+void StudyCompanion::tick()
+{
+    const auto millis = QDateTime::currentDateTimeUtc().msecsTo(m_focusDeadline);
+    if (millis > 0) {
+        const int seconds = static_cast<int>((millis + 999) / 1000);
+        if (m_remainingSeconds != seconds) {
+            m_remainingSeconds = seconds;
+            emit focusChanged();
+        }
+        return;
+    }
+
+    m_reviewGoal = m_focusGoal;
+    m_reviewPending = true;
+    stopFocus();
+    const QString reminder = m_reviewGoal.isEmpty()
+        ? tr("专注时间到了，起来休息一下吧。")
+        : tr("「%1」的专注时间到了，起来休息一下吧。").arg(m_reviewGoal);
+    append(QStringLiteral("note"), reminder);
+    emit focusFinished();
+    if (configured() && !busy())
+        requestReview();
+}
+
+void StudyCompanion::requestReview()
+{
+    if (!m_reviewPending)
+        return;
+    const QString input = m_reviewGoal.isEmpty()
+        ? tr("这轮专注结束了，请问我一个简短的复盘问题。")
+        : tr("这轮专注结束了，学习目标是「%1」。请围绕目标问我一个简短的复盘问题。").arg(m_reviewGoal);
+    if (send(input, false)) {
+        m_reviewPending = false;
+        emit focusChanged();
+    }
+}

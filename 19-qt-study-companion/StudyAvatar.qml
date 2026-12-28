@@ -1,0 +1,245 @@
+import QtQuick
+import QtQuick3D
+import "AvatarMotion.js" as Motion
+import "AvatarLegs.js" as Legs
+import "AvatarHands.js" as Hands
+import "AvatarPerformances.js" as Performances
+
+View3D {
+    id: view
+
+    required property url rigSource
+    property string characterId: ""
+    required property int pose
+    required property bool moving
+    required property int reactionSerial
+    required property string speechText
+    required property real speechDuration
+    required property string speechTone
+    required property point lookTarget
+    required property bool trackingCursor
+    required property bool pressed
+    required property bool dragging
+    required property string feedback
+    required property int feedbackSerial
+    signal rigFinished(url source, bool ready)
+
+    readonly property bool ready: rig.status === Loader3D.Ready && actor && actor.rig_head !== undefined
+    readonly property real frameHeight: actor && actor.avatarHeight > 0 ? actor.avatarHeight : 2.73
+    readonly property real frameWidth: actor && actor.avatarWidth > 0 ? Math.max(1.55, actor.avatarWidth * 1.16) : 1.55
+    readonly property real frameAspect: frameWidth / frameHeight
+    readonly property real magnification: Math.max(1, Math.min(height / frameHeight, width / 1.55))
+    readonly property point headPoint: Qt.point(width / 2 + headX * magnification,
+                                                height / 2 - (headY - camera.y) * magnification)
+    readonly property vector3d screenNormal: Qt.vector3d(0, 0, 1)
+    readonly property vector3d screenHorizontal: Qt.vector3d(1, 0, 0)
+    readonly property vector3d screenVertical: Qt.vector3d(0, 1, 0)
+    readonly property vector3d forearmAxis: Qt.vector3d(0.8, -0.6, 0)
+    readonly property var poseNames: ["idle", "greet", "thinking", "talking", "focusing", "celebrate", "concern", "preparing"]
+
+    environment: SceneEnvironment {
+        backgroundMode: SceneEnvironment.Transparent
+        antialiasingMode: SceneEnvironment.MSAA
+        antialiasingQuality: SceneEnvironment.High
+        tonemapMode: SceneEnvironment.TonemapModeLinear
+    }
+
+    camera: OrthographicCamera {
+        id: camera
+        y: view.actor && view.actor.avatarCenter !== undefined ? view.actor.avatarCenter : 1.25
+        z: 5
+        clipNear: 0.1
+        clipFar: 10
+        horizontalMagnification: view.magnification
+        verticalMagnification: view.magnification
+    }
+
+    DirectionalLight {
+        color: "#f8fbff"
+        brightness: 0.89
+        eulerRotation: Qt.vector3d(-23, -19, 0)
+    }
+    DirectionalLight {
+        color: "#bed4f1"
+        brightness: 0.23
+        eulerRotation: Qt.vector3d(-15, 118, 0)
+    }
+
+    Loader3D {
+        id: rig
+        source: view.rigSource
+        onLoaded: {
+            view.joints = {}
+            view.motion = Motion.create(view.performance, view.feedbackSerial)
+            const compatible = view.ready
+            view.body = compatible ? Legs.bind(view.actor) : null
+            view.hands = compatible ? Hands.bind(view.actor) : null
+            if (compatible) {
+                const head = view.actor.rig_head.scenePosition
+                const eye = view.actor.rig_eye_l || view.actor.rig_eye_r
+                view.headX = head.x
+                view.headY = eye ? eye.scenePosition.y : head.y + view.frameHeight * 0.045
+                view.armOffset = Qt.point(view.restArmOffset("l"), -view.restArmOffset("r"))
+                view.advance(1 / 60)
+            }
+            const loadedSource = source
+            Qt.callLater(() => view.rigFinished(loadedSource, compatible))
+        }
+        onStatusChanged: {
+            if (status === Loader3D.Error) {
+                const failedSource = source
+                Qt.callLater(() => view.rigFinished(failedSource, false))
+            }
+        }
+    }
+
+    FrameAnimation {
+        running: view.ready && view.moving
+        onTriggered: view.advance(Math.min(frameTime, 1 / 20))
+    }
+
+    readonly property var performance: Performances.forCharacter(characterId)
+    property var motion: Motion.create()
+    onPerformanceChanged: motion = Motion.create(performance, feedbackSerial)
+    property var joints: ({})
+    property var body: null
+    property var hands: null
+    property point armOffset: Qt.point(0, 0)
+    property real headX: 0
+    property real headY: 2.15
+    readonly property var actor: rig.item
+
+    function restArmOffset(side) {
+        const shoulder = actor["rig_upper_arm_" + side]
+        const elbow = actor["rig_forearm_" + side]
+        if (!shoulder || !elbow)
+            return 0
+        const from = shoulder.scenePosition
+        const to = elbow.scenePosition
+        const angle = Math.atan2(to.y - from.y, Math.abs(to.x - from.x)) * 180 / Math.PI
+        // The authored clips assume the angle of the default model's upper arm.
+        return Math.max(-7, Math.min(7, -37.9 - angle))
+    }
+
+    function rotateJoint(name, roll, pitch, yaw) {
+        let entry = joints[name]
+        if (!entry) {
+            const bone = actor["rig_" + name]
+            const rotation = bone ? bone.rotation : null
+            entry = { node: bone, base: rotation
+                      ? Qt.quaternion(rotation.scalar, rotation.x, rotation.y, rotation.z) : null }
+            joints[name] = entry
+        }
+        const bone = entry.node
+        if (!bone)
+            return null
+        bone.rotation = entry.base
+        if (Math.abs(roll) > 0.01)
+            bone.rotate(roll, screenNormal, Node.SceneSpace)
+        if (Math.abs(pitch) > 0.01)
+            bone.rotate(pitch, screenHorizontal, Node.SceneSpace)
+        if (Math.abs(yaw) > 0.01)
+            bone.rotate(yaw, screenVertical, Node.SceneSpace)
+        return bone
+    }
+
+    function applyArms(a) {
+        const leftShoulderLift = Math.max(0, Math.min(42, (Math.abs(a.leftElbow) - 10) * 0.66))
+        const rightShoulderLift = Math.max(0, Math.min(42, (Math.abs(a.rightElbow) - 10) * 0.66))
+        const leftArm = a.leftArm + armOffset.x + leftShoulderLift
+        const rightArm = a.rightArm + armOffset.y - rightShoulderLift
+        // Positive reach folds the hand behind the torso on this rig and makes
+        // the forearm disappear through the dress. Keep hand paths at or in
+        // front of the body while retaining their authored forward extension.
+        const leftReach = Math.max(-34, Math.min(0, a.leftReach))
+        const rightReach = Math.max(-34, Math.min(0, a.rightReach))
+        const leftDepth = leftReach * 0.55
+        const rightDepth = -rightReach * 0.55
+        rotateJoint("clavicle_l", a.shift * 1.2 + (leftArm + 35) * 0.11, leftReach * 0.16, leftDepth * 0.42)
+        rotateJoint("clavicle_r", a.shift * 1.2 + (rightArm - 34) * 0.11, rightReach * 0.16, rightDepth * 0.42)
+        rotateJoint("upper_arm_l", leftArm, leftReach, leftDepth)
+        rotateJoint("upper_arm_r", rightArm, rightReach, rightDepth)
+        rotateJoint("shoulder_helper_l", leftArm * 0.23, leftReach * 0.25, 0)
+        rotateJoint("shoulder_helper_r", rightArm * 0.23, rightReach * 0.25, 0)
+        rotateJoint("forearm_l", a.leftElbow, a.leftBend, 0)
+        rotateJoint("forearm_r", a.rightElbow, a.rightBend, 0)
+        rotateJoint("elbow_helper_l", a.leftElbow * 0.41, a.leftBend * 0.41, 0)
+        rotateJoint("elbow_helper_r", a.rightElbow * 0.41, a.rightBend * 0.41, 0)
+
+        applyHand("l", a.wrist, a.wristPitch, a.palm, a.fingerCurl, a.peace, a.fingerRipple, a.point)
+        applyHand("r", a.rightWrist, a.rightWristPitch, a.rightPalm, a.rightFingerCurl, 0, a.rightFingerRipple, a.rightPoint)
+    }
+
+    function applyHand(side, roll, pitch, palm, curlAmount, peace, ripple, point = 0) {
+        const hand = hands ? hands[side] : null
+        if (hand) {
+            Hands.move(hand, roll, pitch, palm, curlAmount, peace, ripple, point)
+            return
+        }
+        const wrist = rotateJoint("wrist_" + side, roll + palm * 0.11, pitch, 0)
+        if (wrist && Math.abs(palm) > 0.01) {
+            const axis = side === "l" ? forearmAxis : Qt.vector3d(-forearmAxis.x, forearmAxis.y, 0)
+            wrist.rotate(palm, axis, Node.LocalSpace)
+        }
+
+        for (const finger of ["index", "middle", "ring", "pinky"]) {
+            const spread = finger === "index" ? -9 : finger === "middle" ? 6 : 0
+            const fingerLength = finger === "index" ? 0.72 : finger === "middle" ? 0.87 : 1.12
+            const curl = curlAmount * fingerLength * (spread ? 1 - peace * 0.87 : 1)
+            rotateJoint(finger + "_base_" + side, spread * peace, -21 * curl, 0)
+            rotateJoint(finger + "_middle_" + side, 0, -38 * curl, 0)
+            rotateJoint(finger + "_tip_" + side, 0, -22 * curl, 0)
+        }
+    }
+
+    function advance(dt) {
+        if (!actor)
+            return
+
+        const frame = Motion.step(motion, poseNames[pose], reactionSerial, dt, {
+            x: lookTarget.x, y: lookTarget.y, trackingCursor: trackingCursor,
+            pressed: pressed, dragging: dragging,
+            feedback: feedback, feedbackSerial: feedbackSerial,
+            speechText: speechText, speechDuration: speechDuration, speechTone: speechTone
+        }, performance)
+        const a = frame.angles
+        if (body) {
+            Legs.move(body, rotateJoint("waist", 0, 0, 0), a)
+            rotateJoint("lower_spine", a.lowerSpineRoll, a.lowerSpinePitch, -1.9 * a.shift)
+        }
+        const hasEyes = actor.rig_eye_l !== undefined || actor.rig_eye_r !== undefined
+        const armAsymmetry = (a.leftArm + 35) - (a.rightArm - 34) + 0.7 * (a.leftReach + a.rightReach)
+        const gestureYaw = Math.max(-7, Math.min(7, armAsymmetry * 0.09))
+        rotateJoint("chest", a.chestRoll, 1.3 * frame.breath, a.chestYaw + gestureYaw)
+        rotateJoint("neck", 0.29 * frame.neck.roll, 0.31 * frame.neck.pitch, 0.25 * frame.neck.yaw)
+        rotateJoint("head", 0.71 * a.headRoll,
+                    0.69 * a.headPitch + (hasEyes ? 0 : frame.gazeY * 1.8),
+                    0.75 * a.headYaw + (hasEyes ? 0 : frame.gazeX * 2.8))
+        const eyePitch = 5.6 * frame.gazeY - 0.20 * a.headPitch
+        const eyeYaw = 8.0 * frame.gazeX - 0.20 * a.headYaw
+        rotateJoint("eye_l", 0, eyePitch, eyeYaw)
+        rotateJoint("eye_r", 0, eyePitch, eyeYaw)
+        applyArms(a)
+
+        const blink = frame.blink
+        const speaking = Math.min(1, frame.open + frame.wide + frame.round)
+        const smile = a.smile * (1 - 0.83 * speaking)
+        const hasHappyEyes = actor.morph_happy_eyes !== undefined
+        const happy = hasHappyEyes ? a.happy : 0
+        applyMorph("morph_blink", blink)
+        applyMorph("morph_happy_eyes", (1 - blink) * happy)
+        applyMorph("morph_focus_eyes", (1 - blink) * a.squint * (1 - 0.78 * happy))
+        applyMorph("morph_smile", smile)
+        applyMorph("morph_laugh", a.laugh * (1 - speaking) + (actor.morph_smile === undefined ? smile * 0.58 : 0))
+        applyMorph("morph_talk_open", frame.open
+            + (actor.morph_talk_wide === undefined ? frame.wide * 0.35 : 0)
+            + (actor.morph_talk_round === undefined ? frame.round * 0.7 : 0))
+        applyMorph("morph_talk_wide", frame.wide)
+        applyMorph("morph_talk_round", frame.round)
+    }
+
+    function applyMorph(name, weight) {
+        if (actor[name] !== undefined)
+            actor[name] = Math.max(0, Math.min(1, weight))
+    }
+}

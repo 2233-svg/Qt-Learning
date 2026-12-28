@@ -1,0 +1,14 @@
+/assets/local-model/
+/qt-kit.txt
+/out/
+/.vs/
+/build*/
+/CMakeUserPresets.json
+__pycache__/
+.env
+.env.*
+*.key
+*.pem
+*.pfx
+*.p12
+/secrets/

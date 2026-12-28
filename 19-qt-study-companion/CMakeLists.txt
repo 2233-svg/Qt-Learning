@@ -1,0 +1,218 @@
+cmake_minimum_required(VERSION 3.24)
+project(StudyCompanion VERSION 0.1.0 LANGUAGES CXX)
+
+include(GNUInstallDirs)
+if(WIN32)
+    find_package(Qt6 6.5 QUIET CONFIG)
+    set(localQtKit "${CMAKE_CURRENT_LIST_DIR}/qt-kit.txt")
+    if(NOT Qt6_FOUND AND EXISTS "${localQtKit}")
+        file(STRINGS "${localQtKit}" localQtPrefix LIMIT_COUNT 1 ENCODING UTF-8)
+        if(localQtPrefix)
+            list(PREPEND CMAKE_PREFIX_PATH "${localQtPrefix}")
+            find_package(Qt6 6.5 QUIET CONFIG)
+        endif()
+    endif()
+    set(qtLearningToolchain "${CMAKE_CURRENT_LIST_DIR}/../cmake/QtLearningQt.cmake")
+    if(NOT Qt6_FOUND AND EXISTS "${qtLearningToolchain}")
+        include("${qtLearningToolchain}")
+    endif()
+endif()
+find_package(Qt6 6.5 REQUIRED COMPONENTS Quick Quick3D QuickControls2 Network Widgets)
+qt_standard_project_setup(REQUIRES 6.5)
+if(Qt6_VERSION VERSION_GREATER_EQUAL 6.8)
+    qt_policy(SET QTP0004 NEW)
+endif()
+
+qt_add_executable(StudyCompanion WIN32
+    src/main.cpp
+    src/avatarimporter.cpp
+    src/avatarimporter.h
+    src/localcredentials.cpp
+    src/localcredentials.h
+    src/modelclient.cpp
+    src/modelclient.h
+    src/studycompanion.cpp
+    src/studycompanion.h
+)
+target_compile_features(StudyCompanion PRIVATE cxx_std_17)
+target_include_directories(StudyCompanion PRIVATE src)
+qt_add_resources(StudyCompanion character_profiles
+    PREFIX "/"
+    FILES assets/character-profiles.json
+)
+target_link_libraries(StudyCompanion PRIVATE
+    Qt6::Quick Qt6::Quick3D Qt6::QuickControls2 Qt6::Network Qt6::Widgets
+)
+if(WIN32)
+    target_link_libraries(StudyCompanion PRIVATE advapi32)
+endif()
+if(MSVC)
+    target_compile_options(StudyCompanion PRIVATE /utf-8)
+endif()
+
+set_source_files_properties(Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set(STUDY_COMPANION_AVATAR_DIR "" CACHE PATH "Local converted Dracaene PMX directory")
+set(STUDY_COMPANION_VOICE_LIBRARY "" CACHE PATH "Local official character voice library packaged with the app")
+set(avatarSource "${STUDY_COMPANION_AVATAR_DIR}")
+if(NOT avatarSource)
+    set(preparedAvatar "${CMAKE_CURRENT_LIST_DIR}/assets/local-model/avatar")
+    if(EXISTS "${preparedAvatar}/OfficialRig.qml")
+        set(avatarSource "${preparedAvatar}")
+    endif()
+endif()
+set(avatarDestination "avatars/dracaene")
+set(avatarPresets "${CMAKE_CURRENT_LIST_DIR}/assets/local-model/presets")
+set(STUDY_COMPANION_PMX_RUNTIME "" CACHE PATH "Optional frozen PMX converter directory")
+qt_add_qml_module(StudyCompanion
+    URI StudyCompanion
+    VERSION 1.0
+    QML_FILES
+        Main.qml
+        PetSprite.qml
+        StudyAvatar.qml
+        AvatarMotion.js
+        AvatarPerformances.js
+        AvatarLegs.js
+        AvatarHands.js
+        ChatWindow.qml
+        ReplyBubble.qml
+        FocusWindow.qml
+        ModelSettings.qml
+        PaperButton.qml
+        PaperField.qml
+        Theme.qml
+)
+
+if(WIN32 AND TARGET Qt6::windeployqt)
+    add_custom_command(TARGET StudyCompanion POST_BUILD
+        COMMAND Qt6::windeployqt
+            "$<IF:$<CONFIG:Debug>,--debug,--release>"
+            --verbose 0
+            --no-translations
+            --no-compiler-runtime
+            --qmldir "$<TARGET_PROPERTY:StudyCompanion,QT_QML_MODULE_OUTPUT_DIRECTORY>"
+            "$<TARGET_FILE:StudyCompanion>"
+        COMMENT "Deploying Qt runtime next to StudyCompanion.exe"
+        VERBATIM
+    )
+endif()
+
+install(TARGETS StudyCompanion RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(MSVC)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
+    include(InstallRequiredSystemLibraries)
+    if(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+        install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    endif()
+endif()
+set(pmxTools prepare_avatar.py pmx_local.py pmx_to_qt.py OfficialRampMaterial.qml official-ramp.frag)
+list(TRANSFORM pmxTools PREPEND "${CMAKE_CURRENT_LIST_DIR}/tools/")
+install(FILES ${pmxTools} DESTINATION "${CMAKE_INSTALL_BINDIR}/pmx-tools")
+set(voiceTools build_voice_runtime.ps1 build_voice_runtime.bat voice_runtime.py
+    prepare_official_voice_dataset.py prepare_voice_training.py setup_gpt_sovits_training.ps1)
+list(TRANSFORM voiceTools PREPEND "${CMAKE_CURRENT_LIST_DIR}/tools/")
+add_custom_target(StudyCompanionVoiceTools
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:StudyCompanion>/voice-tools"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${voiceTools}
+        "$<TARGET_FILE_DIR:StudyCompanion>/voice-tools"
+    COMMENT "Deploying the local voice runtime builder"
+    VERBATIM
+)
+add_dependencies(StudyCompanion StudyCompanionVoiceTools)
+install(FILES ${voiceTools} DESTINATION "${CMAKE_INSTALL_BINDIR}/voice-tools")
+install(FILES "${CMAKE_CURRENT_LIST_DIR}/tools/voice_runtime.py"
+    DESTINATION "${CMAKE_INSTALL_BINDIR}/voice-runtime")
+set(vgmstreamDirectory "${CMAKE_CURRENT_LIST_DIR}/tools/vgmstream")
+if(EXISTS "${vgmstreamDirectory}/vgmstream-cli.exe")
+    add_custom_target(StudyCompanionVgmstream
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:StudyCompanion>/voice-tools/vgmstream"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory
+            "${vgmstreamDirectory}" "$<TARGET_FILE_DIR:StudyCompanion>/voice-tools/vgmstream"
+        COMMENT "Deploying the local WEM audio decoder"
+        VERBATIM
+    )
+    add_dependencies(StudyCompanion StudyCompanionVgmstream)
+    install(DIRECTORY "${vgmstreamDirectory}/"
+        DESTINATION "${CMAKE_INSTALL_BINDIR}/voice-tools/vgmstream")
+endif()
+if(STUDY_COMPANION_VOICE_LIBRARY)
+    if(NOT EXISTS "${STUDY_COMPANION_VOICE_LIBRARY}/dracaena/clip-catalog.json")
+        message(FATAL_ERROR "The local voice library directory is missing dracaena/clip-catalog.json.")
+    endif()
+    set(voiceLibraryCopyCommand copy_directory)
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.26)
+        set(voiceLibraryCopyCommand copy_directory_if_different)
+    endif()
+    file(GLOB voiceLibraryIndexes CONFIGURE_DEPENDS
+        "${STUDY_COMPANION_VOICE_LIBRARY}/*/index.json")
+    set(voiceLibraryStamp "${CMAKE_CURRENT_BINARY_DIR}/StudyCompanionBundledVoiceLibrary.stamp")
+    add_custom_command(OUTPUT "${voiceLibraryStamp}"
+        COMMAND "${CMAKE_COMMAND}" -E ${voiceLibraryCopyCommand}
+            "${STUDY_COMPANION_VOICE_LIBRARY}" "$<TARGET_FILE_DIR:StudyCompanion>/voice-library"
+        COMMAND "${CMAKE_COMMAND}" -E touch "${voiceLibraryStamp}"
+        DEPENDS ${voiceLibraryIndexes}
+        COMMENT "Deploying the bundled character voice library next to the build executable"
+        VERBATIM
+    )
+    add_custom_target(StudyCompanionBundledVoiceLibrary DEPENDS "${voiceLibraryStamp}")
+    add_dependencies(StudyCompanion StudyCompanionBundledVoiceLibrary)
+    install(DIRECTORY "${STUDY_COMPANION_VOICE_LIBRARY}/"
+        DESTINATION "${CMAKE_INSTALL_BINDIR}/voice-library")
+endif()
+if(STUDY_COMPANION_PMX_RUNTIME)
+    install(DIRECTORY "${STUDY_COMPANION_PMX_RUNTIME}/" DESTINATION "${CMAKE_INSTALL_BINDIR}/pmx-tools")
+endif()
+if(WIN32 AND TARGET Qt6::balsam AND TARGET Qt6::windeployqt)
+    set(balsamDestination "${CMAKE_INSTALL_BINDIR}/pmx-tools/qt")
+    install(PROGRAMS "$<TARGET_FILE:Qt6::balsam>" DESTINATION "${balsamDestination}")
+    if(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+        install(PROGRAMS ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION "${balsamDestination}")
+    endif()
+    install(CODE "
+        set(toolDir \"\${CMAKE_INSTALL_PREFIX}/${balsamDestination}\")
+        file(WRITE \"\${toolDir}/qt.conf\" \"[Paths]\\nPlugins = .\\n\")
+        execute_process(COMMAND \"$<TARGET_FILE:Qt6::windeployqt>\" --release --no-quick-import
+            --no-translations --no-compiler-runtime --skip-plugin-types qmltooling
+            --add-plugin-types assetimporters --dir \"\${toolDir}\"
+            \"$<TARGET_FILE:Qt6::balsam>\" COMMAND_ERROR_IS_FATAL ANY)
+    ")
+endif()
+if(EXISTS "${avatarPresets}/presets.json")
+    set(presetCopyCommand copy_directory)
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.26)
+        set(presetCopyCommand copy_directory_if_different)
+    endif()
+    add_custom_target(StudyCompanionPresets
+        COMMAND "${CMAKE_COMMAND}" -E ${presetCopyCommand}
+            "${avatarPresets}" "$<TARGET_FILE_DIR:StudyCompanion>/avatars/presets"
+        COMMENT "Deploying the local 3D character catalog"
+        VERBATIM
+    )
+    add_dependencies(StudyCompanion StudyCompanionPresets)
+    install(DIRECTORY "${avatarPresets}/" DESTINATION "${CMAKE_INSTALL_BINDIR}/avatars/presets")
+endif()
+if(avatarSource)
+    if(NOT EXISTS "${avatarSource}/OfficialRig.qml")
+        message(FATAL_ERROR "The avatar directory is missing OfficialRig.qml. Run tools/prepare_avatar.py first.")
+    endif()
+    add_custom_target(StudyCompanionAvatar
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory
+            "${avatarSource}" "$<TARGET_FILE_DIR:StudyCompanion>/${avatarDestination}"
+        COMMENT "Deploying the local Dracaene 3D model"
+        VERBATIM
+    )
+    add_dependencies(StudyCompanion StudyCompanionAvatar)
+    install(DIRECTORY "${avatarSource}/"
+        DESTINATION "${CMAKE_INSTALL_BINDIR}/${avatarDestination}")
+endif()
+if(WIN32 AND Qt6_VERSION VERSION_GREATER_EQUAL 6.7)
+    # The QML deployment script already copies these imports.
+    set(deployOptions DEPLOY_TOOL_OPTIONS --no-quick-import)
+endif()
+qt_generate_deploy_qml_app_script(
+    TARGET StudyCompanion
+    OUTPUT_SCRIPT deployScript
+    NO_UNSUPPORTED_PLATFORM_ERROR
+    ${deployOptions}
+)
+install(SCRIPT ${deployScript})

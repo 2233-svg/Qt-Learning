@@ -1,0 +1,234 @@
+﻿param(
+    [string]$ApplicationDirectory,
+    [Parameter(Mandatory = $true)]
+    [string]$CharacterId
+)
+
+$ErrorActionPreference = 'Stop'
+[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+
+if ([string]::IsNullOrWhiteSpace($ApplicationDirectory)) {
+    $scriptParent = [System.IO.Directory]::GetParent($PSScriptRoot).FullName
+    if (Test-Path -LiteralPath (Join-Path $scriptParent 'StudyCompanion.exe')) {
+        $ApplicationDirectory = $scriptParent
+    } elseif (Test-Path -LiteralPath (Join-Path $scriptParent 'out/install/bin/StudyCompanion.exe')) {
+        $ApplicationDirectory = Join-Path $scriptParent 'out/install/bin'
+    } else {
+        throw '找不到 StudyCompanion.exe 所在目录。'
+    }
+}
+
+$ApplicationDirectory = [System.IO.Path]::GetFullPath($ApplicationDirectory)
+if ($CharacterId -notmatch '^[a-z0-9-]+$') {
+    throw "角色 ID 格式不正确：$CharacterId"
+}
+
+$voiceIndex = Join-Path $ApplicationDirectory "voice-library/$CharacterId/index.json"
+$voiceDecoder = Join-Path $ApplicationDirectory 'voice-tools/vgmstream/vgmstream-cli.exe'
+$voicePython = Join-Path $ApplicationDirectory 'voice-runtime/python.exe'
+$prepareScript = Join-Path $ApplicationDirectory 'voice-tools/prepare_voice_training.py'
+foreach ($path in @($voiceIndex, $voiceDecoder, $voicePython, $prepareScript)) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw "项目语音素材或工具缺失：$path"
+    }
+}
+
+$trainerDirectory = Join-Path $ApplicationDirectory 'gpt-sovits'
+$webuiScript = Join-Path $trainerDirectory 'go-webui.bat'
+if (-not (Test-Path -LiteralPath $webuiScript -PathType Leaf)) {
+    $archiveUrl = 'https://hf-mirror.com/lj1995/GPT-SoVITS-windows-package/resolve/main/GPT-SoVITS-v3lora-20250228.7z?download=true'
+    $archiveName = 'GPT-SoVITS-v3lora-20250228.7z'
+    $bundledArchivePath = Join-Path $ApplicationDirectory "voice-tools/$archiveName"
+    $bundledArchiveAvailable = (Test-Path -LiteralPath $bundledArchivePath -PathType Leaf) `
+        -and (Get-Item -LiteralPath $bundledArchivePath).Length -ge 6GB
+    $trainerDrive = [System.IO.Path]::GetPathRoot($trainerDirectory).Substring(0, 1)
+    $downloadDirectoryName = 'StudyCompanion-GPT-SoVITS'
+    $downloadDrive = $null
+    if ($bundledArchiveAvailable) {
+        $archivePath = $bundledArchivePath
+        $downloadDirectory = Split-Path -Parent $bundledArchivePath
+        $removeArchiveAfterInstall = $false
+        Write-Output '正在使用项目内置的 GPT-SoVITS 训练包…'
+    } else {
+        $localDrives = Get-PSDrive -PSProvider FileSystem |
+            Where-Object { $_.Name -ne $trainerDrive -and $_.Root -match '^[A-Za-z]:\\$' }
+        $downloadDrive = $localDrives | Where-Object {
+            $candidateArchive = Join-Path (Join-Path $_.Root $downloadDirectoryName) $archiveName
+            (Test-Path -LiteralPath $candidateArchive -PathType Leaf) `
+                -and (Get-Item -LiteralPath $candidateArchive).Length -ge 6GB
+        } | Sort-Object Free -Descending | Select-Object -First 1
+        if ($null -eq $downloadDrive) {
+            $downloadDrive = $localDrives | Where-Object { $_.Name -ne 'C' -and $_.Free -ge 6.5GB } |
+                Sort-Object Free -Descending | Select-Object -First 1
+        }
+        if ($null -eq $downloadDrive) {
+            $downloadDrive = $localDrives | Where-Object { $_.Free -ge 6.5GB } |
+                Sort-Object Free -Descending | Select-Object -First 1
+        }
+        if ($null -eq $downloadDrive) {
+            $downloadDrive = $localDrives | Where-Object { $_.Name -eq $trainerDrive -and $_.Free -ge 18.5GB } |
+                Select-Object -First 1
+        }
+        if ($null -eq $downloadDrive) {
+            throw '磁盘可用空间不足。另一块磁盘需留 6.5 GB，或项目所在磁盘需留 18.5 GB。'
+        }
+        $downloadDirectory = Join-Path $downloadDrive.Root $downloadDirectoryName
+        $archivePath = Join-Path $downloadDirectory $archiveName
+        $removeArchiveAfterInstall = $true
+    }
+    $stagingDirectory = Join-Path $ApplicationDirectory 'gpt-sovits.installing'
+    $stagingMarker = "$stagingDirectory.studycompanion-managed-install"
+    if ((Get-PSDrive -Name $trainerDrive).Free -lt 12GB) {
+        throw '桌宠项目所在磁盘可用空间不足 12 GB，无法解压 GPT-SoVITS 整合包。'
+    }
+    if (Test-Path -LiteralPath $trainerDirectory) {
+        throw "GPT-SoVITS 目录已存在但不完整：$trainerDirectory"
+    }
+    $resumeStaging = Test-Path -LiteralPath $stagingDirectory -PathType Container
+    if ($resumeStaging) {
+        if (-not (Test-Path -LiteralPath $stagingMarker -PathType Leaf)) {
+            throw "检测到未完成的解压目录，请先检查：$stagingDirectory"
+        }
+    }
+
+    New-Item -ItemType Directory -Path $downloadDirectory -Force | Out-Null
+    $archiveNeedsDownload = -not (Test-Path -LiteralPath $archivePath -PathType Leaf)
+    if (-not $archiveNeedsDownload) {
+        $archiveNeedsDownload = (Get-Item -LiteralPath $archivePath).Length -lt 6GB
+    }
+    if ($archiveNeedsDownload) {
+        if ($null -eq $downloadDrive -or (Get-PSDrive -Name $downloadDrive.Name).Free -lt 7GB) {
+            throw '系统临时目录可用空间不足 7 GB，无法下载 GPT-SoVITS 整合包。'
+        }
+        Write-Output '正在下载 GPT-SoVITS 官方 Windows 训练整合包（约 6.8 GB）…'
+        $curl = Get-Command 'curl.exe' -ErrorAction SilentlyContinue
+        if ($null -eq $curl) {
+            throw '找不到 curl.exe，无法下载 GPT-SoVITS 整合包。'
+        }
+        & $curl.Source -L --retry 4 --retry-delay 2 --fail --silent --show-error `
+            --output $archivePath $archiveUrl
+        if ($LASTEXITCODE -ne 0) {
+            throw "GPT-SoVITS 整合包下载失败，curl 退出码 $LASTEXITCODE。"
+        }
+    }
+
+    $extractor = if ($bundledArchiveAvailable) {
+        Join-Path $ApplicationDirectory 'voice-tools/7zr.exe'
+    } else {
+        Join-Path $downloadDirectory '7zr.exe'
+    }
+    if (-not (Test-Path -LiteralPath $extractor -PathType Leaf)) {
+        Write-Output '正在准备 7z 解压组件…'
+        $curl = Get-Command 'curl.exe' -ErrorAction SilentlyContinue
+        if ($null -eq $curl) {
+            throw '找不到 curl.exe，无法下载 7z 解压组件。'
+        }
+        & $curl.Source -L --retry 3 --retry-delay 1 --fail --silent --show-error `
+            --output $extractor 'https://www.7-zip.org/a/7zr.exe'
+        if ($LASTEXITCODE -ne 0) {
+            throw "7z 解压组件下载失败，curl 退出码 $LASTEXITCODE。"
+        }
+    }
+    Write-Output '正在校验训练整合包…'
+    & $extractor l $archivePath *> $null
+    if ($LASTEXITCODE -ne 0) {
+        if ($bundledArchiveAvailable) {
+            throw '项目内置的 GPT-SoVITS 训练包校验失败。'
+        }
+        Write-Output '训练整合包不完整，正在重新下载一次…'
+        Remove-Item -LiteralPath $archivePath -Force
+        & $curl.Source -L --retry 4 --retry-delay 2 --fail --silent --show-error `
+            --output $archivePath $archiveUrl
+        if ($LASTEXITCODE -ne 0) {
+            throw "GPT-SoVITS 整合包重试下载失败，curl 退出码 $LASTEXITCODE。"
+        }
+        & $extractor l $archivePath *> $null
+        if ($LASTEXITCODE -ne 0) {
+            throw '训练整合包二次校验失败，压缩文件不完整。'
+        }
+    }
+
+    Write-Output '正在解压 GPT-SoVITS 到桌宠项目目录…'
+    if (-not $resumeStaging) {
+        New-Item -ItemType Directory -Path $stagingDirectory | Out-Null
+        New-Item -ItemType File -Path $stagingMarker | Out-Null
+    }
+    & $extractor x -y -aoa "-o$stagingDirectory" $archivePath *> $null
+    if ($LASTEXITCODE -ne 0) {
+        throw "GPT-SoVITS 整合包解压失败，7z 退出码 $LASTEXITCODE。"
+    }
+    $webui = Get-ChildItem -LiteralPath $stagingDirectory -Filter 'go-webui.bat' `
+        -Recurse -File | Select-Object -First 1
+    if ($null -eq $webui) {
+        throw '解压结果缺少 GPT-SoVITS WebUI 启动器。'
+    }
+    $packageRoot = $webui.Directory.FullName
+    Move-Item -LiteralPath $packageRoot -Destination $trainerDirectory
+    Remove-Item -LiteralPath $stagingDirectory -Recurse -Force
+    Remove-Item -LiteralPath $stagingMarker -Force
+    if ($removeArchiveAfterInstall) {
+        Remove-Item -LiteralPath $archivePath -Force
+    }
+    $webuiScript = Join-Path $trainerDirectory 'go-webui.bat'
+    if (-not (Test-Path -LiteralPath $webuiScript -PathType Leaf)) {
+        throw 'GPT-SoVITS 整合包已解压，但启动器未能就位。'
+    }
+}
+
+$datasetDirectory = Join-Path $trainerDirectory "GPT_SoVITS/dataset/StudyCompanion/$CharacterId"
+Write-Output "正在准备 $CharacterId 的本机训练数据…"
+& $voicePython $prepareScript --index $voiceIndex --output $datasetDirectory `
+    --decoder $voiceDecoder --character $CharacterId
+if ($LASTEXITCODE -ne 0) {
+    throw "角色训练数据准备失败，Python 退出码 $LASTEXITCODE。"
+}
+
+$manifest = @{
+    source = 'RVC-Boss/GPT-SoVITS official Windows package'
+    package = 'GPT-SoVITS-v3lora-20250228'
+    character = $CharacterId
+    dataset = "GPT_SoVITS/dataset/StudyCompanion/$CharacterId/dataset.list"
+    preparedAtUtc = [DateTime]::UtcNow.ToString('o')
+}
+$manifestPath = Join-Path $datasetDirectory 'studycompanion-training.json'
+$manifest | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+
+$webuiSource = Join-Path $trainerDirectory 'webui.py'
+if (-not (Test-Path -LiteralPath $webuiSource -PathType Leaf)) {
+    throw 'GPT-SoVITS 整合包缺少 WebUI 源码。'
+}
+$webuiText = [System.IO.File]::ReadAllText($webuiSource, [System.Text.Encoding]::UTF8)
+$defaultDataset = 'value=r"D:\RVC1006\GPT-SoVITS\raw\xxx.list",'
+$datasetDefault = 'value=os.environ.get("STUDYCOMPANION_DATASET_LIST", r"D:\RVC1006\GPT-SoVITS\raw\xxx.list"),'
+if ($webuiText.Contains($defaultDataset)) {
+    $webuiText = $webuiText.Replace($defaultDataset, $datasetDefault)
+} elseif (-not $webuiText.Contains('STUDYCOMPANION_DATASET_LIST')) {
+    throw '这个 GPT-SoVITS 版本没有可识别的训练标注框，无法自动填入项目训练数据。'
+}
+$experimentPattern = '(label=i18n\("\*实验/模型名"\),\s*value=)"xxx"'
+if ([System.Text.RegularExpressions.Regex]::IsMatch($webuiText, $experimentPattern)) {
+    $webuiText = [System.Text.RegularExpressions.Regex]::Replace(
+        $webuiText, $experimentPattern,
+        '$1os.environ.get("STUDYCOMPANION_EXPERIMENT", "StudyCompanion")', 1)
+}
+$webuiSourceEncoding = [System.Text.UTF8Encoding]::new($false)
+[System.IO.File]::WriteAllText($webuiSource, $webuiText, $webuiSourceEncoding)
+
+$gpuInfo = $null
+$nvidiaSmi = Get-Command 'nvidia-smi.exe' -ErrorAction SilentlyContinue
+if ($null -ne $nvidiaSmi) {
+    $gpuInfo = & $nvidiaSmi.Source --query-gpu=name,memory.total --format=csv,noheader 2>$null
+}
+if ($gpuInfo) {
+    Write-Output "检测到 NVIDIA GPU：$($gpuInfo -join '；')"
+    Write-Output '当前整合包的 GPT-SoVITS v3 LoRA 官方训练建议至少 8 GB 显存。'
+}
+
+Write-Output "训练清单已生成：$datasetDirectory\dataset.list"
+Write-Output '正在启动 GPT-SoVITS WebUI。'
+$env:STUDYCOMPANION_DATASET_LIST = Join-Path $datasetDirectory 'dataset.list'
+$env:STUDYCOMPANION_EXPERIMENT = "StudyCompanion_$CharacterId"
+Start-Process -FilePath $webuiScript -WorkingDirectory $trainerDirectory
+Write-Output 'WebUI 已启动。首次载入模型时请等待页面完成加载。'
