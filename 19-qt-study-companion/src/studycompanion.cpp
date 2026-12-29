@@ -2,6 +2,7 @@
 #include "localcredentials.h"
 
 #include <QCursor>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -13,6 +14,8 @@
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QScreen>
+#include <QSqlError>
+#include <QSqlQuery>
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QVariantMap>
@@ -85,6 +88,16 @@ QString projectDirectory()
             return directory.absolutePath();
     }
     return {};
+}
+
+QString conversationDatabasePath()
+{
+    QString directory = projectDirectory();
+    if (directory.isEmpty())
+        directory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    if (directory.isEmpty())
+        return {};
+    return QDir(directory).filePath(QStringLiteral("data/studycompanion.sqlite3"));
 }
 
 QString redactedText(QString text, const QString &apiKey)
@@ -160,10 +173,18 @@ StudyCompanion::StudyCompanion(QObject *parent)
       m_voiceVolume(qBound(0, m_settings.value(QStringLiteral("voice/volume"), 80).toInt(), 100)),
       m_avatarSize(qBound(70, m_settings.value(QStringLiteral("pet/sizePercent"), 100).toInt(), 175)),
       m_agentThreadId(m_settings.value(QStringLiteral("agent/threadId")).toString().trimmed()),
+      m_agentWorkspace(m_settings.value(QStringLiteral("agent/workspace")).toString().trimmed()),
       m_agentSandboxMode(normalizedAgentSandbox(
           m_settings.value(QStringLiteral("agent/sandboxMode"), QStringLiteral("workspace-write")).toString())),
       m_focusMinutes(qBound(1, m_settings.value(QStringLiteral("focus/minutes"), 25).toInt(), 180))
 {
+    m_agentUiTimer.setSingleShot(true);
+    m_agentUiTimer.setInterval(50);
+    connect(&m_agentUiTimer, &QTimer::timeout, this, [this] { emit agentChanged(); });
+    m_chatDatabaseConnectionName = QStringLiteral("StudyCompanionChat_%1")
+        .arg(QCoreApplication::applicationPid());
+    initializeChatDatabase();
+
     const QUrl endpoint = ModelClient::endpointFor(m_baseUrl);
     if (!ModelClient::canSendKeyTo(endpoint))
         m_apiKey.clear();
@@ -387,7 +408,14 @@ StudyCompanion::StudyCompanion(QObject *parent)
         m_agentPrompt.clear();
         m_agentStatus = tr("本机任务进程启动失败：%1")
                             .arg(sanitizeForDisplay(m_agentProcess.errorString()));
+        m_agentTaskMode.clear();
+        if (m_agentCharacterId.isEmpty() || m_agentCharacterId == m_characterId) {
+            append(QStringLiteral("assistant"), m_agentStatus);
+            saveConversation(m_characterId);
+        }
+        m_agentCharacterId.clear();
         emit agentChanged();
+        emit chatChanged();
         emit busyChanged();
     });
     m_totalInputTokens = m_settings.value(QStringLiteral("usage/%1/input").arg(m_characterId)).toInt();
@@ -491,6 +519,8 @@ void StudyCompanion::updateCharacter()
             && bubble.value(QStringLiteral("text")).toString() == m_pendingInput)
             m_chat.removeLast();
         m_client.cancel();
+        if (m_agentBusy)
+            cancelAgentTask();
     }
     saveConversation(m_characterId);
     m_characterId = next;
@@ -522,6 +552,9 @@ bool StudyCompanion::restoreConversation(const QString &characterId)
     if (cached != m_conversations.end()) {
         m_chat = cached->chat;
         m_history = cached->history;
+        m_requestContext = m_settings.value(QStringLiteral("conversations/%1/requestContext").arg(characterId)).toList();
+    } else if (restoreConversationFromDatabase(characterId)) {
+        m_conversations.insert(characterId, {m_chat, m_history});
     } else {
         const QString key = QStringLiteral("conversations/%1/").arg(characterId);
         m_chat = m_settings.value(key + QStringLiteral("transcript")).toList();
@@ -529,8 +562,9 @@ bool StudyCompanion::restoreConversation(const QString &characterId)
         if (m_chat.isEmpty() && m_history.isEmpty())
             return false;
         m_conversations.insert(characterId, {m_chat, m_history});
+        m_requestContext = m_settings.value(QStringLiteral("conversations/%1/requestContext").arg(characterId)).toList();
+        saveConversationToDatabase(characterId);
     }
-    m_requestContext = m_settings.value(QStringLiteral("conversations/%1/requestContext").arg(characterId)).toList();
 
     for (const auto &entry : m_requestContext)
         m_contextTokenEstimate += estimateTokens(entry.toMap().value(QStringLiteral("content")).toString());
@@ -545,6 +579,7 @@ void StudyCompanion::saveConversation(const QString &characterId)
     if (characterId.isEmpty())
         return;
     m_conversations.insert(characterId, {m_chat, m_history});
+    saveConversationToDatabase(characterId);
     const QString key = QStringLiteral("conversations/%1/").arg(characterId);
     m_settings.setValue(key + QStringLiteral("transcript"), m_chat);
     m_settings.setValue(key + QStringLiteral("context"), m_history.toVariantList());
@@ -553,6 +588,239 @@ void StudyCompanion::saveConversation(const QString &characterId)
     m_settings.setValue(usageKey + QStringLiteral("lastInput"), m_inputTokens);
     m_settings.setValue(usageKey + QStringLiteral("lastOutput"), m_outputTokens);
     m_settings.setValue(usageKey + QStringLiteral("estimated"), m_usageEstimated);
+}
+
+bool StudyCompanion::initializeChatDatabase()
+{
+    const QString projectPath = conversationDatabasePath();
+    const QString localPath = QDir(QStandardPaths::writableLocation(
+        QStandardPaths::AppLocalDataLocation)).filePath(QStringLiteral("studycompanion.sqlite3"));
+    QStringList databaseCandidates{projectPath};
+    if (!localPath.isEmpty() && localPath != projectPath)
+        databaseCandidates.append(localPath);
+
+    bool opened = false;
+    for (const QString &candidate : databaseCandidates) {
+        if (candidate.isEmpty())
+            continue;
+        const QFileInfo databaseInfo(candidate);
+        if (!QDir().mkpath(databaseInfo.absolutePath()))
+            continue;
+        m_chatDatabase = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"),
+                                                    m_chatDatabaseConnectionName);
+        m_chatDatabase.setDatabaseName(candidate);
+        if (m_chatDatabase.open()) {
+            m_chatDatabaseFilePath = candidate;
+            opened = true;
+            break;
+        }
+        qWarning() << "Cannot open chat database" << candidate
+                   << m_chatDatabase.lastError().text();
+        m_chatDatabase = QSqlDatabase();
+        QSqlDatabase::removeDatabase(m_chatDatabaseConnectionName);
+    }
+    if (!opened) {
+        m_chatDatabaseFilePath.clear();
+        qWarning() << "No writable chat database location available";
+        return false;
+    }
+
+    QSqlQuery query(m_chatDatabase);
+    if (!query.exec(QStringLiteral("PRAGMA journal_mode=WAL")))
+    {
+        qWarning() << "Cannot configure chat database WAL" << query.lastError().text();
+        return false;
+    }
+    if (!query.exec(QStringLiteral("PRAGMA synchronous=NORMAL")))
+    {
+        qWarning() << "Cannot configure chat database synchronous mode" << query.lastError().text();
+        return false;
+    }
+    if (!query.exec(QStringLiteral("PRAGMA busy_timeout=5000")))
+    {
+        qWarning() << "Cannot configure chat database busy timeout" << query.lastError().text();
+        return false;
+    }
+    if (!query.exec(QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS conversations ("
+            "character_id TEXT PRIMARY KEY, "
+            "context_json TEXT NOT NULL DEFAULT '[]', "
+            "request_context_json TEXT NOT NULL DEFAULT '[]', "
+            "updated_at TEXT NOT NULL)")))
+    {
+        qWarning() << "Cannot create conversations table" << query.lastError().text();
+        return false;
+    }
+    if (!query.exec(QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS chat_messages ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "character_id TEXT NOT NULL, "
+            "sequence INTEGER NOT NULL, "
+            "kind TEXT NOT NULL, "
+            "text TEXT NOT NULL, "
+            "reasoning TEXT NOT NULL DEFAULT '', "
+            "created_at TEXT NOT NULL, "
+            "UNIQUE(character_id, sequence))")))
+    {
+        qWarning() << "Cannot create chat_messages table" << query.lastError().text();
+        return false;
+    }
+    if (!query.exec(QStringLiteral(
+        "CREATE INDEX IF NOT EXISTS chat_messages_character_sequence "
+        "ON chat_messages(character_id, sequence)"))) {
+        qWarning() << "Cannot create chat message index" << query.lastError().text();
+        return false;
+    }
+    migrateLegacyConversations();
+    return true;
+}
+
+void StudyCompanion::migrateLegacyConversations()
+{
+    if (!m_chatDatabase.isOpen())
+        return;
+
+    m_settings.beginGroup(QStringLiteral("conversations"));
+    const QStringList characterIds = m_settings.childGroups();
+    for (const QString &characterId : characterIds) {
+        QSqlQuery existsQuery(m_chatDatabase);
+        existsQuery.prepare(QStringLiteral(
+            "SELECT 1 FROM conversations WHERE character_id = ? LIMIT 1"));
+        existsQuery.addBindValue(characterId);
+        if (existsQuery.exec() && existsQuery.next())
+            continue;
+
+        const QVariantList chat = m_settings.value(QStringLiteral("%1/transcript").arg(characterId))
+                                      .toList();
+        const QJsonArray history = QJsonArray::fromVariantList(
+            m_settings.value(QStringLiteral("%1/context").arg(characterId)).toList());
+        const QVariantList requestContext = m_settings.value(
+            QStringLiteral("%1/requestContext").arg(characterId)).toList();
+        if (chat.isEmpty() && history.isEmpty() && requestContext.isEmpty())
+            continue;
+        saveConversationSnapshotToDatabase(characterId, chat, history, requestContext);
+    }
+    m_settings.endGroup();
+}
+
+bool StudyCompanion::restoreConversationFromDatabase(const QString &characterId)
+{
+    if (!m_chatDatabase.isOpen())
+        return false;
+
+    QSqlQuery stateQuery(m_chatDatabase);
+    stateQuery.prepare(QStringLiteral(
+        "SELECT context_json, request_context_json FROM conversations WHERE character_id = ?"));
+    stateQuery.addBindValue(characterId);
+    if (!stateQuery.exec() || !stateQuery.next())
+        return false;
+
+    const QJsonDocument contextDocument = QJsonDocument::fromJson(
+        stateQuery.value(0).toString().toUtf8());
+    const QJsonDocument requestDocument = QJsonDocument::fromJson(
+        stateQuery.value(1).toString().toUtf8());
+    m_history = contextDocument.isArray() ? contextDocument.array() : QJsonArray();
+    m_requestContext = requestDocument.isArray()
+        ? requestDocument.array().toVariantList() : QVariantList();
+    m_chat.clear();
+
+    QSqlQuery messagesQuery(m_chatDatabase);
+    messagesQuery.prepare(QStringLiteral(
+        "SELECT kind, text, reasoning, created_at FROM chat_messages "
+        "WHERE character_id = ? ORDER BY sequence"));
+    messagesQuery.addBindValue(characterId);
+    if (!messagesQuery.exec())
+        return false;
+    while (messagesQuery.next()) {
+        QVariantMap entry{{QStringLiteral("kind"), messagesQuery.value(0).toString()},
+                          {QStringLiteral("text"), messagesQuery.value(1).toString()},
+                          {QStringLiteral("time"), messagesQuery.value(3).toString()}};
+        const QString reasoning = messagesQuery.value(2).toString();
+        if (!reasoning.isEmpty())
+            entry.insert(QStringLiteral("reasoning"), reasoning);
+        m_chat.append(entry);
+    }
+    return true;
+}
+
+bool StudyCompanion::saveConversationToDatabase(const QString &characterId)
+{
+    return saveConversationSnapshotToDatabase(characterId, m_chat, m_history, m_requestContext);
+}
+
+bool StudyCompanion::saveConversationSnapshotToDatabase(const QString &characterId,
+                                                        const QVariantList &chat,
+                                                        const QJsonArray &history,
+                                                        const QVariantList &requestContext)
+{
+    if (!m_chatDatabase.isOpen() || !m_chatDatabase.transaction()) {
+        qWarning() << "Cannot start chat database transaction" << m_chatDatabase.lastError().text();
+        return false;
+    }
+
+    const QJsonDocument contextDocument(history);
+    const QJsonDocument requestDocument(QJsonArray::fromVariantList(requestContext));
+    QSqlQuery stateQuery(m_chatDatabase);
+    stateQuery.prepare(QStringLiteral(
+        "INSERT INTO conversations(character_id, context_json, request_context_json, updated_at) "
+        "VALUES(?, ?, ?, ?) ON CONFLICT(character_id) DO UPDATE SET "
+        "context_json=excluded.context_json, request_context_json=excluded.request_context_json, "
+        "updated_at=excluded.updated_at"));
+    stateQuery.addBindValue(characterId);
+    stateQuery.addBindValue(QString::fromUtf8(contextDocument.toJson(QJsonDocument::Compact)));
+    stateQuery.addBindValue(QString::fromUtf8(requestDocument.toJson(QJsonDocument::Compact)));
+    stateQuery.addBindValue(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+    if (!stateQuery.exec()) {
+        qWarning() << "Cannot save conversation state" << stateQuery.lastError().text();
+        return m_chatDatabase.rollback();
+    }
+
+    QSqlQuery deleteQuery(m_chatDatabase);
+    deleteQuery.prepare(QStringLiteral("DELETE FROM chat_messages WHERE character_id = ?"));
+    deleteQuery.addBindValue(characterId);
+    if (!deleteQuery.exec()) {
+        qWarning() << "Cannot replace chat messages" << deleteQuery.lastError().text();
+        return m_chatDatabase.rollback();
+    }
+
+    QSqlQuery messageQuery(m_chatDatabase);
+    messageQuery.prepare(QStringLiteral(
+        "INSERT INTO chat_messages(character_id, sequence, kind, text, reasoning, created_at) "
+        "VALUES(?, ?, ?, ?, ?, ?)"));
+    int sequence = 0;
+    for (const QVariant &value : chat) {
+        const QVariantMap entry = value.toMap();
+        messageQuery.bindValue(0, characterId);
+        messageQuery.bindValue(1, sequence++);
+        messageQuery.bindValue(2, entry.value(QStringLiteral("kind")).toString());
+        messageQuery.bindValue(3, entry.value(QStringLiteral("text")).toString());
+        messageQuery.bindValue(4, entry.value(QStringLiteral("reasoning")).toString());
+        messageQuery.bindValue(5, entry.value(QStringLiteral("time")).toString());
+        if (!messageQuery.exec()) {
+            qWarning() << "Cannot save chat message" << messageQuery.lastError().text();
+            return m_chatDatabase.rollback();
+        }
+    }
+    if (!m_chatDatabase.commit()) {
+        qWarning() << "Cannot commit chat database transaction"
+                   << m_chatDatabase.lastError().text();
+        m_chatDatabase.rollback();
+        return false;
+    }
+    return true;
+}
+
+void StudyCompanion::removeConversationFromDatabase(const QString &characterId)
+{
+    if (!m_chatDatabase.isOpen())
+        return;
+    QSqlQuery query(m_chatDatabase);
+    query.prepare(QStringLiteral("DELETE FROM chat_messages WHERE character_id = ?"));
+    query.addBindValue(characterId);
+    query.exec();
+    query.prepare(QStringLiteral("DELETE FROM conversations WHERE character_id = ?"));
+    query.addBindValue(characterId);
+    query.exec();
 }
 
 int StudyCompanion::estimateTokens(const QString &text)
@@ -629,10 +897,17 @@ QString StudyCompanion::agentThreadId() const { return m_agentThreadId; }
 bool StudyCompanion::canResumeAgent() const
 {
     static const QRegularExpression safeThreadId(QStringLiteral(R"(^[A-Za-z0-9][A-Za-z0-9._:-]{3,199}$)"));
-    return safeThreadId.match(m_agentThreadId).hasMatch();
+    if (!safeThreadId.match(m_agentThreadId).hasMatch())
+        return false;
+    if (m_agentWorkspace.isEmpty())
+        return true;
+    const QString currentWorkspace = projectDirectory();
+    return currentWorkspace.isEmpty()
+        || QDir::cleanPath(m_agentWorkspace) == QDir::cleanPath(currentWorkspace);
 }
 QString StudyCompanion::agentSandboxMode() const { return m_agentSandboxMode; }
 QString StudyCompanion::agentWorkspace() const { return projectDirectory(); }
+QString StudyCompanion::chatDatabasePath() const { return m_chatDatabaseFilePath; }
 QVariantList StudyCompanion::memories() const
 {
     return stringListToVariants(m_settings.value(memoryKey(m_characterId)).toStringList());
@@ -1197,7 +1472,9 @@ void StudyCompanion::clearAgentSession()
     if (m_agentBusy)
         return;
     m_agentThreadId.clear();
+    m_agentWorkspace.clear();
     m_settings.remove(QStringLiteral("agent/threadId"));
+    m_settings.remove(QStringLiteral("agent/workspace"));
     emit agentChanged();
 }
 
@@ -1237,6 +1514,7 @@ void StudyCompanion::prepareCharacterVoiceTraining()
     const QString output = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
         .filePath(QStringLiteral("voice-training/%1").arg(m_characterId));
     m_agentTaskMode = QStringLiteral("voice-training");
+    m_agentCharacterId = m_characterId;
     m_agentMessage.clear();
     m_agentFailure.clear();
     m_agentStderrDetail.clear();
@@ -1290,9 +1568,23 @@ void StudyCompanion::cancelAgentTask()
         return;
     m_agentCanceled = true;
     m_agentStatus = tr("正在取消本地任务…");
+    const qint64 processId = m_agentProcess.processId();
     m_agentProcess.terminate();
-    if (!m_agentProcess.waitForFinished(700))
+    QTimer::singleShot(700, this, [this, processId] {
+        if (!m_agentBusy || m_agentProcess.state() == QProcess::NotRunning)
+            return;
+#ifdef Q_OS_WIN
+        if (processId > 0) {
+            QProcess::startDetached(QStringLiteral("taskkill"),
+                                    {QStringLiteral("/PID"), QString::number(processId),
+                                     QStringLiteral("/T"), QStringLiteral("/F")});
+        } else {
+            m_agentProcess.kill();
+        }
+#else
         m_agentProcess.kill();
+#endif
+    });
     emit agentChanged();
 }
 
@@ -1391,7 +1683,14 @@ bool StudyCompanion::startSelfMaintenance(const QString &request, bool newBubble
 
     if (newBubble)
         append(QStringLiteral("user"), request);
+    if (!resume) {
+        m_agentThreadId.clear();
+        m_settings.remove(QStringLiteral("agent/threadId"));
+    }
+    m_agentWorkspace = QDir(root).absolutePath();
+    m_settings.setValue(QStringLiteral("agent/workspace"), m_agentWorkspace);
     m_agentTaskMode = QStringLiteral("maintenance");
+    m_agentCharacterId = m_characterId;
     m_agentMessage.clear();
     m_agentFailure.clear();
     m_agentStderrDetail.clear();
@@ -1420,8 +1719,8 @@ bool StudyCompanion::startSelfMaintenance(const QString &request, bool newBubble
                   << normalizedAgentSandbox(m_agentSandboxMode)
                   << QStringLiteral("--skip-git-repo-check") << QStringLiteral("-");
     }
-    m_agentProcess.start(powerShell, arguments);
     m_agentPrompt = instructions;
+    m_agentProcess.start(powerShell, arguments);
     saveConversation(m_characterId);
     emit chatChanged();
     emit agentChanged();
@@ -1432,6 +1731,12 @@ bool StudyCompanion::startSelfMaintenance(const QString &request, bool newBubble
 QString StudyCompanion::sanitizeForDisplay(QString text) const
 {
     return redactedText(text, m_apiKey).trimmed();
+}
+
+void StudyCompanion::scheduleAgentUpdate()
+{
+    if (!m_agentUiTimer.isActive())
+        m_agentUiTimer.start();
 }
 
 void StudyCompanion::appendAgentEvent(const QString &id, const QString &type, const QString &title,
@@ -1593,15 +1898,31 @@ void StudyCompanion::handleAgentItem(const QJsonObject &item, const QString &eve
     } else if (itemType == QStringLiteral("agent_message")) {
         title = tr("整理回复");
         detail = safe(item.value(QStringLiteral("text")).toString());
+        if (detail.isEmpty()) {
+            const QJsonValue content = item.value(QStringLiteral("content"));
+            if (content.isArray()) {
+                QStringList parts;
+                for (const QJsonValue &part : content.toArray()) {
+                    const QJsonObject partObject = part.toObject();
+                    const QString text = partObject.value(QStringLiteral("text")).toString();
+                    if (!text.isEmpty())
+                        parts.append(text);
+                }
+                detail = safe(parts.join(u'\n'));
+            }
+        }
         if (completed)
             m_agentMessage = detail.left(12000);
     } else if (itemType == QStringLiteral("error")
                || item.value(QStringLiteral("message")).isString()) {
         title = tr("错误");
         detail = safe(item.value(QStringLiteral("message")).toString());
-        if (detail.isEmpty())
-            detail = safe(item.value(QStringLiteral("error")).toObject()
-                              .value(QStringLiteral("message")).toString());
+        if (detail.isEmpty()) {
+            const QJsonValue errorValue = item.value(QStringLiteral("error"));
+            detail = safe(errorValue.toString());
+            if (detail.isEmpty())
+                detail = safe(errorValue.toObject().value(QStringLiteral("message")).toString());
+        }
         if (itemType == QStringLiteral("error") && !detail.isEmpty())
             m_agentFailure = detail.left(2000);
     } else {
@@ -1643,17 +1964,24 @@ void StudyCompanion::readAgentOutput()
         m_agentBuffer.remove(0, lineEnd + 1);
         if (line.isEmpty())
             continue;
-        const QJsonObject event = QJsonDocument::fromJson(line).object();
-        if (event.isEmpty()) {
+        QJsonParseError parseError;
+        const QJsonDocument document = QJsonDocument::fromJson(line, &parseError);
+        if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+            const QString detail = sanitizeForDisplay(QString::fromUtf8(line));
+            if (detail.isEmpty())
+                continue;
             if (m_agentTaskMode == QStringLiteral("voice-training")) {
-                const QString detail = sanitizeForDisplay(QString::fromUtf8(line));
                 m_agentStatus = detail.left(220);
                 appendAgentEvent(QStringLiteral("voice-training-progress"),
                                  QStringLiteral("output"), tr("准备训练数据"),
                                  detail, QStringLiteral("in_progress"));
+            } else {
+                appendAgentEvent({}, QStringLiteral("output"), tr("Codex 输出"),
+                                 detail, QStringLiteral("in_progress"));
             }
             continue;
         }
+        const QJsonObject event = document.object();
         const QString eventType = event.value(QStringLiteral("type")).toString();
         const QJsonObject item = event.value(QStringLiteral("item")).toObject();
         if (eventType == QStringLiteral("thread.started")) {
@@ -1663,10 +1991,22 @@ void StudyCompanion::readAgentOutput()
             if (safeThreadId.match(threadId).hasMatch()) {
                 m_agentThreadId = threadId;
                 m_settings.setValue(QStringLiteral("agent/threadId"), threadId);
+                if (!m_agentWorkspace.isEmpty())
+                    m_settings.setValue(QStringLiteral("agent/workspace"), m_agentWorkspace);
                 appendAgentEvent(QStringLiteral("thread"), QStringLiteral("session"),
                                  tr("Agent 会话已连接"), threadId,
                                  QStringLiteral("completed"));
             }
+        } else if (eventType == QStringLiteral("turn.started")) {
+            m_agentStatus = tr("Codex 正在分析任务…");
+        } else if (eventType == QStringLiteral("turn.interrupted")) {
+            const QString detail = sanitizeForDisplay(
+                event.value(QStringLiteral("message")).toString()).left(2000);
+            if (!detail.isEmpty())
+                m_agentFailure = detail;
+            m_agentStatus = detail.isEmpty() ? tr("Codex 任务被中断。") : detail.left(240);
+            appendAgentEvent(QStringLiteral("turn-interrupted"), QStringLiteral("error"),
+                             tr("Agent 任务被中断"), detail, QStringLiteral("failed"));
         } else if (eventType == QStringLiteral("item.started")
                    || eventType == QStringLiteral("item.updated")
                    || eventType == QStringLiteral("item.completed")) {
@@ -1683,8 +2023,14 @@ void StudyCompanion::readAgentOutput()
             }
             m_agentStatus = tr("正在整理验证结果…");
         } else if (eventType == QStringLiteral("turn.failed")) {
-            const QString detail = sanitizeForDisplay(event.value(QStringLiteral("error")).toObject()
-                .value(QStringLiteral("message")).toString()).left(2000);
+            const QJsonValue errorValue = event.value(QStringLiteral("error"));
+            QString detail = sanitizeForDisplay(errorValue.toString());
+            if (detail.isEmpty())
+                detail = sanitizeForDisplay(errorValue.toObject()
+                    .value(QStringLiteral("message")).toString());
+            if (detail.isEmpty())
+                detail = sanitizeForDisplay(event.value(QStringLiteral("message")).toString());
+            detail = detail.left(2000);
             m_agentFailure = detail;
             m_agentMessage = detail;
             m_agentStatus = m_agentMessage.isEmpty() ? tr("Agent 本轮执行失败。") : m_agentMessage;
@@ -1699,9 +2045,15 @@ void StudyCompanion::readAgentOutput()
                 appendAgentEvent(QStringLiteral("agent-error"), QStringLiteral("error"),
                                  tr("Agent 错误"), detail, QStringLiteral("failed"));
             }
+        } else if (!event.isEmpty() && item.isEmpty()) {
+            const QString detail = sanitizeForDisplay(QString::fromUtf8(
+                QJsonDocument(event).toJson(QJsonDocument::Compact)));
+            appendAgentEvent({}, QStringLiteral("event"),
+                             eventType.isEmpty() ? tr("Codex 事件") : eventType,
+                             detail, QStringLiteral("in_progress"));
         }
     }
-    emit agentChanged();
+    scheduleAgentUpdate();
 }
 
 void StudyCompanion::readAgentErrorOutput()
@@ -1732,35 +2084,45 @@ void StudyCompanion::readAgentErrorOutput()
         appendAgentEvent({}, QStringLiteral("stderr"), tr("进程错误输出"),
                          detail, QStringLiteral("failed"));
     }
-    emit agentChanged();
+    scheduleAgentUpdate();
 }
 
 void StudyCompanion::finishAgentTask(int exitCode, QProcess::ExitStatus status)
 {
+    m_agentUiTimer.stop();
     readAgentErrorOutput();
     readAgentOutput();
+    m_agentUiTimer.stop();
     const QString errorOutput = m_agentStderrDetail;
     const bool canceled = m_agentCanceled;
+    const bool sameCharacter = m_agentCharacterId.isEmpty()
+        || m_agentCharacterId == m_characterId;
+    const QString taskCharacterId = m_agentCharacterId.isEmpty()
+        ? m_characterId : m_agentCharacterId;
     m_agentBusy = false;
     if (canceled) {
         m_agentStatus = tr("本地任务已取消。");
-        append(QStringLiteral("assistant"), m_agentStatus);
+        if (sameCharacter)
+            append(QStringLiteral("assistant"), m_agentStatus);
     } else if (m_agentTaskMode == QStringLiteral("voice-training")) {
         if (exitCode == 0 && status == QProcess::NormalExit) {
             const QString output = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
-                .filePath(QStringLiteral("voice-training/%1").arg(m_characterId));
+                .filePath(QStringLiteral("voice-training/%1").arg(taskCharacterId));
             m_agentStatus = tr("训练数据已准备好：%1。它包含 WAV 和 dataset.list，可交给本机 GPT-SoVITS 训练。").arg(output);
-            append(QStringLiteral("assistant"), m_agentStatus);
+            if (sameCharacter)
+                append(QStringLiteral("assistant"), m_agentStatus);
         } else {
             m_agentStatus = errorOutput.isEmpty() ? tr("角色音色训练数据准备失败。")
                                                   : errorOutput.right(240);
-            append(QStringLiteral("assistant"), m_agentStatus);
+            if (sameCharacter)
+                append(QStringLiteral("assistant"), m_agentStatus);
         }
     } else if (exitCode == 0 && status == QProcess::NormalExit) {
         m_agentStatus = tr("本机 Agent 任务已完成。");
         const QString result = m_agentMessage.isEmpty()
             ? m_agentStatus : sanitizeForDisplay(m_agentMessage);
-        append(QStringLiteral("assistant"), result);
+        if (sameCharacter)
+            append(QStringLiteral("assistant"), result);
     } else {
         const QString failureDetail = !m_agentFailure.isEmpty()
             ? m_agentFailure
@@ -1769,13 +2131,16 @@ void StudyCompanion::finishAgentTask(int exitCode, QProcess::ExitStatus status)
         m_agentStatus = failureDetail.isEmpty()
             ? tr("本机 Codex 任务失败，退出码 %1。").arg(exitCode)
             : failureDetail.left(240);
-        append(QStringLiteral("assistant"), m_agentStatus);
+        if (sameCharacter)
+            append(QStringLiteral("assistant"), m_agentStatus);
     }
     m_agentTaskMode.clear();
     m_agentFailure.clear();
     m_agentStderrDetail.clear();
     m_agentErrorBuffer.clear();
-    saveConversation(m_characterId);
+    if (sameCharacter)
+        saveConversation(m_characterId);
+    m_agentCharacterId.clear();
     emit agentChanged();
     emit chatChanged();
     emit busyChanged();
@@ -1793,6 +2158,7 @@ void StudyCompanion::clearChat()
     if (busy())
         return;
     m_conversations.remove(m_characterId);
+    removeConversationFromDatabase(m_characterId);
     m_settings.remove(QStringLiteral("conversations/%1").arg(m_characterId));
     m_history = {};
     m_requestContext.clear();

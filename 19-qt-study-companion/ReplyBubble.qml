@@ -25,7 +25,7 @@ Window {
            | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput
            | (companion.alwaysOnTop ? Qt.WindowStaysOnTopHint : 0)
     color: "transparent"
-    width: 246
+    width: 300
     height: Math.ceil(content.implicitHeight + 29)
     x: {
         const center = anchorWindow.x + (anchorWindow.width - width) / 2
@@ -52,6 +52,11 @@ Window {
             }
         default: return ""
         }
+    }
+
+    function thinkingPreview() {
+        const text = String(companion.liveReasoning || "").trim()
+        return text.length > 360 ? "…" + text.slice(-360) : text
     }
 
     Connections {
@@ -119,6 +124,31 @@ Window {
                     color: bubble.accent
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
+                }
+            }
+
+            Rectangle {
+                objectName: "replyThinking"
+                width: parent.width
+                visible: bubble.companion.showReasoning
+                    && bubble.preparing
+                    && bubble.companion.reasoningAvailable
+                implicitHeight: thinkingText.implicitHeight + 14
+                radius: 8
+                color: "#F3EAD8"
+                border.color: "#E5D8BE"
+
+                Text {
+                    id: thinkingText
+                    anchors.fill: parent
+                    anchors.margins: 7
+                    text: bubble.thinkingPreview()
+                    color: "#655A48"
+                    font.pixelSize: 11
+                    textFormat: Text.MarkdownText
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 6
+                    elide: Text.ElideRight
                 }
             }
 

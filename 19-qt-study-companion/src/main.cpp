@@ -35,6 +35,7 @@ int main(int argc, char *argv[])
     QApplication application(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("QtLearning"));
     QCoreApplication::setApplicationName(QStringLiteral("StudyCompanion"));
+    QCoreApplication::addLibraryPath(QCoreApplication::applicationDirPath());
     application.setQuitOnLastWindowClosed(false);
     application.setWindowIcon(appIcon());
     QQuickStyle::setStyle(QStringLiteral("Basic"));

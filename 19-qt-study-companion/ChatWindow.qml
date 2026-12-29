@@ -12,18 +12,24 @@ Window {
 
     objectName: "chatWindow"
     title: companion.avatarName + " · 对话"
-    width: 660
-    height: 760
-    minimumWidth: 470
-    minimumHeight: 560
+    width: 1180
+    height: 800
+    minimumWidth: 980
+    minimumHeight: 620
     color: Theme.paper
     property var expandedReasoning: ({})
+    property bool agentPanelExpanded: false
+    property int currentPage: 0
 
     function present() {
         show()
         raise()
         requestActivate()
         composer.forceActiveFocus()
+    }
+
+    function contentInset() {
+        return Math.max(16, (chatWindow.width - 1040) / 2)
     }
 
     function send() {
@@ -41,15 +47,16 @@ Window {
         expandedReasoning = next
     }
 
-    function submitAgent(resume) {
-        const request = agentTaskInput.text.trim()
+    function submitAgent(resume, inputField) {
+        const field = inputField || inlineAgentTaskInput
+        const request = field.text.trim()
         if (request.length === 0 || companion.busy)
             return
         const started = resume
             ? companion.resumeProjectTask(request)
             : companion.maintainProject(request)
         if (started)
-            agentTaskInput.clear()
+            field.clear()
     }
 
     function submitMemory() {
@@ -81,19 +88,157 @@ Window {
             ? text.slice(0, 1800) + "\n…（日志过长，已省略显示）" : text
     }
 
-    ColumnLayout {
+    RowLayout {
         anchors.fill: parent
         spacing: 0
 
         Rectangle {
+            id: sidebar
+            Layout.preferredWidth: 232
+            Layout.fillHeight: true
+            color: "#F1EEE6"
+            border.color: "#E1DACC"
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 16
+                spacing: 10
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 9
+
+                    Rectangle {
+                        Layout.preferredWidth: 34
+                        Layout.preferredHeight: 34
+                        radius: 17
+                        color: Theme.ink
+                        border.color: Theme.gold
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: chatWindow.companion.avatarName.slice(0, 1)
+                            color: "#FFF7E4"
+                            font.pixelSize: 17
+                            font.weight: Font.DemiBold
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Study Companion"
+                            color: Theme.ink
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: chatWindow.companion.avatarName
+                            color: Theme.muted
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+
+                PaperButton {
+                    Layout.fillWidth: true
+                    primary: true
+                    text: "＋  新对话"
+                    enabled: !chatWindow.companion.busy
+                    onClicked: chatWindow.companion.clearChat()
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: "#DED6C9"
+                }
+
+                Text {
+                    text: "工作区"
+                    color: Theme.muted
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                }
+
+                PaperButton {
+                    Layout.fillWidth: true
+                    quiet: chatWindow.currentPage !== 0
+                    text: "对话"
+                    onClicked: chatWindow.currentPage = 0
+                }
+                PaperButton {
+                    Layout.fillWidth: true
+                    quiet: chatWindow.currentPage !== 1
+                    text: "Agent 工作台"
+                    onClicked: chatWindow.currentPage = 1
+                }
+                PaperButton {
+                    Layout.fillWidth: true
+                    quiet: chatWindow.currentPage !== 2
+                    text: "上下文"
+                    onClicked: chatWindow.currentPage = 2
+                }
+                PaperButton {
+                    Layout.fillWidth: true
+                    quiet: chatWindow.currentPage !== 3
+                    text: "Token 用量"
+                    onClicked: chatWindow.currentPage = 3
+                }
+
+                Item { Layout.fillHeight: true }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: "#DED6C9"
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "当前模型"
+                    color: Theme.muted
+                    font.pixelSize: 11
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: chatWindow.companion.configured
+                        ? chatWindow.companion.model : "模型待配置"
+                    color: Theme.ink
+                    font.pixelSize: 12
+                    wrapMode: Text.Wrap
+                    elide: Text.ElideRight
+                }
+
+                PaperButton {
+                    Layout.fillWidth: true
+                    quiet: true
+                    text: "设置"
+                    onClicked: chatWindow.settingsRequested()
+                }
+            }
+        }
+
+        ColumnLayout {
+            id: mainColumn
             Layout.fillWidth: true
-            Layout.preferredHeight: 82
+            Layout.fillHeight: true
+            spacing: 0
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 70
             color: Theme.ink
 
             RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 20
-                anchors.rightMargin: 16
+                width: Math.max(0, parent.width - 28)
+                anchors.centerIn: parent
                 spacing: 10
 
                 Rectangle {
@@ -114,9 +259,11 @@ Window {
 
                 ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     spacing: 3
                     Text {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         text: chatWindow.companion.avatarName
                         color: "#FFFAED"
                         font.pixelSize: 19
@@ -125,6 +272,7 @@ Window {
                     }
                     Text {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         text: chatWindow.companion.configured
                             ? chatWindow.companion.model : "模型待配置"
                         elide: Text.ElideRight
@@ -134,36 +282,26 @@ Window {
                 }
                 PaperButton {
                     compact: true
+                    Layout.preferredWidth: 58
+                    Layout.minimumWidth: 58
                     text: "专注"
                     onClicked: chatWindow.focusRequested()
                 }
                 PaperButton {
                     objectName: "modelSettingsButton"
                     compact: true
+                    Layout.preferredWidth: 58
+                    Layout.minimumWidth: 58
                     text: "设置"
                     onClicked: chatWindow.settingsRequested()
                 }
             }
         }
 
-        TabBar {
-            id: pages
-            Layout.fillWidth: true
-            Layout.preferredHeight: 44
-            background: Rectangle { color: "#E9E1D3" }
-            TabButton { text: "对话" }
-            TabButton {
-                objectName: "toolsTabButton"
-                text: "工具"
-            }
-            TabButton { text: "上下文" }
-            TabButton { text: "Token 用量" }
-        }
-
         StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            currentIndex: pages.currentIndex
+            currentIndex: chatWindow.currentPage
 
             ColumnLayout {
                 spacing: 0
@@ -173,7 +311,10 @@ Window {
                     objectName: "transcript"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.margins: 16
+                    Layout.leftMargin: chatWindow.contentInset()
+                    Layout.rightMargin: chatWindow.contentInset()
+                    Layout.topMargin: 16
+                    Layout.bottomMargin: 12
                     spacing: 10
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
@@ -203,7 +344,9 @@ Window {
                             x: row.note ? (row.width - width) / 2
                                 : row.own ? row.width - width - 4 : 0
                             width: row.note ? Math.min(row.width - 20, body.implicitWidth + 20)
-                                : Math.max(110, Math.min(row.width * 0.9, row.width - 12))
+                                : row.own
+                                    ? Math.min(680, Math.max(150, row.width * 0.72))
+                                    : Math.min(820, row.width - 12)
                             height: contentColumn.implicitHeight + 20
                             radius: 11
                             color: row.note ? "transparent" : row.own ? Theme.goldPale : Theme.white
@@ -254,12 +397,13 @@ Window {
                                         anchors.margins: 9
                                         clip: true
                                         text: row.reasoning
-                                        textFormat: TextEdit.PlainText
+                                        textFormat: TextEdit.MarkdownText
                                         readOnly: true
                                         selectByMouse: true
                                         wrapMode: TextEdit.Wrap
                                         color: "#655A48"
                                         font.pixelSize: 12
+                                        font.family: "Microsoft YaHei UI"
                                     }
                                 }
 
@@ -267,30 +411,270 @@ Window {
                                     id: body
                                     Layout.fillWidth: true
                                     text: row.modelData.text
-                                    textFormat: TextEdit.PlainText
+                                    textFormat: TextEdit.MarkdownText
                                     readOnly: true
                                     selectByMouse: true
                                     wrapMode: TextEdit.Wrap
                                     color: row.note ? Theme.muted : Theme.ink
                                     font.pixelSize: row.note ? 12 : 14
+                                    font.family: "Microsoft YaHei UI"
                                     Layout.preferredHeight: Math.max(20, contentHeight)
                                 }
 
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    visible: !row.own && !row.note
+                                    visible: !row.note
                                     Text {
                                         Layout.fillWidth: true
-                                        text: row.modelData.time || ""
+                                        text: row.own ? "你" : chatWindow.companion.characterName
                                         color: Theme.muted
                                         font.pixelSize: 10
                                         elide: Text.ElideRight
                                     }
+                                    Text {
+                                        text: row.modelData.time || ""
+                                        color: Theme.muted
+                                        font.pixelSize: 10
+                                    }
                                     PaperButton {
                                         compact: true
                                         quiet: true
+                                        visible: !row.own
                                         text: "朗读"
                                         onClicked: chatWindow.companion.speakText(row.modelData.text)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        width: Math.min(parent.width - 48, 360)
+                        visible: chatWindow.companion.chat.length === 0
+                        text: "这里会显示你和桌宠的学习对话。"
+                        textFormat: Text.PlainText
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        color: Theme.muted
+                        font.pixelSize: 13
+                    }
+                }
+
+                Rectangle {
+                    id: inlineAgentCard
+                    Layout.fillWidth: true
+                    Layout.leftMargin: chatWindow.contentInset()
+                    Layout.rightMargin: chatWindow.contentInset()
+                    Layout.bottomMargin: 8
+                    visible: chatWindow.agentPanelExpanded
+                        || chatWindow.companion.agentBusy
+                        || chatWindow.companion.agentEvents.length > 0
+                    implicitHeight: inlineAgentColumn.implicitHeight + 20
+                    radius: 12
+                    color: "#F7F8FC"
+                    border.color: chatWindow.companion.agentBusy ? "#B8C5E1" : Theme.edge
+
+                    ColumnLayout {
+                        id: inlineAgentColumn
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        spacing: 8
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "本机 Agent"
+                                color: Theme.ink
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                            }
+
+                            Text {
+                                text: chatWindow.companion.agentBusy
+                                    ? chatWindow.companion.agentStatus
+                                    : chatWindow.companion.agentEvents.length > 0
+                                        ? "已记录 " + chatWindow.companion.agentEvents.length + " 个步骤"
+                                        : "可在这里执行项目任务"
+                                color: chatWindow.companion.agentBusy ? "#6B7FA8" : Theme.muted
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+
+                            PaperButton {
+                                compact: true
+                                quiet: true
+                                text: chatWindow.agentPanelExpanded ? "收起" : "展开"
+                                onClicked: chatWindow.agentPanelExpanded = !chatWindow.agentPanelExpanded
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            visible: chatWindow.agentPanelExpanded
+                            spacing: 8
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                ComboBox {
+                                    id: inlineAgentSandbox
+                                    Layout.preferredWidth: 170
+                                    enabled: !chatWindow.companion.agentBusy
+                                    model: ["只读分析", "工作区可写"]
+                                    currentIndex: chatWindow.companion.agentSandboxMode === "read-only" ? 0 : 1
+                                    onActivated: function(index) {
+                                        chatWindow.companion.agentSandboxMode = index === 0
+                                            ? "read-only" : "workspace-write"
+                                    }
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "工作目录：" + (chatWindow.companion.agentWorkspace || "未找到项目目录")
+                                    color: Theme.muted
+                                    font.pixelSize: 10
+                                    elide: Text.ElideMiddle
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 64
+                                radius: 8
+                                color: Theme.white
+                                border.color: inlineAgentTaskInput.activeFocus ? "#7B8FB8" : Theme.edge
+
+                                TextArea {
+                                    id: inlineAgentTaskInput
+                                    anchors.fill: parent
+                                    anchors.margins: 1
+                                    padding: 9
+                                    background: null
+                                    color: Theme.ink
+                                    placeholderText: "描述要检查、修改或验证的项目任务…"
+                                    placeholderTextColor: Theme.muted
+                                    wrapMode: TextEdit.Wrap
+                                    textFormat: TextEdit.PlainText
+                                    selectByMouse: true
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                PaperButton {
+                                    Layout.fillWidth: true
+                                    primary: true
+                                    text: "开始新任务"
+                                    enabled: !chatWindow.companion.busy
+                                        && inlineAgentTaskInput.text.trim().length > 0
+                                    onClicked: chatWindow.submitAgent(false, inlineAgentTaskInput)
+                                }
+                                PaperButton {
+                                    Layout.fillWidth: true
+                                    text: "继续会话"
+                                    enabled: !chatWindow.companion.busy
+                                        && chatWindow.companion.canResumeAgent
+                                        && inlineAgentTaskInput.text.trim().length > 0
+                                    onClicked: chatWindow.submitAgent(true, inlineAgentTaskInput)
+                                }
+                                PaperButton {
+                                    compact: true
+                                    quiet: true
+                                    visible: chatWindow.companion.agentBusy
+                                    text: "停止"
+                                    onClicked: chatWindow.companion.cancelAgentTask()
+                                }
+                            }
+
+                            ListView {
+                                id: inlineAgentTimeline
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: Math.min(180, contentHeight)
+                                visible: chatWindow.companion.agentEvents.length > 0
+                                clip: true
+                                spacing: 5
+                                model: chatWindow.companion.agentEvents
+                                ScrollBar.vertical: ScrollBar {}
+
+                                delegate: Rectangle {
+                                    id: inlineEvent
+                                    required property var modelData
+                                    property bool detailsExpanded: false
+                                    width: inlineAgentTimeline.width
+                                    height: inlineEventColumn.implicitHeight + 14
+                                    radius: 7
+                                    color: "#FFFFFF"
+                                    border.color: "#E3E7F0"
+
+                                    Column {
+                                        id: inlineEventColumn
+                                        x: 8
+                                        y: 7
+                                        width: parent.width - 16
+                                        spacing: 3
+
+                                        Row {
+                                            width: parent.width
+                                            spacing: 7
+
+                                            Text {
+                                                width: parent.width - inlineEventStatus.width - inlineEventTime.width - 14
+                                                text: inlineEvent.modelData.title
+                                                    || inlineEvent.modelData.type
+                                                color: Theme.ink
+                                                font.pixelSize: 11
+                                                font.weight: Font.DemiBold
+                                                elide: Text.ElideRight
+                                            }
+                                            Text {
+                                                id: inlineEventStatus
+                                                text: chatWindow.statusLabel(inlineEvent.modelData.status)
+                                                color: chatWindow.statusColor(inlineEvent.modelData.status)
+                                                font.pixelSize: 10
+                                            }
+                                            Text {
+                                                id: inlineEventTime
+                                                text: inlineEvent.modelData.time || ""
+                                                color: Theme.muted
+                                                font.pixelSize: 9
+                                            }
+                                        }
+
+                                        Text {
+                                            width: parent.width
+                                            visible: String(inlineEvent.modelData.command || "").length > 0
+                                            text: String(inlineEvent.modelData.command || "")
+                                            color: "#5D6B86"
+                                            font.family: "Consolas"
+                                            font.pixelSize: 10
+                                            wrapMode: Text.Wrap
+                                        }
+
+                                        Text {
+                                            width: parent.width
+                                            visible: String(inlineEvent.modelData.detail || "").length > 0
+                                            text: inlineEvent.detailsExpanded
+                                                ? String(inlineEvent.modelData.detail || "")
+                                                : chatWindow.visibleDetail(inlineEvent.modelData.detail)
+                                            color: Theme.muted
+                                            font.pixelSize: 10
+                                            wrapMode: Text.Wrap
+                                        }
+
+                                        PaperButton {
+                                            compact: true
+                                            quiet: true
+                                            visible: String(inlineEvent.modelData.detail || "").length > 1800
+                                            text: inlineEvent.detailsExpanded ? "收起详情" : "展开详情"
+                                            onClicked: inlineEvent.detailsExpanded = !inlineEvent.detailsExpanded
+                                        }
                                     }
                                 }
                             }
@@ -300,12 +684,14 @@ Window {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.leftMargin: 16
-                    Layout.rightMargin: 16
+                    Layout.leftMargin: chatWindow.contentInset()
+                    Layout.rightMargin: chatWindow.contentInset()
                     Layout.bottomMargin: 8
                     Layout.preferredHeight: Math.min(174, liveReasoningText.contentHeight + 52)
                     visible: chatWindow.companion.showReasoning
-                        && chatWindow.companion.reasoningAvailable
+                        && (chatWindow.companion.reasoningAvailable
+                            || (chatWindow.companion.busy
+                                && chatWindow.companion.replyStage === StudyCompanion.Thinking))
                     radius: 9
                     color: "#F3EAD8"
                     border.color: "#E2D0AA"
@@ -315,7 +701,9 @@ Window {
                         anchors.margins: 10
                         spacing: 5
                         Text {
-                            text: chatWindow.companion.busy ? "思考过程 · 正在梳理" : "思考过程"
+                            text: chatWindow.companion.busy
+                                ? "思考过程 · 实时"
+                                : "思考过程"
                             color: "#8D6B3F"
                             font.pixelSize: 12
                             font.weight: Font.DemiBold
@@ -325,21 +713,25 @@ Window {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             clip: true
-                            text: chatWindow.companion.liveReasoning
-                            textFormat: TextEdit.PlainText
+                            text: chatWindow.companion.liveReasoning.length > 0
+                                ? chatWindow.companion.liveReasoning
+                                : "等待模型返回思考过程…"
+                            textFormat: TextEdit.MarkdownText
                             readOnly: true
                             selectByMouse: true
                             wrapMode: TextEdit.Wrap
-                            color: "#655A48"
+                            color: chatWindow.companion.liveReasoning.length > 0
+                                ? "#655A48" : Theme.muted
                             font.pixelSize: 12
+                            font.family: "Microsoft YaHei UI"
                         }
                     }
                 }
 
                 ColumnLayout {
                     Layout.fillWidth: true
-                    Layout.leftMargin: 16
-                    Layout.rightMargin: 16
+                    Layout.leftMargin: chatWindow.contentInset()
+                    Layout.rightMargin: chatWindow.contentInset()
                     Layout.bottomMargin: 13
                     spacing: 8
 
@@ -409,6 +801,12 @@ Window {
                             visible: chatWindow.companion.reviewPending
                             enabled: chatWindow.companion.configured && !chatWindow.companion.busy
                             onClicked: chatWindow.companion.requestReview()
+                        }
+                        PaperButton {
+                            compact: true
+                            quiet: true
+                            text: chatWindow.agentPanelExpanded ? "收起 Agent" : "Agent"
+                            onClicked: chatWindow.agentPanelExpanded = !chatWindow.agentPanelExpanded
                         }
                         PaperButton {
                             compact: true
@@ -1204,12 +1602,20 @@ Window {
                 Item { Layout.fillHeight: true }
             }
         }
+        }
     }
 
     Connections {
         target: chatWindow.companion
+        function onAgentChanged() {
+            if (chatWindow.companion.agentBusy
+                    || chatWindow.companion.agentEvents.length > 0) {
+                chatWindow.currentPage = 0
+                chatWindow.agentPanelExpanded = true
+            }
+        }
         function onTranscriptionReady(text) {
-            pages.currentIndex = 0
+            chatWindow.currentPage = 0
             composer.text = composer.text.trim().length > 0
                 ? composer.text.trim() + " " + text : text
             composer.forceActiveFocus()

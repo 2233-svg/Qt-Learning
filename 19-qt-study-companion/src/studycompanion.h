@@ -8,8 +8,10 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QProcess>
+#include <QSqlDatabase>
 #include <QSettings>
 #include <QStringList>
+#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QWindow>
@@ -88,6 +90,7 @@ class StudyCompanion : public QObject
     Q_PROPERTY(bool canResumeAgent READ canResumeAgent NOTIFY agentChanged)
     Q_PROPERTY(QString agentSandboxMode READ agentSandboxMode WRITE setAgentSandboxMode NOTIFY agentChanged)
     Q_PROPERTY(QString agentWorkspace READ agentWorkspace NOTIFY agentChanged)
+    Q_PROPERTY(QString chatDatabasePath READ chatDatabasePath CONSTANT)
     Q_PROPERTY(QVariantList memories READ memories NOTIFY memoriesChanged)
 
 public:
@@ -169,6 +172,7 @@ public:
     QString agentSandboxMode() const;
     void setAgentSandboxMode(const QString &mode);
     QString agentWorkspace() const;
+    QString chatDatabasePath() const;
     QVariantList memories() const;
 
     Q_INVOKABLE QString saveModel(const QString &baseUrl, const QString &model,
@@ -256,6 +260,15 @@ private:
     void updateCharacter();
     bool restoreConversation(const QString &characterId);
     void saveConversation(const QString &characterId);
+    bool initializeChatDatabase();
+    bool restoreConversationFromDatabase(const QString &characterId);
+    bool saveConversationToDatabase(const QString &characterId);
+    bool saveConversationSnapshotToDatabase(const QString &characterId,
+                                            const QVariantList &chat,
+                                            const QJsonArray &history,
+                                            const QVariantList &requestContext);
+    void migrateLegacyConversations();
+    void removeConversationFromDatabase(const QString &characterId);
     static int estimateTokens(const QString &text);
     void setVoiceStatus(const QString &status);
     void handleVoiceOutput();
@@ -269,6 +282,7 @@ private:
     void appendAgentEvent(const QString &id, const QString &type, const QString &title,
                           const QString &detail, const QString &status,
                           const QString &command = {}, int exitCode = -1);
+    void scheduleAgentUpdate();
     QString sanitizeForDisplay(QString text) const;
     void clearLiveReasoning();
     void finishAgentTask(int exitCode, QProcess::ExitStatus status);
@@ -277,6 +291,9 @@ private:
     void refreshOfficialVoice();
 
     QSettings m_settings;
+    QSqlDatabase m_chatDatabase;
+    QString m_chatDatabaseConnectionName;
+    QString m_chatDatabaseFilePath;
     ModelClient m_client;
     AvatarImporter m_avatarImporter;
     QString m_baseUrl;
@@ -337,11 +354,14 @@ private:
     QString m_agentPrompt;
     QString m_agentTaskMode;
     QString m_agentThreadId;
+    QString m_agentCharacterId;
+    QString m_agentWorkspace;
     QString m_agentSandboxMode;
     QVariantList m_agentEvents;
     int m_agentEventSequence = 0;
     bool m_agentBusy = false;
     bool m_agentCanceled = false;
+    QTimer m_agentUiTimer;
     QString m_voiceMode;
     QString m_voiceStatus;
     QString m_voiceTrainerStatus;

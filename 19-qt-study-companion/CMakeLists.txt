@@ -17,7 +17,7 @@ if(WIN32)
         include("${qtLearningToolchain}")
     endif()
 endif()
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick Quick3D QuickControls2 Network Widgets)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Quick Quick3D QuickControls2 Network Sql Widgets)
 qt_standard_project_setup(REQUIRES 6.5)
 if(Qt6_VERSION VERSION_GREATER_EQUAL 6.8)
     qt_policy(SET QTP0004 NEW)
@@ -41,7 +41,7 @@ qt_add_resources(StudyCompanion character_profiles
     FILES assets/character-profiles.json
 )
 target_link_libraries(StudyCompanion PRIVATE
-    Qt6::Quick Qt6::Quick3D Qt6::QuickControls2 Qt6::Network Qt6::Widgets
+    Qt6::Quick Qt6::Quick3D Qt6::QuickControls2 Qt6::Network Qt6::Sql Qt6::Widgets
 )
 if(WIN32)
     target_link_libraries(StudyCompanion PRIVATE advapi32)

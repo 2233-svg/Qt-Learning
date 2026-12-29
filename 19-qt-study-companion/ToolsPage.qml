@@ -92,6 +92,15 @@ Flickable {
                     wrapMode: Text.Wrap
                 }
 
+                Text {
+                    width: parent.width
+                    text: "聊天数据库：" + (root.companion.chatDatabasePath || "未启用")
+                    textFormat: Text.PlainText
+                    color: Theme.muted
+                    font.pixelSize: 11
+                    wrapMode: Text.Wrap
+                }
+
                 Rectangle {
                     width: parent.width
                     height: 1
@@ -266,6 +275,7 @@ Flickable {
                         delegate: Rectangle {
                             id: eventRow
                             required property var modelData
+                            property bool detailExpanded: false
 
                             width: agentEventsColumn.width
                             height: eventContent.implicitHeight + 18
@@ -326,11 +336,21 @@ Flickable {
                                 Text {
                                     width: parent.width
                                     visible: String(eventRow.modelData.detail || "").length > 0
-                                    text: root.visibleDetail(eventRow.modelData.detail)
+                                    text: eventRow.detailExpanded
+                                        ? String(eventRow.modelData.detail || "")
+                                        : root.visibleDetail(eventRow.modelData.detail)
                                     textFormat: Text.PlainText
                                     wrapMode: Text.Wrap
                                     color: Theme.muted
                                     font.pixelSize: 11
+                                }
+
+                                PaperButton {
+                                    compact: true
+                                    quiet: true
+                                    visible: String(eventRow.modelData.detail || "").length > 1800
+                                    text: eventRow.detailExpanded ? "收起日志" : "展开完整日志"
+                                    onClicked: eventRow.detailExpanded = !eventRow.detailExpanded
                                 }
 
                                 Text {
