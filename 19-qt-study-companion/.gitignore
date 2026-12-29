@@ -6,7 +6,6 @@
 !/tools/vgmstream/*.dll
 /qt-kit.txt
 /out/
-/data/
 /.vs/
 /build*/
 /CMakeUserPresets.json
