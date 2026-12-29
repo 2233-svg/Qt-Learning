@@ -57,6 +57,8 @@ python tools/prepare_avatar.py --pmx "assets/local-model/pmx/德蕾琪娜.pmx" -
 
 使用 Chat Completions 时可填写 API 基础地址，或以 `/chat/completions` 结尾的完整地址。若 Codex 的 `wire_api` 为 `responses`，在其 `base_url` 后加 `/responses`，模型名称填写 Codex 配置里的 `model`。
 
+模型设置支持保存多个本机供应商配置、在 Chat Completions 与 Responses 间切换、请求服务的 `/models` 列表，并用所选模型发起一次简短连接测试。模型列表端点和测试请求需要服务端允许相应接口。供应商名称、地址和模型 ID 保存在本机应用设置中；API Key 仍单独保存在当前 Windows 用户的凭据管理器中。
+
 例如接入 Numes 的 DeepSeek 免费模型时：
 
 | 配置 | 值 |

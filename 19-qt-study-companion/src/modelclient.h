@@ -5,6 +5,7 @@
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QPointer>
+#include <QStringList>
 #include <QTimer>
 #include <QUrl>
 
@@ -18,8 +19,11 @@ public:
     static QUrl endpointFor(const QString &baseUrl);
     static bool canSendKeyTo(const QUrl &url);
     bool busy() const;
+    bool operationBusy() const;
     void send(const QUrl &endpoint, const QString &model, const QString &apiKey,
               const QJsonArray &messages, const QString &reasoningEffort = QString());
+    void testConnection(const QUrl &endpoint, const QString &model, const QString &apiKey);
+    void fetchModels(const QUrl &baseUrl, const QString &apiKey);
     void cancel();
 
 signals:
@@ -28,6 +32,9 @@ signals:
     void tokenUsageReceived(int inputTokens, int outputTokens, int totalTokens);
     void succeeded(const QString &text);
     void failed(const QString &reason, bool canceled = false);
+    void connectionTestFinished(const QString &result, bool succeeded);
+    void modelsFetched(const QStringList &models, const QString &error);
+    void operationChanged();
     void busyChanged();
 
 private:
@@ -37,7 +44,9 @@ private:
 
     QNetworkAccessManager m_manager;
     QPointer<QNetworkReply> m_reply;
+    QPointer<QNetworkReply> m_probeReply;
     QTimer m_deadline;
+    QTimer m_probeDeadline;
     QByteArray m_response;
     QByteArray m_eventData;
     QJsonObject m_streamResult;
@@ -47,4 +56,5 @@ private:
     qsizetype m_eventOffset = 0;
     qsizetype m_publicChars = 0;
     qsizetype m_reasoningChars = 0;
+    bool m_fetchingModels = false;
 };

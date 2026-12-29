@@ -206,6 +206,21 @@ ModelClient::ModelClient(QObject *parent) : QObject(parent)
     connect(&m_deadline, &QTimer::timeout, this, [this] {
         abort(tr("模型请求超时，请稍后重试。"));
     });
+    m_probeDeadline.setSingleShot(true);
+    connect(&m_probeDeadline, &QTimer::timeout, this, [this] {
+        if (!m_probeReply)
+            return;
+        auto *reply = m_probeReply.data();
+        m_probeReply.clear();
+        disconnect(reply, nullptr, this, nullptr);
+        reply->abort();
+        reply->deleteLater();
+        if (m_fetchingModels)
+            emit modelsFetched({}, tr("获取模型列表超时，请检查服务地址和网络。"));
+        else
+            emit connectionTestFinished(tr("连接测试超时，请检查服务地址和网络。"), false);
+        emit operationChanged();
+    });
 }
 
 QUrl ModelClient::endpointFor(const QString &baseUrl)
@@ -235,6 +250,123 @@ bool ModelClient::canSendKeyTo(const QUrl &url)
 bool ModelClient::busy() const
 {
     return !m_reply.isNull();
+}
+
+bool ModelClient::operationBusy() const
+{
+    return !m_probeReply.isNull();
+}
+
+void ModelClient::testConnection(const QUrl &endpoint, const QString &model, const QString &apiKey)
+{
+    if (operationBusy())
+        return;
+
+    const bool responses = usesResponses(endpoint);
+    QNetworkRequest request(endpoint);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    request.setRawHeader("Accept", "application/json");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    if (!apiKey.isEmpty())
+        request.setRawHeader("Authorization", "Bearer " + apiKey.toUtf8());
+
+    const QJsonObject payload = responses
+        ? QJsonObject{{QStringLiteral("model"), model},
+                      {QStringLiteral("input"), QStringLiteral("Reply with OK.")},
+                      {QStringLiteral("stream"), false},
+                      {QStringLiteral("store"), false},
+                      {QStringLiteral("max_output_tokens"), 4}}
+        : QJsonObject{{QStringLiteral("model"), model},
+                      {QStringLiteral("messages"), QJsonArray{
+                           QJsonObject{{QStringLiteral("role"), QStringLiteral("user")},
+                                       {QStringLiteral("content"), QStringLiteral("Reply with OK.")}}}},
+                      {QStringLiteral("stream"), false},
+                      {QStringLiteral("max_tokens"), 4}};
+    auto *reply = m_manager.post(request, QJsonDocument(payload).toJson(QJsonDocument::Compact));
+    m_probeReply = reply;
+    m_fetchingModels = false;
+    m_probeDeadline.start(RequestTimeoutMs);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, apiKey] {
+        if (m_probeReply != reply)
+            return;
+        m_probeDeadline.stop();
+        m_probeReply.clear();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto body = QJsonDocument::fromJson(reply->readAll()).object();
+        const QString detail = serverMessage(body, apiKey);
+        QString result;
+        bool succeeded = status >= 200 && status < 300 && reply->error() == QNetworkReply::NoError;
+        if (succeeded) {
+            result = tr("连接成功，模型已返回测试响应。%1")
+                         .arg(detail.isEmpty() ? QString() : QStringLiteral(" ") + detail);
+        } else if (status > 0) {
+            result = tr("连接测试失败（HTTP %1）。%2").arg(status).arg(detail);
+        } else {
+            result = tr("无法连接模型服务：%1").arg(reply->errorString());
+        }
+        reply->deleteLater();
+        emit connectionTestFinished(result, succeeded);
+        emit operationChanged();
+    });
+    emit operationChanged();
+}
+
+void ModelClient::fetchModels(const QUrl &baseUrl, const QString &apiKey)
+{
+    if (operationBusy())
+        return;
+
+    QUrl modelsUrl = baseUrl;
+    QString path = modelsUrl.path();
+    while (path.endsWith(u'/'))
+        path.chop(1);
+    for (const QString &suffix : {QStringLiteral("/chat/completions"), QStringLiteral("/responses")}) {
+        if (path.endsWith(suffix)) {
+            path.chop(suffix.size());
+            break;
+        }
+    }
+    modelsUrl.setPath(path + QStringLiteral("/models"));
+
+    QNetworkRequest request(modelsUrl);
+    request.setRawHeader("Accept", "application/json");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    if (!apiKey.isEmpty())
+        request.setRawHeader("Authorization", "Bearer " + apiKey.toUtf8());
+
+    auto *reply = m_manager.get(request);
+    m_probeReply = reply;
+    m_fetchingModels = true;
+    m_probeDeadline.start(RequestTimeoutMs);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, apiKey] {
+        if (m_probeReply != reply)
+            return;
+        m_probeDeadline.stop();
+        m_probeReply.clear();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto body = QJsonDocument::fromJson(reply->readAll()).object();
+        const QString detail = serverMessage(body, apiKey);
+        QStringList models;
+        QString error;
+        if (status >= 200 && status < 300 && reply->error() == QNetworkReply::NoError) {
+            for (const auto &entry : body.value(QStringLiteral("data")).toArray()) {
+                const QString id = entry.toObject().value(QStringLiteral("id")).toString().trimmed();
+                if (!id.isEmpty() && !models.contains(id))
+                    models.append(id);
+            }
+            if (models.isEmpty())
+                error = tr("服务已连接，但没有返回可选模型。可手动填写模型 ID。%1")
+                            .arg(detail.isEmpty() ? QString() : QStringLiteral(" ") + detail);
+        } else if (status > 0) {
+            error = tr("获取模型列表失败（HTTP %1）。%2").arg(status).arg(detail);
+        } else {
+            error = tr("无法连接模型服务：%1").arg(reply->errorString());
+        }
+        reply->deleteLater();
+        emit modelsFetched(models, error);
+        emit operationChanged();
+    });
+    emit operationChanged();
 }
 
 void ModelClient::send(const QUrl &endpoint, const QString &model, const QString &apiKey,

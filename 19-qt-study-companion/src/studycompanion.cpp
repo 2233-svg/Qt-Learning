@@ -170,6 +170,18 @@ StudyCompanion::StudyCompanion(QObject *parent)
     else if (m_apiKey.isEmpty())
         m_apiKey = LocalCredentials::read(endpoint);
 
+    for (const QVariant &value : m_settings.value(QStringLiteral("model/providers")).toList()) {
+        const QVariantMap provider = value.toMap();
+        const QString name = provider.value(QStringLiteral("name")).toString().trimmed();
+        const QString address = provider.value(QStringLiteral("baseUrl")).toString().trimmed();
+        const QString model = provider.value(QStringLiteral("model")).toString().trimmed();
+        if (!name.isEmpty() && !address.isEmpty() && !model.isEmpty()
+            && !ModelClient::endpointFor(address).isEmpty())
+            m_modelProviders.append(QVariantMap{{QStringLiteral("name"), name},
+                                                {QStringLiteral("baseUrl"), address},
+                                                {QStringLiteral("model"), model}});
+    }
+
     const auto legacyPersona = tr("你是德蕾琪娜·挽昼，来自《绝区零》的同人桌面学习陪伴。"
                                   "日常用中文，语气亲近俏皮，简短自然地和我聊天。"
                                   "遇到技术问题，先给一个具体的小例子，再解释关键点。"
@@ -231,6 +243,20 @@ StudyCompanion::StudyCompanion(QObject *parent)
     });
 
     connect(&m_client, &ModelClient::busyChanged, this, &StudyCompanion::busyChanged);
+    connect(&m_client, &ModelClient::operationChanged, this, &StudyCompanion::modelConnectionChanged);
+    connect(&m_client, &ModelClient::connectionTestFinished, this,
+            [this](const QString &result, bool) {
+        m_modelOperationStatus = result;
+        emit modelConnectionChanged();
+    });
+    connect(&m_client, &ModelClient::modelsFetched, this,
+            [this](const QStringList &models, const QString &error) {
+        m_availableModels = models;
+        m_modelOperationStatus = error.isEmpty()
+            ? tr("已获取 %1 个模型。可从列表选择，也可以手动填写模型 ID。").arg(models.size())
+            : error;
+        emit modelConnectionChanged();
+    });
     connect(&m_client, &ModelClient::tokenUsageReceived, this,
             [this](int inputTokens, int outputTokens, int) {
         m_inputTokens = qMax(0, inputTokens);
@@ -391,6 +417,10 @@ bool StudyCompanion::configured() const
     return !m_model.isEmpty() && !endpoint.isEmpty()
         && (m_apiKey.isEmpty() || ModelClient::canSendKeyTo(endpoint));
 }
+bool StudyCompanion::modelOperationBusy() const { return m_client.operationBusy(); }
+QString StudyCompanion::modelOperationStatus() const { return m_modelOperationStatus; }
+QStringList StudyCompanion::availableModels() const { return m_availableModels; }
+QVariantList StudyCompanion::modelProviders() const { return m_modelProviders; }
 QUrl StudyCompanion::avatarRig() const
 {
     if (!m_pendingAvatarRig.isEmpty())
@@ -917,6 +947,106 @@ bool StudyCompanion::isCurrentModelAddress(const QString &baseUrl) const
 {
     const auto endpoint = ModelClient::endpointFor(baseUrl);
     return !endpoint.isEmpty() && endpoint == ModelClient::endpointFor(m_baseUrl);
+}
+
+void StudyCompanion::testModelConnection(const QString &baseUrl, const QString &model, const QString &key)
+{
+    if (m_client.operationBusy())
+        return;
+    const QUrl endpoint = ModelClient::endpointFor(baseUrl);
+    if (endpoint.isEmpty()) {
+        m_modelOperationStatus = tr("请输入有效的 HTTP 或 HTTPS 地址。");
+        emit modelConnectionChanged();
+        return;
+    }
+    if (model.trimmed().isEmpty()) {
+        m_modelOperationStatus = tr("请填写模型名称后再测试连接。");
+        emit modelConnectionChanged();
+        return;
+    }
+    QString testKey = key.trimmed();
+    if (testKey.isEmpty() && isCurrentModelAddress(baseUrl))
+        testKey = m_apiKey;
+    if (testKey.isEmpty())
+        testKey = LocalCredentials::read(endpoint);
+    if (!testKey.isEmpty() && !ModelClient::canSendKeyTo(endpoint)) {
+        m_modelOperationStatus = tr("带 API Key 的远程服务请使用 HTTPS。");
+        emit modelConnectionChanged();
+        return;
+    }
+    m_availableModels.clear();
+    m_modelOperationStatus = tr("正在测试模型连接…");
+    emit modelConnectionChanged();
+    m_client.testConnection(endpoint, model.trimmed(), testKey);
+}
+
+void StudyCompanion::fetchAvailableModels(const QString &baseUrl, const QString &key)
+{
+    if (m_client.operationBusy())
+        return;
+    const QUrl endpoint = ModelClient::endpointFor(baseUrl);
+    if (endpoint.isEmpty()) {
+        m_modelOperationStatus = tr("请输入有效的 HTTP 或 HTTPS 地址。");
+        emit modelConnectionChanged();
+        return;
+    }
+    QString fetchKey = key.trimmed();
+    if (fetchKey.isEmpty() && isCurrentModelAddress(baseUrl))
+        fetchKey = m_apiKey;
+    if (fetchKey.isEmpty())
+        fetchKey = LocalCredentials::read(endpoint);
+    if (!fetchKey.isEmpty() && !ModelClient::canSendKeyTo(endpoint)) {
+        m_modelOperationStatus = tr("带 API Key 的远程服务请使用 HTTPS。");
+        emit modelConnectionChanged();
+        return;
+    }
+    m_availableModels.clear();
+    m_modelOperationStatus = tr("正在获取模型列表…");
+    emit modelConnectionChanged();
+    m_client.fetchModels(endpoint, fetchKey);
+}
+
+QVariantMap StudyCompanion::modelProviderAt(int index) const
+{
+    if (index < 0 || index >= m_modelProviders.size())
+        return {};
+    return m_modelProviders.at(index).toMap();
+}
+
+QString StudyCompanion::saveModelProvider(const QString &name, const QString &baseUrl,
+                                          const QString &model)
+{
+    const QString cleanName = name.trimmed();
+    const QString cleanAddress = baseUrl.trimmed();
+    const QString cleanModel = model.trimmed();
+    if (cleanName.isEmpty())
+        return tr("请填写供应商名称。");
+    if (cleanName.size() > 80)
+        return tr("供应商名称最多 80 个字符。");
+    if (ModelClient::endpointFor(cleanAddress).isEmpty())
+        return tr("请填写有效的 HTTP 或 HTTPS 地址。");
+    if (cleanModel.isEmpty())
+        return tr("请填写模型名称后保存供应商。");
+
+    QVariantMap provider{{QStringLiteral("name"), cleanName},
+                         {QStringLiteral("baseUrl"), cleanAddress},
+                         {QStringLiteral("model"), cleanModel}};
+    int existingIndex = -1;
+    for (int index = 0; index < m_modelProviders.size(); ++index) {
+        const QVariantMap existing = m_modelProviders.at(index).toMap();
+        if (existing.value(QStringLiteral("name")).toString().compare(cleanName, Qt::CaseInsensitive) == 0) {
+            existingIndex = index;
+            break;
+        }
+    }
+    if (existingIndex >= 0)
+        m_modelProviders[existingIndex] = provider;
+    else
+        m_modelProviders.append(provider);
+
+    m_settings.setValue(QStringLiteral("model/providers"), m_modelProviders);
+    emit modelProvidersChanged();
+    return {};
 }
 
 QString StudyCompanion::importAvatar(const QUrl &file)

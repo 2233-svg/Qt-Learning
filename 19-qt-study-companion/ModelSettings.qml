@@ -37,9 +37,25 @@ Window {
         return index >= 0 && index < effortValues.length ? effortValues[index] : "auto"
     }
 
+    function loadProvider(index) {
+        const provider = companion.modelProviderAt(index)
+        if (!provider.name)
+            return
+        providerName.text = provider.name
+        address.text = provider.baseUrl
+        modelName.text = provider.model
+        protocol.currentIndex = provider.baseUrl.replace(/\/+$/, "").endsWith("/responses") ? 1 : 0
+        apiKey.clear()
+        discardKey.checked = false
+        error.text = ""
+    }
+
     function present() {
         if (!visible) {
             address.text = companion.baseUrl
+            protocol.currentIndex = companion.baseUrl.replace(/\/+$/, "").endsWith("/responses") ? 1 : 0
+            providerName.clear()
+            savedProviders.currentIndex = -1
             modelName.text = companion.model
             apiKey.clear()
             persona.text = companion.persona
@@ -124,6 +140,32 @@ Window {
                         }
                         Text {
                             Layout.fillWidth: true
+                            text: "供应商名称"
+                            color: Theme.ink
+                            font.pixelSize: 13
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            PaperField {
+                                id: providerName
+                                Layout.fillWidth: true
+                                maximumLength: 80
+                                placeholderText: "例如 My Relay"
+                            }
+                            ComboBox {
+                                id: savedProviders
+                                Layout.preferredWidth: 176
+                                Layout.maximumWidth: 176
+                                implicitHeight: 36
+                                textRole: "name"
+                                model: settingsWindow.companion.modelProviders
+                                displayText: currentIndex < 0 ? "已保存的供应商" : currentText
+                                onActivated: function(index) { settingsWindow.loadProvider(index) }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
                             text: "接口地址"
                             color: Theme.ink
                             font.pixelSize: 13
@@ -138,7 +180,26 @@ Window {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: "Responses 接口请填写以 /responses 结尾的完整地址。"
+                            text: "接口协议"
+                            color: Theme.ink
+                            font.pixelSize: 13
+                        }
+                        ComboBox {
+                            id: protocol
+                            objectName: "modelProtocol"
+                            Layout.fillWidth: true
+                            implicitHeight: 36
+                            model: ["OpenAI 兼容 · Chat Completions", "OpenAI · Responses"]
+                            currentIndex: 0
+                            onActivated: function(index) {
+                                var value = address.text.trim().replace(/\/+$/, "")
+                                value = value.replace(/\/(chat\/completions|responses)$/, "")
+                                address.text = index === 1 ? value + "/responses" : value
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Chat Completions 适用于 OpenAI 兼容服务。Responses 请填写支持该接口的地址。"
                             wrapMode: Text.Wrap
                             color: Theme.muted
                             font.pixelSize: 12
@@ -149,13 +210,76 @@ Window {
                             color: Theme.ink
                             font.pixelSize: 13
                         }
-                        PaperField {
-                            id: modelName
-                            objectName: "modelName"
-                            Accessible.name: "模型名称"
+                        RowLayout {
                             Layout.fillWidth: true
-                            maximumLength: 200
-                            placeholderText: "与模型服务中的名称一致"
+                            spacing: 6
+                            PaperField {
+                                id: modelName
+                                objectName: "modelName"
+                                Accessible.name: "模型名称"
+                                Layout.fillWidth: true
+                                maximumLength: 200
+                                placeholderText: "模型 ID，例如 gpt-4o-mini"
+                            }
+                            PaperButton {
+                                compact: true
+                                text: settingsWindow.companion.modelOperationBusy ? "获取中…" : "获取模型"
+                                enabled: !settingsWindow.companion.modelOperationBusy
+                                onClicked: settingsWindow.companion.fetchAvailableModels(
+                                    address.text, apiKey.text)
+                            }
+                            PaperButton {
+                                compact: true
+                                text: settingsWindow.companion.modelOperationBusy ? "测试中…" : "测试连接"
+                                enabled: !settingsWindow.companion.modelOperationBusy
+                                onClicked: settingsWindow.companion.testModelConnection(
+                                    address.text, modelName.text, apiKey.text)
+                            }
+                        }
+                        ComboBox {
+                            id: availableModels
+                            Layout.fillWidth: true
+                            visible: settingsWindow.companion.availableModels.length > 0
+                            implicitHeight: 34
+                            model: settingsWindow.companion.availableModels
+                            displayText: "选择服务返回的模型 ID"
+                            onActivated: function(index) {
+                                const models = settingsWindow.companion.availableModels
+                                if (index >= 0 && index < models.length)
+                                    modelName.text = models[index]
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            visible: settingsWindow.companion.modelOperationStatus.length > 0
+                            text: settingsWindow.companion.modelOperationStatus
+                            color: text.startsWith("连接成功") || text.startsWith("已获取")
+                                ? Theme.muted : Theme.error
+                            font.pixelSize: 12
+                            wrapMode: Text.Wrap
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Item { Layout.fillWidth: true }
+                            PaperButton {
+                                compact: true
+                                text: "保存供应商"
+                                enabled: !settingsWindow.companion.modelOperationBusy
+                                onClicked: {
+                                    error.text = settingsWindow.companion.saveModelProvider(
+                                        providerName.text, address.text, modelName.text)
+                                    if (error.text.length === 0) {
+                                        const providers = settingsWindow.companion.modelProviders
+                                        for (let index = 0; index < providers.length; ++index) {
+                                            if (providers[index].name.toLowerCase()
+                                                === providerName.text.trim().toLowerCase()) {
+                                                savedProviders.currentIndex = index
+                                                break
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         Text {
                             Layout.topMargin: 3

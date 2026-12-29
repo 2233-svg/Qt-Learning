@@ -9,7 +9,9 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QSettings>
+#include <QStringList>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QWindow>
 #include <QtQml/qqmlregistration.h>
 
@@ -33,6 +35,10 @@ class StudyCompanion : public QObject
     Q_PROPERTY(bool hasApiKey READ hasApiKey NOTIFY settingsChanged)
     Q_PROPERTY(bool localKeyStorage READ localKeyStorage CONSTANT)
     Q_PROPERTY(bool configured READ configured NOTIFY settingsChanged)
+    Q_PROPERTY(bool modelOperationBusy READ modelOperationBusy NOTIFY modelConnectionChanged)
+    Q_PROPERTY(QString modelOperationStatus READ modelOperationStatus NOTIFY modelConnectionChanged)
+    Q_PROPERTY(QStringList availableModels READ availableModels NOTIFY modelConnectionChanged)
+    Q_PROPERTY(QVariantList modelProviders READ modelProviders NOTIFY modelProvidersChanged)
     Q_PROPERTY(QUrl avatarRig READ avatarRig NOTIFY avatarRigChanged)
     Q_PROPERTY(bool importingAvatar READ importingAvatar NOTIFY importingAvatarChanged)
     Q_PROPERTY(bool customAvatar READ customAvatar NOTIFY avatarRigChanged)
@@ -104,6 +110,10 @@ public:
     bool hasApiKey() const;
     bool localKeyStorage() const;
     bool configured() const;
+    bool modelOperationBusy() const;
+    QString modelOperationStatus() const;
+    QStringList availableModels() const;
+    QVariantList modelProviders() const;
     QUrl avatarRig() const;
     bool importingAvatar() const;
     bool customAvatar() const;
@@ -165,6 +175,11 @@ public:
                                   const QString &key, bool clearKey, const QString &persona,
                                   const QString &reasoningEffort, bool showReasoning);
     Q_INVOKABLE bool isCurrentModelAddress(const QString &baseUrl) const;
+    Q_INVOKABLE void testModelConnection(const QString &baseUrl, const QString &model, const QString &key);
+    Q_INVOKABLE void fetchAvailableModels(const QString &baseUrl, const QString &key);
+    Q_INVOKABLE QVariantMap modelProviderAt(int index) const;
+    Q_INVOKABLE QString saveModelProvider(const QString &name, const QString &baseUrl,
+                                          const QString &model);
     Q_INVOKABLE QString importAvatar(const QUrl &file);
     Q_INVOKABLE void restoreAvatar();
     Q_INVOKABLE void selectAvatarPreset(const QString &id);
@@ -198,6 +213,8 @@ public:
 
 signals:
     void settingsChanged();
+    void modelConnectionChanged();
+    void modelProvidersChanged();
     void avatarRigChanged();
     void characterChanged();
     void importingAvatarChanged();
@@ -265,6 +282,9 @@ private:
     QString m_baseUrl;
     QString m_model;
     QString m_apiKey;
+    QString m_modelOperationStatus;
+    QStringList m_availableModels;
+    QVariantList m_modelProviders;
     QString m_reasoningEffort;
     bool m_showReasoning = true;
     QString m_liveReasoning;
