@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -9,13 +10,32 @@ Window {
 
     objectName: "settingsWindow"
     title: companion.characterName + " · 模型设置"
-    width: 482
-    height: 545
-    minimumWidth: 410
-    minimumHeight: 490
+    width: 520
+    height: 660
+    minimumWidth: 430
+    minimumHeight: 520
     color: Theme.paper
     readonly property bool hasKeyForAddress: companion.hasApiKey
         && companion.isCurrentModelAddress(address.text)
+    readonly property var effortValues: ["auto", "none", "low", "medium", "high", "max"]
+    readonly property var effortLabels: [
+        "自动（沿用服务默认）",
+        "关闭",
+        "低",
+        "中",
+        "高",
+        "最高"
+    ]
+
+    function effortIndex(value) {
+        const index = effortValues.indexOf(value)
+        return index >= 0 ? index : 0
+    }
+
+    function selectedEffort() {
+        const index = effortSelector.currentIndex
+        return index >= 0 && index < effortValues.length ? effortValues[index] : "auto"
+    }
 
     function present() {
         if (!visible) {
@@ -23,6 +43,8 @@ Window {
             modelName.text = companion.model
             apiKey.clear()
             persona.text = companion.persona
+            effortSelector.currentIndex = effortIndex(companion.reasoningEffort)
+            showReasoning.checked = companion.showReasoning
             discardKey.checked = false
             error.text = ""
         }
@@ -48,104 +70,287 @@ Window {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 20
-        spacing: 9
+        anchors.margins: 18
+        spacing: 10
 
-        Text {
-            text: "模型连接"
-            color: Theme.ink
-            font.pixelSize: 21
-            font.weight: Font.DemiBold
-        }
-        Text { text: "API 地址"; color: Theme.ink; font.pixelSize: 13 }
-        PaperField {
-            id: address
-            objectName: "modelAddress"
-            Accessible.name: "API 地址"
+        ColumnLayout {
             Layout.fillWidth: true
-            maximumLength: 2048
-            placeholderText: "http://127.0.0.1:11434/v1"
-        }
-        Text {
-            Layout.fillWidth: true
-            text: "Responses 接口请填写以 /responses 结尾的完整地址。"
-            wrapMode: Text.Wrap
-            color: Theme.muted
-            font.pixelSize: 12
-        }
-        Text { text: "模型名称"; color: Theme.ink; font.pixelSize: 13 }
-        PaperField {
-            id: modelName
-            objectName: "modelName"
-            Accessible.name: "模型名称"
-            Layout.fillWidth: true
-            maximumLength: 200
-            placeholderText: "与模型服务中的名称一致"
-        }
-        Text { text: "API Key"; color: Theme.ink; font.pixelSize: 13 }
-        PaperField {
-            id: apiKey
-            objectName: "modelKey"
-            Accessible.name: "API Key"
-            Layout.fillWidth: true
-            maximumLength: 4096
-            echoMode: TextInput.Password
-            placeholderText: settingsWindow.hasKeyForAddress
-                ? "当前地址已有 Key，留空保留" : "本地模型可以留空"
-        }
-        CheckBox {
-            id: discardKey
-            text: "移除此地址的 Key"
-            visible: settingsWindow.hasKeyForAddress && apiKey.text.length === 0
-        }
-        Text {
-            Layout.fillWidth: true
-            text: (settingsWindow.companion.localKeyStorage
-                ? "Key 按接口地址保存在当前 Windows 用户的本机凭据管理器中。"
-                : "Key 只在本次运行有效。") + "专注结束后，学习目标会发给已配置的模型用于复盘。"
-            wrapMode: Text.Wrap
-            color: Theme.muted
-            font.pixelSize: 12
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Text { text: "角色设定"; color: Theme.ink; font.pixelSize: 13 }
-            Item { Layout.fillWidth: true }
-            PaperButton {
-                text: "设定来源"
-                visible: settingsWindow.companion.characterSources.length > 0
-                onClicked: sources.open()
+            spacing: 2
+            Text {
+                text: "模型与推理设置"
+                color: Theme.ink
+                font.pixelSize: 21
+                font.weight: Font.DemiBold
             }
-            PaperButton {
-                text: "恢复设定"
-                onClicked: persona.text = settingsWindow.companion.defaultPersona
+            Text {
+                Layout.fillWidth: true
+                text: "连接模型服务、调整思考强度，并设置当前角色的说话方式。"
+                color: Theme.muted
+                font.pixelSize: 12
+                wrapMode: Text.Wrap
             }
         }
-        Rectangle {
+
+        ScrollView {
+            id: settingsScroll
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumHeight: 66
-            radius: 8
-            color: Theme.white
-            border.color: persona.activeFocus ? "#A77B35" : Theme.edge
-            ScrollView {
-                anchors.fill: parent
-                anchors.margins: 1
-                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                TextArea {
-                    id: persona
-                    Accessible.name: "角色设定"
-                    color: Theme.ink
-                    font.pixelSize: 13
-                    padding: 9
-                    wrapMode: TextEdit.Wrap
-                    textFormat: TextEdit.PlainText
-                    selectByMouse: true
-                    background: null
+            clip: true
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            contentWidth: availableWidth
+
+            ColumnLayout {
+                width: settingsScroll.availableWidth - 8
+                spacing: 14
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: connectionContent.implicitHeight + 30
+                    radius: 11
+                    color: Theme.white
+                    border.color: Theme.edge
+
+                    ColumnLayout {
+                        id: connectionContent
+                        anchors.fill: parent
+                        anchors.margins: 15
+                        spacing: 7
+
+                        Text {
+                            text: "模型连接"
+                            color: Theme.ink
+                            font.pixelSize: 16
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "接口地址"
+                            color: Theme.ink
+                            font.pixelSize: 13
+                        }
+                        PaperField {
+                            id: address
+                            objectName: "modelAddress"
+                            Accessible.name: "接口地址"
+                            Layout.fillWidth: true
+                            maximumLength: 2048
+                            placeholderText: "https://api.example.com/v1"
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Responses 接口请填写以 /responses 结尾的完整地址。"
+                            wrapMode: Text.Wrap
+                            color: Theme.muted
+                            font.pixelSize: 12
+                        }
+                        Text {
+                            Layout.topMargin: 3
+                            text: "模型名称"
+                            color: Theme.ink
+                            font.pixelSize: 13
+                        }
+                        PaperField {
+                            id: modelName
+                            objectName: "modelName"
+                            Accessible.name: "模型名称"
+                            Layout.fillWidth: true
+                            maximumLength: 200
+                            placeholderText: "与模型服务中的名称一致"
+                        }
+                        Text {
+                            Layout.topMargin: 3
+                            text: "API Key"
+                            color: Theme.ink
+                            font.pixelSize: 13
+                        }
+                        PaperField {
+                            id: apiKey
+                            objectName: "modelKey"
+                            Accessible.name: "API Key"
+                            Layout.fillWidth: true
+                            maximumLength: 4096
+                            echoMode: TextInput.Password
+                            placeholderText: settingsWindow.hasKeyForAddress
+                                ? "当前地址已有 Key，留空保留" : "本地模型可以留空"
+                        }
+                        CheckBox {
+                            id: discardKey
+                            text: "移除此地址的 Key"
+                            visible: settingsWindow.hasKeyForAddress && apiKey.text.length === 0
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: (settingsWindow.companion.localKeyStorage
+                                ? "Key 按接口地址保存在当前 Windows 用户的本机凭据管理器中。"
+                                : "Key 只在本次运行有效。")
+                                + "专注结束后，学习目标会发给已配置的模型用于复盘。"
+                            wrapMode: Text.Wrap
+                            color: Theme.muted
+                            font.pixelSize: 12
+                            lineHeight: 1.15
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: reasoningContent.implicitHeight + 30
+                    radius: 11
+                    color: Theme.white
+                    border.color: Theme.edge
+
+                    ColumnLayout {
+                        id: reasoningContent
+                        anchors.fill: parent
+                        anchors.margins: 15
+                        spacing: 8
+
+                        Text {
+                            text: "生成与推理"
+                            color: Theme.ink
+                            font.pixelSize: 16
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "推理强度"
+                            color: Theme.ink
+                            font.pixelSize: 13
+                        }
+                        ComboBox {
+                            id: effortSelector
+                            objectName: "reasoningEffortSelector"
+                            Accessible.name: "推理强度"
+                            Layout.fillWidth: true
+                            implicitHeight: 38
+                            model: settingsWindow.effortLabels
+                            currentIndex: 0
+                            font.pixelSize: 13
+                            background: Rectangle {
+                                radius: 7
+                                color: Theme.white
+                                border.color: effortSelector.activeFocus
+                                    ? "#A77B35" : Theme.edge
+                            }
+                            contentItem: Text {
+                                leftPadding: 10
+                                rightPadding: 34
+                                text: effortSelector.displayText
+                                color: Theme.ink
+                                font: effortSelector.font
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                            }
+                            indicator: Text {
+                                x: effortSelector.width - width - 12
+                                y: (effortSelector.height - height) / 2
+                                text: "▾"
+                                color: Theme.muted
+                                font.pixelSize: 14
+                            }
+                            delegate: ItemDelegate {
+                                required property var modelData
+                                required property int index
+                                width: effortSelector.width
+                                highlighted: effortSelector.highlightedIndex === index
+                                text: modelData
+                                font.pixelSize: 13
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "自动会沿用服务默认。使用 Numes 的 DeepSeek 免费模型时，"
+                                + "选择“中 / 高 / 最高”才会显式开启并返回思考过程。"
+                            wrapMode: Text.Wrap
+                            color: Theme.muted
+                            font.pixelSize: 12
+                            lineHeight: 1.15
+                        }
+                        CheckBox {
+                            id: showReasoning
+                            objectName: "showReasoningToggle"
+                            text: "显示思考过程"
+                            checked: settingsWindow.companion.showReasoning
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 26
+                            text: "仅展示模型实际返回的思考内容；关闭后仍可正常对话，"
+                                + "历史消息中的思考也会隐藏。"
+                            wrapMode: Text.Wrap
+                            color: Theme.muted
+                            font.pixelSize: 12
+                            lineHeight: 1.15
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: personaContent.implicitHeight + 30
+                    radius: 11
+                    color: Theme.white
+                    border.color: Theme.edge
+
+                    ColumnLayout {
+                        id: personaContent
+                        anchors.fill: parent
+                        anchors.margins: 15
+                        spacing: 8
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 7
+                            Text {
+                                text: "角色设定"
+                                color: Theme.ink
+                                font.pixelSize: 16
+                                font.weight: Font.DemiBold
+                            }
+                            Item { Layout.fillWidth: true }
+                            PaperButton {
+                                compact: true
+                                quiet: true
+                                text: "设定来源"
+                                visible: settingsWindow.companion.characterSources.length > 0
+                                onClicked: sources.open()
+                            }
+                            PaperButton {
+                                compact: true
+                                quiet: true
+                                text: "恢复设定"
+                                onClicked: persona.text = settingsWindow.companion.defaultPersona
+                            }
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 166
+                            radius: 8
+                            color: Theme.paper
+                            border.color: persona.activeFocus ? "#A77B35" : Theme.edge
+                            ScrollView {
+                                anchors.fill: parent
+                                anchors.margins: 1
+                                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                                TextArea {
+                                    id: persona
+                                    objectName: "personaField"
+                                    Accessible.name: "角色设定"
+                                    color: Theme.ink
+                                    font.pixelSize: 13
+                                    padding: 9
+                                    wrapMode: TextEdit.Wrap
+                                    textFormat: TextEdit.PlainText
+                                    selectByMouse: true
+                                    background: null
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
+
         Text {
             id: error
             Layout.fillWidth: true
@@ -155,6 +360,7 @@ Window {
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
         }
+
         RowLayout {
             Layout.fillWidth: true
             Item { Layout.fillWidth: true }
@@ -164,9 +370,14 @@ Window {
                 text: "保存"
                 primary: true
                 onClicked: {
-                    error.text = settingsWindow.companion.saveModel(address.text, modelName.text,
-                                                                   apiKey.text, discardKey.visible && discardKey.checked,
-                                                                   persona.text)
+                    error.text = settingsWindow.companion.saveModel(
+                        address.text,
+                        modelName.text,
+                        apiKey.text,
+                        discardKey.visible && discardKey.checked,
+                        persona.text,
+                        settingsWindow.selectedEffort(),
+                        showReasoning.checked)
                     if (error.text.length === 0)
                         settingsWindow.close()
                 }

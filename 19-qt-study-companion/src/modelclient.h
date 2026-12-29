@@ -19,20 +19,21 @@ public:
     static bool canSendKeyTo(const QUrl &url);
     bool busy() const;
     void send(const QUrl &endpoint, const QString &model, const QString &apiKey,
-              const QJsonArray &messages);
+              const QJsonArray &messages, const QString &reasoningEffort = QString());
     void cancel();
 
 signals:
     void publicOutput(const QString &delta);
+    void reasoningOutput(const QString &delta);
     void tokenUsageReceived(int inputTokens, int outputTokens, int totalTokens);
     void succeeded(const QString &text);
     void failed(const QString &reason, bool canceled = false);
     void busyChanged();
 
 private:
-    void readResponseEvents();
+    void readResponseEvents(bool responses);
     void abort(const QString &reason, bool canceled = false);
-    void finish(QNetworkReply *reply, const QString &apiKey);
+    void finish(QNetworkReply *reply, const QString &apiKey, const QString &reasoningEffort);
 
     QNetworkAccessManager m_manager;
     QPointer<QNetworkReply> m_reply;
@@ -40,6 +41,10 @@ private:
     QByteArray m_response;
     QByteArray m_eventData;
     QJsonObject m_streamResult;
+    QJsonObject m_streamUsage;
+    QString m_streamText;
+    QString m_streamReasoning;
     qsizetype m_eventOffset = 0;
     qsizetype m_publicChars = 0;
+    qsizetype m_reasoningChars = 0;
 };

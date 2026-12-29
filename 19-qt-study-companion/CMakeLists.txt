@@ -81,6 +81,7 @@ qt_add_qml_module(StudyCompanion
         PaperButton.qml
         PaperField.qml
         Theme.qml
+        ToolsPage.qml
 )
 
 if(WIN32 AND TARGET Qt6::windeployqt)
@@ -122,16 +123,32 @@ add_dependencies(StudyCompanion StudyCompanionVoiceTools)
 install(FILES ${voiceTools} DESTINATION "${CMAKE_INSTALL_BINDIR}/voice-tools")
 install(FILES "${CMAKE_CURRENT_LIST_DIR}/tools/voice_runtime.py"
     DESTINATION "${CMAKE_INSTALL_BINDIR}/voice-runtime")
-set(vgmstreamDirectory "${CMAKE_CURRENT_LIST_DIR}/tools/vgmstream")
-if(EXISTS "${vgmstreamDirectory}/vgmstream-cli.exe")
-    add_custom_target(StudyCompanionVgmstream
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:StudyCompanion>/voice-tools/vgmstream"
-        COMMAND "${CMAKE_COMMAND}" -E copy_directory
-            "${vgmstreamDirectory}" "$<TARGET_FILE_DIR:StudyCompanion>/voice-tools/vgmstream"
-        COMMENT "Deploying the local WEM audio decoder"
+
+function(study_companion_deploy_directory targetName sourceDirectory relativeDestination
+         copyCommand comment)
+    file(GLOB_RECURSE deployedFiles CONFIGURE_DEPENDS LIST_DIRECTORIES false
+        "${sourceDirectory}/*")
+    set(stamp "${CMAKE_CURRENT_BINARY_DIR}/${targetName}.stamp")
+    add_custom_command(
+        OUTPUT "${stamp}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory
+            "$<TARGET_FILE_DIR:StudyCompanion>/${relativeDestination}"
+        COMMAND "${CMAKE_COMMAND}" -E ${copyCommand}
+            "${sourceDirectory}" "$<TARGET_FILE_DIR:StudyCompanion>/${relativeDestination}"
+        COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
+        DEPENDS ${deployedFiles}
+        COMMENT "${comment}"
         VERBATIM
     )
-    add_dependencies(StudyCompanion StudyCompanionVgmstream)
+    add_custom_target(${targetName} DEPENDS "${stamp}")
+    add_dependencies(StudyCompanion ${targetName})
+endfunction()
+
+set(vgmstreamDirectory "${CMAKE_CURRENT_LIST_DIR}/tools/vgmstream")
+if(EXISTS "${vgmstreamDirectory}/vgmstream-cli.exe")
+    study_companion_deploy_directory(StudyCompanionVgmstream
+        "${vgmstreamDirectory}" "voice-tools/vgmstream"
+        copy_directory "Deploying the local WEM audio decoder")
     install(DIRECTORY "${vgmstreamDirectory}/"
         DESTINATION "${CMAKE_INSTALL_BINDIR}/voice-tools/vgmstream")
 endif()
@@ -178,30 +195,18 @@ if(WIN32 AND TARGET Qt6::balsam AND TARGET Qt6::windeployqt)
     ")
 endif()
 if(EXISTS "${avatarPresets}/presets.json")
-    set(presetCopyCommand copy_directory)
-    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.26)
-        set(presetCopyCommand copy_directory_if_different)
-    endif()
-    add_custom_target(StudyCompanionPresets
-        COMMAND "${CMAKE_COMMAND}" -E ${presetCopyCommand}
-            "${avatarPresets}" "$<TARGET_FILE_DIR:StudyCompanion>/avatars/presets"
-        COMMENT "Deploying the local 3D character catalog"
-        VERBATIM
-    )
-    add_dependencies(StudyCompanion StudyCompanionPresets)
+    study_companion_deploy_directory(StudyCompanionPresets
+        "${avatarPresets}" "avatars/presets"
+        copy_directory_if_different "Deploying the local 3D character catalog")
     install(DIRECTORY "${avatarPresets}/" DESTINATION "${CMAKE_INSTALL_BINDIR}/avatars/presets")
 endif()
 if(avatarSource)
     if(NOT EXISTS "${avatarSource}/OfficialRig.qml")
         message(FATAL_ERROR "The avatar directory is missing OfficialRig.qml. Run tools/prepare_avatar.py first.")
     endif()
-    add_custom_target(StudyCompanionAvatar
-        COMMAND "${CMAKE_COMMAND}" -E copy_directory
-            "${avatarSource}" "$<TARGET_FILE_DIR:StudyCompanion>/${avatarDestination}"
-        COMMENT "Deploying the local Dracaene 3D model"
-        VERBATIM
-    )
-    add_dependencies(StudyCompanion StudyCompanionAvatar)
+    study_companion_deploy_directory(StudyCompanionAvatar
+        "${avatarSource}" "${avatarDestination}"
+        copy_directory "Deploying the local Dracaene 3D model")
     install(DIRECTORY "${avatarSource}/"
         DESTINATION "${CMAKE_INSTALL_BINDIR}/${avatarDestination}")
 endif()

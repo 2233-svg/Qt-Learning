@@ -23,6 +23,9 @@ constexpr int MaxInput = 4000;
 constexpr int MaxTranscriptEntries = 80;
 constexpr int MaxHistoryMessages = 16;
 constexpr int MaxHistoryMessageChars = 4000;
+constexpr int MaxReasoningChars = 32'000;
+constexpr int MaxAgentEvents = 80;
+constexpr int MaxAgentDetailChars = 4000;
 constexpr QLatin1StringView ReplyMarker("[[pet]]");
 
 struct ReplyFeedback {
@@ -84,10 +87,60 @@ QString projectDirectory()
     return {};
 }
 
-QString sanitizedAgentText(QString text)
+QString redactedText(QString text, const QString &apiKey)
 {
+    if (!apiKey.isEmpty())
+        text.replace(apiKey, QStringLiteral("••••"));
     text.replace(QRegularExpression(QStringLiteral(R"((sk-[A-Za-z0-9_-]{12,}))")), QStringLiteral("••••"));
-    return text.trimmed();
+    return text;
+}
+
+bool isAgentWarningLine(const QString &line)
+{
+    static const QRegularExpression warningLine(
+        QStringLiteral(R"(^\s*(?:\[[^\]]+\]\s*)?(?:\d{4}-\d{2}-\d{2}[T ][0-9:.+\-]+\s+)?(?:WARN(?:ING)?|DEBUG|TRACE|INFO)\b)"),
+        QRegularExpression::CaseInsensitiveOption);
+    return warningLine.match(line).hasMatch();
+}
+
+bool isActionableAgentErrorLine(const QString &line)
+{
+    static const QRegularExpression errorLine(
+        QStringLiteral(R"((?:^\s*(?:\[[^\]]+\]\s*)?(?:\d{4}-\d{2}-\d{2}[T ][0-9:.+\-]+\s+)?(?:ERROR|FATAL|PANIC)\b|Traceback \(most recent call last\)|^\s*codex\.ps1\s*:|\b(?:Error|Exception)\s*:|失败|错误))"),
+        QRegularExpression::CaseInsensitiveOption);
+    return errorLine.match(line).hasMatch();
+}
+
+QString normalizedReasoningEffort(const QString &value)
+{
+    const QString effort = value.trimmed().toLower();
+    static const QStringList supported{
+        QStringLiteral("auto"), QStringLiteral("none"), QStringLiteral("low"),
+        QStringLiteral("medium"), QStringLiteral("high"), QStringLiteral("max")};
+    return supported.contains(effort) ? effort : QStringLiteral("auto");
+}
+
+QString normalizedAgentSandbox(const QString &value)
+{
+    return value == QStringLiteral("read-only")
+        ? value : QStringLiteral("workspace-write");
+}
+
+bool containsCredentialText(const QString &text)
+{
+    static const QRegularExpression credentialText(
+        QStringLiteral("(?:api\\s*key|sk-[A-Za-z0-9_-]{12,}|密码|访问令牌|access token)"),
+        QRegularExpression::CaseInsensitiveOption);
+    return credentialText.match(text).hasMatch();
+}
+
+QVariantList stringListToVariants(const QStringList &values)
+{
+    QVariantList result;
+    result.reserve(values.size());
+    for (const QString &value : values)
+        result.append(value);
+    return result;
 }
 
 }
@@ -98,11 +151,17 @@ StudyCompanion::StudyCompanion(QObject *parent)
                                  QStringLiteral("http://127.0.0.1:11434/v1")).toString()),
       m_model(m_settings.value(QStringLiteral("model/name")).toString()),
       m_apiKey(qEnvironmentVariable("STUDY_COMPANION_API_KEY").trimmed()),
+      m_reasoningEffort(normalizedReasoningEffort(
+          m_settings.value(QStringLiteral("model/reasoningEffort"), QStringLiteral("auto")).toString())),
+      m_showReasoning(m_settings.value(QStringLiteral("model/showReasoning"), true).toBool()),
       m_alwaysOnTop(m_settings.value(QStringLiteral("pet/alwaysOnTop"), true).toBool()),
       m_gameCompanionMode(m_settings.value(QStringLiteral("pet/gameCompanionMode"), false).toBool()),
       m_autoSpeak(m_settings.value(QStringLiteral("voice/autoSpeak"), true).toBool()),
       m_voiceVolume(qBound(0, m_settings.value(QStringLiteral("voice/volume"), 80).toInt(), 100)),
       m_avatarSize(qBound(70, m_settings.value(QStringLiteral("pet/sizePercent"), 100).toInt(), 175)),
+      m_agentThreadId(m_settings.value(QStringLiteral("agent/threadId")).toString().trimmed()),
+      m_agentSandboxMode(normalizedAgentSandbox(
+          m_settings.value(QStringLiteral("agent/sandboxMode"), QStringLiteral("workspace-write")).toString())),
       m_focusMinutes(qBound(1, m_settings.value(QStringLiteral("focus/minutes"), 25).toInt(), 180))
 {
     const QUrl endpoint = ModelClient::endpointFor(m_baseUrl);
@@ -182,6 +241,13 @@ StudyCompanion::StudyCompanion(QObject *parent)
     });
     connect(&m_client, &ModelClient::succeeded, this, &StudyCompanion::finishReply);
     connect(&m_client, &ModelClient::failed, this, &StudyCompanion::failReply);
+    connect(&m_client, &ModelClient::reasoningOutput, this, [this](const QString &delta) {
+        if (m_liveReasoning.size() >= MaxReasoningChars)
+            return;
+        m_liveReasoning += delta.left(MaxReasoningChars - m_liveReasoning.size());
+        m_liveReasoning = redactedText(m_liveReasoning, m_apiKey);
+        emit reasoningChanged();
+    });
     connect(&m_client, &ModelClient::publicOutput, this, [this](const QString &delta) {
         if (m_publicPrefix.contains(u'\n'))
             return;
@@ -277,12 +343,8 @@ StudyCompanion::StudyCompanion(QObject *parent)
     });
     connect(&m_agentProcess, &QProcess::readyReadStandardOutput,
             this, &StudyCompanion::readAgentOutput);
-    connect(&m_agentProcess, &QProcess::readyReadStandardError, this, [this] {
-        const QString detail = sanitizedAgentText(QString::fromUtf8(m_agentProcess.readAllStandardError()));
-        if (!detail.isEmpty())
-            m_agentStatus = detail.right(220);
-        emit agentChanged();
-    });
+    connect(&m_agentProcess, &QProcess::readyReadStandardError,
+            this, &StudyCompanion::readAgentErrorOutput);
     connect(&m_agentProcess, &QProcess::started, this, [this] {
         if (!m_agentPrompt.isEmpty()) {
             m_agentProcess.write(m_agentPrompt.toUtf8());
@@ -297,7 +359,8 @@ StudyCompanion::StudyCompanion(QObject *parent)
             return;
         m_agentBusy = false;
         m_agentPrompt.clear();
-        m_agentStatus = tr("本机任务进程启动失败：%1").arg(m_agentProcess.errorString());
+        m_agentStatus = tr("本机任务进程启动失败：%1")
+                            .arg(sanitizeForDisplay(m_agentProcess.errorString()));
         emit agentChanged();
         emit busyChanged();
     });
@@ -316,6 +379,10 @@ QString StudyCompanion::persona() const
     const QString custom = m_settings.value(personaKey(m_characterId)).toString().trimmed();
     return custom.isEmpty() ? defaultPersona() : custom;
 }
+QString StudyCompanion::reasoningEffort() const { return m_reasoningEffort; }
+bool StudyCompanion::showReasoning() const { return m_showReasoning; }
+QString StudyCompanion::liveReasoning() const { return m_liveReasoning; }
+bool StudyCompanion::reasoningAvailable() const { return !m_liveReasoning.trimmed().isEmpty(); }
 bool StudyCompanion::hasApiKey() const { return !m_apiKey.isEmpty(); }
 bool StudyCompanion::localKeyStorage() const { return LocalCredentials::available(); }
 bool StudyCompanion::configured() const
@@ -399,11 +466,13 @@ void StudyCompanion::updateCharacter()
     m_characterId = next;
     m_retryInput.clear();
     m_publicPrefix.clear();
+    clearLiveReasoning();
     setError({});
     setReplyFeedback(NoReply);
     refreshOfficialVoice();
     emit characterChanged();
     emit settingsChanged();
+    emit memoriesChanged();
     emit voiceChanged();
     if (!restoreConversation(next))
         greet();
@@ -525,6 +594,19 @@ bool StudyCompanion::officialVoiceReady() const
 int StudyCompanion::officialVoiceClipCount() const { return m_officialVoiceClipCount; }
 bool StudyCompanion::agentBusy() const { return m_agentBusy; }
 QString StudyCompanion::agentStatus() const { return m_agentStatus; }
+QVariantList StudyCompanion::agentEvents() const { return m_agentEvents; }
+QString StudyCompanion::agentThreadId() const { return m_agentThreadId; }
+bool StudyCompanion::canResumeAgent() const
+{
+    static const QRegularExpression safeThreadId(QStringLiteral(R"(^[A-Za-z0-9][A-Za-z0-9._:-]{3,199}$)"));
+    return safeThreadId.match(m_agentThreadId).hasMatch();
+}
+QString StudyCompanion::agentSandboxMode() const { return m_agentSandboxMode; }
+QString StudyCompanion::agentWorkspace() const { return projectDirectory(); }
+QVariantList StudyCompanion::memories() const
+{
+    return stringListToVariants(m_settings.value(memoryKey(m_characterId)).toStringList());
+}
 bool StudyCompanion::officialVoiceBuildBusy() const
 {
     return m_voiceIndexer.state() != QProcess::NotRunning;
@@ -534,6 +616,16 @@ bool StudyCompanion::voiceTrainerBusy() const
     return m_voiceTrainerProcess.state() != QProcess::NotRunning;
 }
 QString StudyCompanion::voiceTrainerStatus() const { return m_voiceTrainerStatus; }
+
+void StudyCompanion::setAgentSandboxMode(const QString &mode)
+{
+    const QString normalized = normalizedAgentSandbox(mode);
+    if (m_agentSandboxMode == normalized)
+        return;
+    m_agentSandboxMode = normalized;
+    m_settings.setValue(QStringLiteral("agent/sandboxMode"), normalized);
+    emit agentChanged();
+}
 
 void StudyCompanion::refreshOfficialVoice()
 {
@@ -755,7 +847,8 @@ QString StudyCompanion::defaultPersona() const
 }
 
 QString StudyCompanion::saveModel(const QString &baseUrl, const QString &model,
-                                  const QString &key, bool clearKey, const QString &persona)
+                                  const QString &key, bool clearKey, const QString &persona,
+                                  const QString &reasoningEffort, bool showReasoning)
 {
     if (busy())
         return tr("请等当前请求结束，或先取消请求。");
@@ -804,9 +897,13 @@ QString StudyCompanion::saveModel(const QString &baseUrl, const QString &model,
     m_baseUrl = newBase;
     m_model = newModel;
     m_apiKey = newKey;
+    m_reasoningEffort = normalizedReasoningEffort(reasoningEffort);
+    m_showReasoning = showReasoning;
     const QString customPersona = persona.trimmed();
     m_settings.setValue(QStringLiteral("model/baseUrl"), m_baseUrl);
     m_settings.setValue(QStringLiteral("model/name"), m_model);
+    m_settings.setValue(QStringLiteral("model/reasoningEffort"), m_reasoningEffort);
+    m_settings.setValue(QStringLiteral("model/showReasoning"), m_showReasoning);
     if (customPersona.isEmpty() || customPersona == defaultPersona())
         m_settings.remove(personaKey(m_characterId));
     else
@@ -956,6 +1053,33 @@ bool StudyCompanion::maintainProject(const QString &request)
     return startSelfMaintenance(request.trimmed(), true);
 }
 
+bool StudyCompanion::resumeProjectTask(const QString &request)
+{
+    if (!canResumeAgent()) {
+        setError(tr("没有可继续的 Agent 会话，请先运行一次本机任务。"));
+        return false;
+    }
+    return startSelfMaintenance(request.trimmed(), true, true);
+}
+
+void StudyCompanion::clearAgentSession()
+{
+    if (m_agentBusy)
+        return;
+    m_agentThreadId.clear();
+    m_settings.remove(QStringLiteral("agent/threadId"));
+    emit agentChanged();
+}
+
+void StudyCompanion::clearAgentEvents()
+{
+    if (m_agentBusy || m_agentEvents.isEmpty())
+        return;
+    m_agentEvents.clear();
+    m_agentEventSequence = 0;
+    emit agentChanged();
+}
+
 void StudyCompanion::prepareCharacterVoiceTraining()
 {
     if (m_agentBusy || m_client.busy()) {
@@ -984,7 +1108,12 @@ void StudyCompanion::prepareCharacterVoiceTraining()
         .filePath(QStringLiteral("voice-training/%1").arg(m_characterId));
     m_agentTaskMode = QStringLiteral("voice-training");
     m_agentMessage.clear();
+    m_agentFailure.clear();
+    m_agentStderrDetail.clear();
     m_agentBuffer.clear();
+    m_agentErrorBuffer.clear();
+    m_agentEvents.clear();
+    m_agentEventSequence = 0;
     m_agentCanceled = false;
     m_agentBusy = true;
     m_agentStatus = tr("正在把 %1 条角色语音整理为训练用 WAV…").arg(m_officialVoiceClipCount);
@@ -1037,11 +1166,42 @@ void StudyCompanion::cancelAgentTask()
     emit agentChanged();
 }
 
+bool StudyCompanion::addMemory(const QString &text)
+{
+    const QString preference = text.trimmed().simplified().left(220);
+    if (preference.isEmpty() || containsCredentialText(preference))
+        return false;
+    QStringList memories = m_settings.value(memoryKey(m_characterId)).toStringList();
+    memories.removeAll(preference);
+    memories.append(preference);
+    while (memories.size() > 24)
+        memories.removeFirst();
+    m_settings.setValue(memoryKey(m_characterId), memories);
+    emit memoriesChanged();
+    return true;
+}
+
+bool StudyCompanion::removeMemory(int index)
+{
+    QStringList memories = m_settings.value(memoryKey(m_characterId)).toStringList();
+    if (index < 0 || index >= memories.size())
+        return false;
+    memories.removeAt(index);
+    m_settings.setValue(memoryKey(m_characterId), memories);
+    emit memoriesChanged();
+    return true;
+}
+
+void StudyCompanion::clearMemories()
+{
+    if (m_settings.value(memoryKey(m_characterId)).toStringList().isEmpty())
+        return;
+    m_settings.remove(memoryKey(m_characterId));
+    emit memoriesChanged();
+}
+
 bool StudyCompanion::rememberPreference(const QString &request)
 {
-    static const QRegularExpression credentialText(
-        QStringLiteral("(?:api\\s*key|sk-[A-Za-z0-9_-]{12,}|密码|访问令牌|access token)"),
-        QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression memoryPrefix(
         QStringLiteral("^(?:请)?(?:记住|记一下|记录一下|以后请记得|以后记得|以后我希望)[:：，,\\s]*"));
     const auto match = memoryPrefix.match(request);
@@ -1050,18 +1210,13 @@ bool StudyCompanion::rememberPreference(const QString &request)
     const QString preference = request.sliced(match.capturedLength()).simplified().left(220);
     if (preference.isEmpty())
         return false;
-    if (credentialText.match(preference).hasMatch()) {
+    if (containsCredentialText(preference)) {
         append(QStringLiteral("user"), request);
         append(QStringLiteral("assistant"), tr("我不会把 API Key、密码或访问令牌保存到长期记忆里。"));
         return true;
     }
 
-    QStringList memories = m_settings.value(memoryKey(m_characterId)).toStringList();
-    memories.removeAll(preference);
-    memories.append(preference);
-    while (memories.size() > 24)
-        memories.removeFirst();
-    m_settings.setValue(memoryKey(m_characterId), memories);
+    addMemory(preference);
     append(QStringLiteral("user"), request);
     append(QStringLiteral("assistant"), tr("记住啦，以后我会按这个偏好陪你学习：%1").arg(preference));
     saveConversation(m_characterId);
@@ -1069,10 +1224,14 @@ bool StudyCompanion::rememberPreference(const QString &request)
     return true;
 }
 
-bool StudyCompanion::startSelfMaintenance(const QString &request, bool newBubble)
+bool StudyCompanion::startSelfMaintenance(const QString &request, bool newBubble, bool resume)
 {
     if (request.isEmpty() || m_client.busy() || m_agentBusy)
         return false;
+    if (resume && !canResumeAgent()) {
+        setError(tr("上次 Agent 会话标识无效，请先开启一个新任务。"));
+        return false;
+    }
     const QString root = projectDirectory();
     const QString appData = qEnvironmentVariable("APPDATA");
     const QString codexScript = QStandardPaths::findExecutable(QStringLiteral("codex.ps1"),
@@ -1083,13 +1242,17 @@ bool StudyCompanion::startSelfMaintenance(const QString &request, bool newBubble
         return false;
     }
 
+    const bool readOnly = m_agentSandboxMode == QStringLiteral("read-only");
+    const QString permissionText = readOnly
+        ? tr("当前权限为只读：只分析现状并给出结论或建议，不要修改文件，也不要运行会写入项目的命令。")
+        : tr("当前权限为工作区可写：可以读取、修改、构建和测试项目文件，但不要触碰工作区外的用户文件。");
     const QString instructions = tr(
-        "你是用户本机的桌宠项目维护代理。用户已明确授权你在以下项目目录中完成这项任务，" 
-        "可以读取、修改、构建和测试项目文件。先检查现状，再实现并验证。" 
-        "遵守项目已有约定。API Key、凭据、语音训练数据和本地角色语音都必须留在本机，"
+        "你是用户本机的桌宠项目维护代理。用户已明确要求你在以下项目目录中完成这项任务。"
+        "%1先检查现状，再实现或分析并验证。遵守项目已有约定。"
+        "API Key、凭据、语音训练数据和本地角色语音都必须留在本机，"
         "不要把它们写入源码、日志或 Git。不要推送代码，除非用户明确要求。"
-        "任务完成后报告改动文件和验证结果。\n\n项目目录：%1\n用户任务：%2")
-        .arg(root, sanitizedAgentText(request));
+        "任务完成后报告改动文件、运行过的验证和仍存在的风险。\n\n项目目录：%2\n用户任务：%3")
+        .arg(permissionText, root, sanitizeForDisplay(request));
     const QString powerShell = QStandardPaths::findExecutable(QStringLiteral("powershell.exe"));
     if (powerShell.isEmpty()) {
         setError(tr("找不到 Windows PowerShell，无法启动项目维护。"));
@@ -1100,24 +1263,243 @@ bool StudyCompanion::startSelfMaintenance(const QString &request, bool newBubble
         append(QStringLiteral("user"), request);
     m_agentTaskMode = QStringLiteral("maintenance");
     m_agentMessage.clear();
+    m_agentFailure.clear();
+    m_agentStderrDetail.clear();
     m_agentBuffer.clear();
+    m_agentErrorBuffer.clear();
+    m_agentEvents.clear();
+    m_agentEventSequence = 0;
     m_agentCanceled = false;
     m_agentBusy = true;
-    m_agentStatus = tr("Codex 正在检查项目并执行维护任务…");
+    m_agentStatus = resume ? tr("Codex 正在继续上次 Agent 会话…")
+                           : tr("Codex 正在检查项目并执行本机任务…");
     m_agentProcess.setWorkingDirectory(root);
-    m_agentProcess.start(powerShell, {QStringLiteral("-NoProfile"),
-                                      QStringLiteral("-ExecutionPolicy"), QStringLiteral("Bypass"),
-                                      QStringLiteral("-File"), codexScript,
-                                      QStringLiteral("exec"), QStringLiteral("--json"),
-                                      QStringLiteral("--cd"), root,
-                                      QStringLiteral("--sandbox"), QStringLiteral("workspace-write"),
-                                      QStringLiteral("--skip-git-repo-check"), QStringLiteral("-")});
+    QStringList arguments{QStringLiteral("-NoProfile"),
+                          QStringLiteral("-ExecutionPolicy"), QStringLiteral("Bypass"),
+                          QStringLiteral("-File"), codexScript,
+                          QStringLiteral("exec")};
+    if (resume) {
+        arguments << QStringLiteral("resume") << QStringLiteral("--json")
+                  << QStringLiteral("-c")
+                  << QStringLiteral("sandbox_mode=") + normalizedAgentSandbox(m_agentSandboxMode)
+                  << QStringLiteral("--skip-git-repo-check")
+                  << m_agentThreadId << QStringLiteral("-");
+    } else {
+        arguments << QStringLiteral("--json") << QStringLiteral("--cd") << root
+                  << QStringLiteral("--sandbox")
+                  << normalizedAgentSandbox(m_agentSandboxMode)
+                  << QStringLiteral("--skip-git-repo-check") << QStringLiteral("-");
+    }
+    m_agentProcess.start(powerShell, arguments);
     m_agentPrompt = instructions;
     saveConversation(m_characterId);
     emit chatChanged();
     emit agentChanged();
     emit busyChanged();
     return true;
+}
+
+QString StudyCompanion::sanitizeForDisplay(QString text) const
+{
+    return redactedText(text, m_apiKey).trimmed();
+}
+
+void StudyCompanion::appendAgentEvent(const QString &id, const QString &type, const QString &title,
+                                      const QString &detail, const QString &status,
+                                      const QString &command, int exitCode)
+{
+    const auto safe = [this](QString value, int limit) {
+        return sanitizeForDisplay(value).left(limit);
+    };
+    const QString eventId = id.isEmpty()
+        ? QStringLiteral("event-%1").arg(++m_agentEventSequence) : id;
+    const QString safeTitle = safe(title, 180);
+    const QString safeDetail = safe(detail, MaxAgentDetailChars);
+    const QString safeCommand = safe(command, 800);
+    for (int index = 0; index < m_agentEvents.size(); ++index) {
+        auto event = m_agentEvents.at(index).toMap();
+        if (event.value(QStringLiteral("id")).toString() != eventId)
+            continue;
+        if (!type.isEmpty())
+            event.insert(QStringLiteral("type"), type);
+        if (!safeTitle.isEmpty())
+            event.insert(QStringLiteral("title"), safeTitle);
+        if (!safeDetail.isEmpty())
+            event.insert(QStringLiteral("detail"), safeDetail);
+        if (!status.isEmpty())
+            event.insert(QStringLiteral("status"), status);
+        if (!safeCommand.isEmpty())
+            event.insert(QStringLiteral("command"), safeCommand);
+        if (exitCode >= 0)
+            event.insert(QStringLiteral("exitCode"), exitCode);
+        m_agentEvents[index] = event;
+        return;
+    }
+    if (m_agentEvents.size() >= MaxAgentEvents)
+        m_agentEvents.removeFirst();
+    QVariantMap event{{QStringLiteral("id"), eventId},
+                      {QStringLiteral("type"), type},
+                      {QStringLiteral("title"), safeTitle},
+                      {QStringLiteral("detail"), safeDetail},
+                      {QStringLiteral("status"), status},
+                      {QStringLiteral("command"), safeCommand},
+                      {QStringLiteral("time"),
+                       QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"))}};
+    if (exitCode >= 0)
+        event.insert(QStringLiteral("exitCode"), exitCode);
+    m_agentEvents.append(event);
+}
+
+void StudyCompanion::handleAgentItem(const QJsonObject &item, const QString &eventType)
+{
+    const auto safe = [this](QString value) {
+        return sanitizeForDisplay(value);
+    };
+    const auto jsonDetail = [&safe](const QJsonValue &value) {
+        if (value.isString())
+            return safe(value.toString());
+        if (value.isObject() || value.isArray())
+            return safe(QString::fromUtf8(QJsonDocument(value.isObject()
+                ? QJsonDocument(value.toObject()) : QJsonDocument(value.toArray()))
+                .toJson(QJsonDocument::Compact)));
+        return QString();
+    };
+    const QString itemType = item.value(QStringLiteral("type")).toString();
+    const QString itemId = item.value(QStringLiteral("id")).toString().trimmed().left(180);
+    const bool completed = eventType == QStringLiteral("item.completed");
+    const bool started = eventType == QStringLiteral("item.started");
+    const QString command = safe(item.value(QStringLiteral("command")).toString());
+    const int exitCode = item.contains(QStringLiteral("exit_code"))
+        && item.value(QStringLiteral("exit_code")).isDouble()
+        ? item.value(QStringLiteral("exit_code")).toInt() : -1;
+    QString status = item.value(QStringLiteral("status")).toString().trimmed();
+    if (started && status.isEmpty())
+        status = QStringLiteral("in_progress");
+    else if (completed && status.isEmpty())
+        status = QStringLiteral("completed");
+    if (exitCode > 0)
+        status = QStringLiteral("failed");
+
+    QString title;
+    QString detail;
+    if (itemType == QStringLiteral("command_execution")) {
+        title = tr("运行命令");
+        detail = jsonDetail(item.value(QStringLiteral("aggregated_output")));
+        if (detail.isEmpty())
+            detail = jsonDetail(item.value(QStringLiteral("output")));
+    } else if (itemType == QStringLiteral("file_change")) {
+        title = tr("修改文件");
+        QStringList lines;
+        for (const QJsonValue &entry : item.value(QStringLiteral("changes")).toArray()) {
+            const auto change = entry.toObject();
+            QString kind = change.value(QStringLiteral("kind")).toString();
+            if (kind.isEmpty())
+                kind = change.value(QStringLiteral("type")).toString();
+            const QString kindLabel = kind == QStringLiteral("add") ? tr("新增")
+                : kind == QStringLiteral("delete") ? tr("删除") : tr("修改");
+            const QString path = safe(change.value(QStringLiteral("path")).toString());
+            if (!path.isEmpty())
+                lines.append(kindLabel + QStringLiteral(" · ") + path);
+        }
+        detail = lines.join(u'\n');
+        if (detail.isEmpty())
+            detail = jsonDetail(item.value(QStringLiteral("diff")));
+    } else if (itemType == QStringLiteral("mcp_tool_call")) {
+        const QString server = safe(item.value(QStringLiteral("server")).toString());
+        const QString tool = safe(item.value(QStringLiteral("tool")).toString());
+        title = tr("调用工具");
+        if (!server.isEmpty() || !tool.isEmpty())
+            title += QStringLiteral(" · ") + (server.isEmpty() ? tool : server + u'.' + tool);
+        QStringList parts;
+        const QString args = jsonDetail(item.value(QStringLiteral("arguments")));
+        const QString result = jsonDetail(item.value(QStringLiteral("result")));
+        const QString output = jsonDetail(item.value(QStringLiteral("output")));
+        const QString error = jsonDetail(item.value(QStringLiteral("error")));
+        if (!args.isEmpty())
+            parts.append(tr("参数：%1").arg(args));
+        if (!result.isEmpty())
+            parts.append(tr("结果：%1").arg(result));
+        else if (!output.isEmpty())
+            parts.append(tr("输出：%1").arg(output));
+        if (!error.isEmpty())
+            parts.append(tr("错误：%1").arg(error));
+        detail = parts.join(QStringLiteral("\n\n"));
+    } else if (itemType == QStringLiteral("reasoning")) {
+        title = tr("思考");
+        QStringList parts;
+        const auto summaryValue = item.value(QStringLiteral("summary"));
+        for (const QJsonValue &entry : summaryValue.toArray()) {
+            const auto value = entry.toObject();
+            const QString text = safe(value.value(QStringLiteral("text")).toString());
+            if (!text.isEmpty())
+                parts.append(text);
+        }
+        if (summaryValue.isString())
+            parts.append(safe(summaryValue.toString()));
+        for (const auto key : {QStringLiteral("text"), QStringLiteral("content")}) {
+            if (item.value(key).isString()) {
+                const QString text = safe(item.value(key).toString());
+                if (!text.isEmpty())
+                    parts.append(text);
+            }
+        }
+        parts.removeAll(QString());
+        detail = parts.join(QStringLiteral("\n\n"));
+    } else if (itemType == QStringLiteral("web_search")) {
+        title = tr("搜索网络");
+        detail = safe(item.value(QStringLiteral("query")).toString());
+    } else if (itemType == QStringLiteral("todo_list")) {
+        title = tr("任务清单");
+        QStringList lines;
+        for (const QJsonValue &entry : item.value(QStringLiteral("items")).toArray()) {
+            const auto todo = entry.toObject();
+            const bool done = todo.value(QStringLiteral("completed")).toBool()
+                || todo.value(QStringLiteral("status")).toString() == QStringLiteral("completed");
+            const QString text = safe(todo.value(QStringLiteral("text")).toString());
+            if (!text.isEmpty())
+                lines.append(QString(done ? QStringLiteral("✓ ") : QStringLiteral("○ ")) + text);
+        }
+        detail = lines.join(u'\n');
+    } else if (itemType == QStringLiteral("agent_message")) {
+        title = tr("整理回复");
+        detail = safe(item.value(QStringLiteral("text")).toString());
+        if (completed)
+            m_agentMessage = detail.left(12000);
+    } else if (itemType == QStringLiteral("error")
+               || item.value(QStringLiteral("message")).isString()) {
+        title = tr("错误");
+        detail = safe(item.value(QStringLiteral("message")).toString());
+        if (detail.isEmpty())
+            detail = safe(item.value(QStringLiteral("error")).toObject()
+                              .value(QStringLiteral("message")).toString());
+        if (itemType == QStringLiteral("error") && !detail.isEmpty())
+            m_agentFailure = detail.left(2000);
+    } else {
+        title = safe(item.value(QStringLiteral("title")).toString());
+        if (title.isEmpty())
+            title = itemType.isEmpty() ? tr("Agent 步骤") : itemType;
+        for (const auto key : {QStringLiteral("text"), QStringLiteral("message"),
+                               QStringLiteral("detail"), QStringLiteral("output")}) {
+            detail = jsonDetail(item.value(key));
+            if (!detail.isEmpty())
+                break;
+        }
+    }
+
+    appendAgentEvent(itemId, itemType.isEmpty() ? QStringLiteral("step") : itemType,
+                     title, detail, status, command, exitCode);
+    if (!started && !completed)
+        return;
+    if (started) {
+        m_agentStatus = command.isEmpty() ? tr("正在执行：%1").arg(title)
+                                          : tr("正在执行：%1 · %2").arg(title, command.left(100));
+    } else if (itemType == QStringLiteral("agent_message")) {
+        m_agentStatus = tr("正在整理验证结果…");
+    } else if (exitCode > 0) {
+        m_agentStatus = tr("命令执行失败，退出码 %1。").arg(exitCode);
+    } else if (itemType == QStringLiteral("reasoning")) {
+        m_agentStatus = tr("Codex 正在梳理下一步…");
+    }
 }
 
 void StudyCompanion::readAgentOutput()
@@ -1132,32 +1514,102 @@ void StudyCompanion::readAgentOutput()
         if (line.isEmpty())
             continue;
         const QJsonObject event = QJsonDocument::fromJson(line).object();
-        if (event.isEmpty() && m_agentTaskMode == QStringLiteral("voice-training")) {
-            m_agentStatus = QString::fromUtf8(line).left(220);
-            emit agentChanged();
+        if (event.isEmpty()) {
+            if (m_agentTaskMode == QStringLiteral("voice-training")) {
+                const QString detail = sanitizeForDisplay(QString::fromUtf8(line));
+                m_agentStatus = detail.left(220);
+                appendAgentEvent(QStringLiteral("voice-training-progress"),
+                                 QStringLiteral("output"), tr("准备训练数据"),
+                                 detail, QStringLiteral("in_progress"));
+            }
             continue;
         }
         const QString eventType = event.value(QStringLiteral("type")).toString();
         const QJsonObject item = event.value(QStringLiteral("item")).toObject();
-        const QString itemType = item.value(QStringLiteral("type")).toString();
-        if (eventType == QStringLiteral("item.started") && !item.value(QStringLiteral("title")).toString().isEmpty()) {
-            m_agentStatus = item.value(QStringLiteral("title")).toString().left(180);
-        } else if (eventType == QStringLiteral("item.completed")
-                   && itemType == QStringLiteral("agent_message")) {
-            m_agentMessage = item.value(QStringLiteral("text")).toString().left(12000);
+        if (eventType == QStringLiteral("thread.started")) {
+            const QString threadId = event.value(QStringLiteral("thread_id")).toString().trimmed().left(200);
+            static const QRegularExpression safeThreadId(
+                QStringLiteral(R"(^[A-Za-z0-9][A-Za-z0-9._:-]{3,199}$)"));
+            if (safeThreadId.match(threadId).hasMatch()) {
+                m_agentThreadId = threadId;
+                m_settings.setValue(QStringLiteral("agent/threadId"), threadId);
+                appendAgentEvent(QStringLiteral("thread"), QStringLiteral("session"),
+                                 tr("Agent 会话已连接"), threadId,
+                                 QStringLiteral("completed"));
+            }
+        } else if (eventType == QStringLiteral("item.started")
+                   || eventType == QStringLiteral("item.updated")
+                   || eventType == QStringLiteral("item.completed")) {
+            handleAgentItem(item, eventType);
+        } else if (eventType == QStringLiteral("turn.completed")) {
+            const auto usage = event.value(QStringLiteral("usage")).toObject();
+            const int inputTokens = usage.value(QStringLiteral("input_tokens")).toInt();
+            const int outputTokens = usage.value(QStringLiteral("output_tokens")).toInt();
+            if (inputTokens > 0 || outputTokens > 0) {
+                appendAgentEvent(QStringLiteral("turn-usage"), QStringLiteral("usage"),
+                                 tr("本轮用量"), tr("输入 %1 · 输出 %2 tokens")
+                                     .arg(inputTokens).arg(outputTokens),
+                                 QStringLiteral("completed"));
+            }
             m_agentStatus = tr("正在整理验证结果…");
         } else if (eventType == QStringLiteral("turn.failed")) {
-            m_agentMessage = event.value(QStringLiteral("error")).toObject()
-                .value(QStringLiteral("message")).toString().left(2000);
+            const QString detail = sanitizeForDisplay(event.value(QStringLiteral("error")).toObject()
+                .value(QStringLiteral("message")).toString()).left(2000);
+            m_agentFailure = detail;
+            m_agentMessage = detail;
+            m_agentStatus = m_agentMessage.isEmpty() ? tr("Agent 本轮执行失败。") : m_agentMessage;
+            appendAgentEvent(QStringLiteral("turn-error"), QStringLiteral("error"),
+                             tr("Agent 任务失败"), m_agentMessage,
+                             QStringLiteral("failed"));
+        } else if (eventType == QStringLiteral("error")) {
+            const QString detail = sanitizeForDisplay(event.value(QStringLiteral("message")).toString());
+            if (!detail.isEmpty()) {
+                m_agentFailure = detail.left(2000);
+                m_agentStatus = detail.left(240);
+                appendAgentEvent(QStringLiteral("agent-error"), QStringLiteral("error"),
+                                 tr("Agent 错误"), detail, QStringLiteral("failed"));
+            }
         }
+    }
+    emit agentChanged();
+}
+
+void StudyCompanion::readAgentErrorOutput()
+{
+    m_agentErrorBuffer.append(m_agentProcess.readAllStandardError());
+    if (m_agentProcess.state() == QProcess::NotRunning && !m_agentErrorBuffer.isEmpty())
+        m_agentErrorBuffer.append('\n');
+
+    qsizetype lineEnd = 0;
+    while ((lineEnd = m_agentErrorBuffer.indexOf('\n')) >= 0) {
+        const QByteArray line = m_agentErrorBuffer.left(lineEnd).trimmed();
+        m_agentErrorBuffer.remove(0, lineEnd + 1);
+        if (line.isEmpty())
+            continue;
+
+        const QString detail = sanitizeForDisplay(QString::fromUtf8(line));
+        if (detail.isEmpty() || isAgentWarningLine(detail))
+            continue;
+        if (!m_agentStderrDetail.isEmpty())
+            m_agentStderrDetail += u'\n';
+        m_agentStderrDetail += detail;
+        if (m_agentStderrDetail.size() > MaxAgentDetailChars)
+            m_agentStderrDetail = m_agentStderrDetail.right(MaxAgentDetailChars);
+
+        if (!isActionableAgentErrorLine(detail))
+            continue;
+        m_agentStatus = detail.left(240);
+        appendAgentEvent({}, QStringLiteral("stderr"), tr("进程错误输出"),
+                         detail, QStringLiteral("failed"));
     }
     emit agentChanged();
 }
 
 void StudyCompanion::finishAgentTask(int exitCode, QProcess::ExitStatus status)
 {
+    readAgentErrorOutput();
     readAgentOutput();
-    const QString errorOutput = sanitizedAgentText(QString::fromUtf8(m_agentProcess.readAllStandardError()));
+    const QString errorOutput = m_agentStderrDetail;
     const bool canceled = m_agentCanceled;
     m_agentBusy = false;
     if (canceled) {
@@ -1170,21 +1622,29 @@ void StudyCompanion::finishAgentTask(int exitCode, QProcess::ExitStatus status)
             m_agentStatus = tr("训练数据已准备好：%1。它包含 WAV 和 dataset.list，可交给本机 GPT-SoVITS 训练。").arg(output);
             append(QStringLiteral("assistant"), m_agentStatus);
         } else {
-            m_agentStatus = errorOutput.isEmpty() ? tr("角色音色训练数据准备失败。") : errorOutput.left(240);
+            m_agentStatus = errorOutput.isEmpty() ? tr("角色音色训练数据准备失败。")
+                                                  : errorOutput.right(240);
             append(QStringLiteral("assistant"), m_agentStatus);
         }
     } else if (exitCode == 0 && status == QProcess::NormalExit) {
-        m_agentStatus = tr("项目维护任务已完成。");
-        QString result = m_agentMessage.isEmpty() ? m_agentStatus : sanitizedAgentText(m_agentMessage);
-        if (!m_apiKey.isEmpty())
-            result.replace(m_apiKey, QStringLiteral("••••"));
+        m_agentStatus = tr("本机 Agent 任务已完成。");
+        const QString result = m_agentMessage.isEmpty()
+            ? m_agentStatus : sanitizeForDisplay(m_agentMessage);
         append(QStringLiteral("assistant"), result);
     } else {
-        m_agentStatus = errorOutput.isEmpty() ? tr("本机 Codex 维护任务失败，退出码 %1。").arg(exitCode)
-                                              : errorOutput.left(240);
+        const QString failureDetail = !m_agentFailure.isEmpty()
+            ? m_agentFailure
+            : (m_agentMessage.isEmpty() ? errorOutput.right(240)
+                                        : sanitizeForDisplay(m_agentMessage).left(240));
+        m_agentStatus = failureDetail.isEmpty()
+            ? tr("本机 Codex 任务失败，退出码 %1。").arg(exitCode)
+            : failureDetail.left(240);
         append(QStringLiteral("assistant"), m_agentStatus);
     }
     m_agentTaskMode.clear();
+    m_agentFailure.clear();
+    m_agentStderrDetail.clear();
+    m_agentErrorBuffer.clear();
     saveConversation(m_characterId);
     emit agentChanged();
     emit chatChanged();
@@ -1212,6 +1672,7 @@ void StudyCompanion::clearChat()
     m_usageEstimated = true;
     m_chat.clear();
     m_retryInput.clear();
+    clearLiveReasoning();
     setError({});
     setReplyFeedback(NoReply);
     emit contextChanged();
@@ -1241,7 +1702,11 @@ void StudyCompanion::exportChat()
         const QString kind = item.value(QStringLiteral("kind")).toString();
         const QString label = kind == QStringLiteral("user") ? tr("你")
             : kind == QStringLiteral("note") ? tr("记录") : characterName();
-        stream << "## " << label << "\n\n" << item.value(QStringLiteral("text")).toString() << "\n\n";
+        stream << "## " << label << "\n\n";
+        const QString reasoning = item.value(QStringLiteral("reasoning")).toString();
+        if (!reasoning.isEmpty())
+            stream << "### 思考过程\n\n" << reasoning << "\n\n";
+        stream << item.value(QStringLiteral("text")).toString() << "\n\n";
     }
 }
 
@@ -1295,12 +1760,13 @@ bool StudyCompanion::send(const QString &input, bool newBubble)
 
     m_pendingInput = input;
     m_retryInput.clear();
+    clearLiveReasoning();
     setError({});
     if (newBubble)
         append(QStringLiteral("user"), input);
     m_publicPrefix.clear();
     setReplyFeedback(Thinking);
-    m_client.send(ModelClient::endpointFor(m_baseUrl), m_model, m_apiKey, messages);
+    m_client.send(ModelClient::endpointFor(m_baseUrl), m_model, m_apiKey, messages, m_reasoningEffort);
     return true;
 }
 
@@ -1313,8 +1779,10 @@ void StudyCompanion::finishReply(const QString &text)
         failReply(tr("模型没有返回正文，请重试。"), false);
         return;
     }
-    if (!m_apiKey.isEmpty())
-        answer.replace(m_apiKey, QStringLiteral("••••"));
+    answer = redactedText(answer, m_apiKey);
+    QString reasoning = sanitizeForDisplay(m_liveReasoning);
+    if (reasoning.size() >= MaxReasoningChars)
+        reasoning += tr("\n\n…（思考过程过长，已截断）");
 
     m_history.append(message(QStringLiteral("user"), m_pendingInput));
     m_history.append(message(QStringLiteral("assistant"), answer.left(MaxHistoryMessageChars)));
@@ -1324,7 +1792,7 @@ void StudyCompanion::finishReply(const QString &text)
     }
     if (!m_usageReportedForCurrentReply) {
         m_inputTokens = m_contextTokenEstimate;
-        m_outputTokens = estimateTokens(answer);
+        m_outputTokens = estimateTokens(answer) + estimateTokens(reasoning);
         m_usageEstimated = true;
     }
     m_totalInputTokens += m_inputTokens;
@@ -1334,7 +1802,8 @@ void StudyCompanion::finishReply(const QString &text)
     m_settings.setValue(usageKey + QStringLiteral("output"), m_totalOutputTokens);
     emit usageChanged();
     m_pendingInput.clear();
-    append(QStringLiteral("assistant"), answer);
+    append(QStringLiteral("assistant"), answer, reasoning);
+    clearLiveReasoning();
     setReplyFeedback(Answered, feedback.tone, feedback.summary);
     const int speechCharacters = answer.toUcs4().size();
     emit replyReceived(answer.left(180), feedback.tone,
@@ -1347,6 +1816,7 @@ void StudyCompanion::failReply(const QString &reason, bool canceled)
 {
     m_retryInput = m_pendingInput;
     m_pendingInput.clear();
+    clearLiveReasoning();
     setError(reason);
     setReplyFeedback(canceled ? Canceled : Failed);
     if (!canceled)
@@ -1363,14 +1833,25 @@ void StudyCompanion::setReplyFeedback(ReplyStage stage, const QString &tone, con
     emit replyFeedbackChanged();
 }
 
-void StudyCompanion::append(const QString &kind, const QString &text)
+void StudyCompanion::append(const QString &kind, const QString &text, const QString &reasoning)
 {
     if (m_chat.size() >= MaxTranscriptEntries)
         m_chat.removeFirst();
-    m_chat.append(QVariantMap{{QStringLiteral("kind"), kind}, {QStringLiteral("text"), text},
-                              {QStringLiteral("time"), QDateTime::currentDateTime().toString(Qt::ISODate)}});
+    QVariantMap entry{{QStringLiteral("kind"), kind}, {QStringLiteral("text"), text},
+                      {QStringLiteral("time"), QDateTime::currentDateTime().toString(Qt::ISODate)}};
+    if (!reasoning.isEmpty())
+        entry.insert(QStringLiteral("reasoning"), reasoning);
+    m_chat.append(entry);
     emit chatChanged();
     saveConversation(m_characterId);
+}
+
+void StudyCompanion::clearLiveReasoning()
+{
+    if (m_liveReasoning.isEmpty())
+        return;
+    m_liveReasoning.clear();
+    emit reasoningChanged();
 }
 
 void StudyCompanion::setError(const QString &reason)

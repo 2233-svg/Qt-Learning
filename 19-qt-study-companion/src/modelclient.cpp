@@ -9,9 +9,10 @@
 
 namespace
 {
-constexpr qsizetype MaxResponseBytes = 1024 * 1024;
+constexpr qsizetype MaxResponseBytes = 8 * 1024 * 1024;
 constexpr qsizetype MaxPublicPrefix = 640;
-constexpr int RequestTimeoutMs = 90'000;
+constexpr qsizetype MaxReasoningChars = 32'000;
+constexpr int RequestTimeoutMs = 180'000;
 
 bool usesResponses(const QUrl &url)
 {
@@ -29,7 +30,8 @@ QString serverMessage(const QJsonObject &body, const QString &apiKey)
     return message.simplified().left(350);
 }
 
-QJsonObject responsesRequest(const QString &model, const QJsonArray &messages)
+QJsonObject responsesRequest(const QString &model, const QJsonArray &messages,
+                             const QString &reasoningEffort)
 {
     QJsonArray input;
     QStringList instructions;
@@ -49,11 +51,18 @@ QJsonObject responsesRequest(const QString &model, const QJsonArray &messages)
         }
     }
 
-    return {{QStringLiteral("model"), model},
-            {QStringLiteral("instructions"), instructions.join(QStringLiteral("\n\n"))},
-            {QStringLiteral("input"), input},
-            {QStringLiteral("stream"), true},
-            {QStringLiteral("store"), false}};
+    QJsonObject request{{QStringLiteral("model"), model},
+                        {QStringLiteral("instructions"), instructions.join(QStringLiteral("\n\n"))},
+                        {QStringLiteral("input"), input},
+                        {QStringLiteral("stream"), true},
+                        {QStringLiteral("store"), false}};
+    if (!reasoningEffort.isEmpty() && reasoningEffort != QStringLiteral("auto")) {
+        QJsonObject reasoning{{QStringLiteral("effort"), reasoningEffort}};
+        if (reasoningEffort != QStringLiteral("none"))
+            reasoning.insert(QStringLiteral("summary"), QStringLiteral("auto"));
+        request.insert(QStringLiteral("reasoning"), reasoning);
+    }
+    return request;
 }
 
 QString responsesText(const QJsonObject &body)
@@ -85,6 +94,108 @@ QString completionText(const QJsonObject &body)
         return {};
     return choices.at(0).toObject().value(QStringLiteral("message")).toObject()
         .value(QStringLiteral("content")).toString().trimmed();
+}
+
+QString reasoningDetailsText(const QJsonValue &value, bool trim = true)
+{
+    QStringList parts;
+    for (const QJsonValue &entry : value.toArray()) {
+        if (entry.isString()) {
+            if (!entry.toString().isEmpty())
+                parts.append(entry.toString());
+            continue;
+        }
+        const auto detail = entry.toObject();
+        const auto type = detail.value(QStringLiteral("type")).toString();
+        QString text;
+        if (type == QStringLiteral("reasoning.summary") || type.contains(QStringLiteral("summary")))
+            text = detail.value(QStringLiteral("summary")).toString();
+        if (text.isEmpty() && (type == QStringLiteral("reasoning.text")
+                               || type.contains(QStringLiteral("text"))))
+            text = detail.value(QStringLiteral("text")).toString();
+        if (text.isEmpty() && detail.value(QStringLiteral("text")).isString())
+            text = detail.value(QStringLiteral("text")).toString();
+        if (!text.isEmpty())
+            parts.append(text);
+    }
+    QString result = parts.join(QStringLiteral("\n\n"));
+    return trim ? result.trimmed() : result;
+}
+
+QString reasoningValueText(const QJsonValue &value, bool trim = true)
+{
+    if (value.isString())
+        return trim ? value.toString().trimmed() : value.toString();
+    if (value.isArray())
+        return reasoningDetailsText(value, trim);
+    const auto object = value.toObject();
+    QStringList parts;
+    if (object.value(QStringLiteral("summary")).isArray())
+        parts.append(reasoningDetailsText(object.value(QStringLiteral("summary")), trim));
+    else if (object.value(QStringLiteral("summary")).isString())
+        parts.append(object.value(QStringLiteral("summary")).toString());
+    if (object.value(QStringLiteral("text")).isString())
+        parts.append(object.value(QStringLiteral("text")).toString());
+    if (object.value(QStringLiteral("content")).isString())
+        parts.append(object.value(QStringLiteral("content")).toString());
+    else if (object.value(QStringLiteral("content")).isArray())
+        parts.append(reasoningDetailsText(object.value(QStringLiteral("content")), trim));
+    parts.removeAll(QString());
+    QString result = parts.join(QStringLiteral("\n\n"));
+    return trim ? result.trimmed() : result;
+}
+
+QString reasoningFromMessage(const QJsonObject &message, bool trim = true)
+{
+    for (const auto key : {QStringLiteral("reasoning_content"), QStringLiteral("reasoning")}) {
+        const QString text = reasoningValueText(message.value(key), trim);
+        if (!text.isEmpty())
+            return text;
+    }
+    return reasoningDetailsText(message.value(QStringLiteral("reasoning_details")), trim);
+}
+
+QString responsesReasoning(const QJsonObject &body)
+{
+    QStringList summaries;
+    QStringList fallback;
+    for (const QJsonValue &entry : body.value(QStringLiteral("output")).toArray()) {
+        const auto item = entry.toObject();
+        if (item.value(QStringLiteral("type")).toString() != QStringLiteral("reasoning"))
+            continue;
+        const QString summary = reasoningValueText(item.value(QStringLiteral("summary")));
+        if (!summary.isEmpty())
+            summaries.append(summary);
+        const QString content = reasoningValueText(item.value(QStringLiteral("content")));
+        if (!content.isEmpty())
+            fallback.append(content);
+    }
+    return (summaries.isEmpty() ? fallback : summaries).join(QStringLiteral("\n\n")).trimmed();
+}
+
+QString completionReasoning(const QJsonObject &body)
+{
+    const auto choices = body.value(QStringLiteral("choices")).toArray();
+    if (choices.isEmpty())
+        return {};
+    return reasoningFromMessage(choices.at(0).toObject()
+                                    .value(QStringLiteral("message")).toObject());
+}
+
+QJsonObject tokenUsage(const QJsonObject &usage)
+{
+    const int inputTokens = usage.contains(QStringLiteral("input_tokens"))
+        ? usage.value(QStringLiteral("input_tokens")).toInt()
+        : usage.value(QStringLiteral("prompt_tokens")).toInt();
+    const int outputTokens = usage.contains(QStringLiteral("output_tokens"))
+        ? usage.value(QStringLiteral("output_tokens")).toInt()
+        : usage.value(QStringLiteral("completion_tokens")).toInt();
+    const int totalTokens = usage.contains(QStringLiteral("total_tokens"))
+        ? usage.value(QStringLiteral("total_tokens")).toInt()
+        : inputTokens + outputTokens;
+    return {{QStringLiteral("input"), inputTokens},
+            {QStringLiteral("output"), outputTokens},
+            {QStringLiteral("total"), totalTokens}};
 }
 
 }
@@ -127,7 +238,7 @@ bool ModelClient::busy() const
 }
 
 void ModelClient::send(const QUrl &endpoint, const QString &model, const QString &apiKey,
-                       const QJsonArray &messages)
+                       const QJsonArray &messages, const QString &reasoningEffort)
 {
     if (busy())
         return;
@@ -135,40 +246,47 @@ void ModelClient::send(const QUrl &endpoint, const QString &model, const QString
     const bool responses = usesResponses(endpoint);
     QNetworkRequest request(endpoint);
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-    request.setRawHeader("Accept", responses ? "text/event-stream, application/json" : "application/json");
+    request.setRawHeader("Accept", "text/event-stream, application/json");
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     if (!apiKey.isEmpty())
         request.setRawHeader("Authorization", "Bearer " + apiKey.toUtf8());
 
-    const QJsonObject payload = responses ? responsesRequest(model, messages) : QJsonObject{
+    QJsonObject payload = responses ? responsesRequest(model, messages, reasoningEffort) : QJsonObject{
         {QStringLiteral("model"), model},
         {QStringLiteral("messages"), messages},
-        {QStringLiteral("stream"), false}
+        {QStringLiteral("stream"), true}
     };
+    if (!responses && !reasoningEffort.isEmpty()
+        && reasoningEffort != QStringLiteral("auto"))
+        payload.insert(QStringLiteral("reasoning_effort"), reasoningEffort);
     m_response.clear();
     m_eventData.clear();
     m_streamResult = {};
+    m_streamUsage = {};
+    m_streamText.clear();
+    m_streamReasoning.clear();
     m_eventOffset = 0;
     m_publicChars = 0;
+    m_reasoningChars = 0;
     auto *reply = m_manager.post(request, QJsonDocument(payload).toJson(QJsonDocument::Compact));
     m_reply = reply;
     connect(reply, &QIODevice::readyRead, this, [this, reply, responses] {
         if (reply->bytesAvailable() > MaxResponseBytes - m_response.size()) {
-            abort(tr("模型返回的数据超过 1 MiB。"));
+            abort(tr("模型返回的数据超过 8 MiB。"));
             return;
         }
         m_response += reply->readAll();
-        if (responses)
-            readResponseEvents();
+        m_deadline.start(RequestTimeoutMs);
+        readResponseEvents(responses);
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, apiKey] {
-        finish(reply, apiKey);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, apiKey, reasoningEffort] {
+        finish(reply, apiKey, reasoningEffort);
     });
     m_deadline.start(RequestTimeoutMs);
     emit busyChanged();
 }
 
-void ModelClient::readResponseEvents()
+void ModelClient::readResponseEvents(bool responses)
 {
     qsizetype next;
     while ((next = m_response.indexOf('\n', m_eventOffset)) >= 0) {
@@ -180,18 +298,67 @@ void ModelClient::readResponseEvents()
         } else if (line.isEmpty() && !m_eventData.isEmpty()) {
             const auto event = QJsonDocument::fromJson(m_eventData).object();
             m_eventData.clear();
+            if (event.isEmpty())
+                continue;
+            if (!responses) {
+                const QJsonValue error = event.value(QStringLiteral("error"));
+                if (!error.isUndefined() && !error.isNull()) {
+                    m_streamResult = {{QStringLiteral("error"), event.value(QStringLiteral("error"))}};
+                    continue;
+                }
+                const auto usage = event.value(QStringLiteral("usage")).toObject();
+                if (!usage.isEmpty())
+                    m_streamUsage = usage;
+                const auto choices = event.value(QStringLiteral("choices")).toArray();
+                if (choices.isEmpty())
+                    continue;
+                const auto choice = choices.at(0).toObject();
+                const auto delta = choice.value(QStringLiteral("delta")).toObject().isEmpty()
+                    ? choice.value(QStringLiteral("message")).toObject()
+                    : choice.value(QStringLiteral("delta")).toObject();
+                const QString reasoning = reasoningFromMessage(delta, false);
+                if (!reasoning.isEmpty() && m_reasoningChars < MaxReasoningChars) {
+                    const QString piece = reasoning.left(MaxReasoningChars - m_reasoningChars);
+                    m_reasoningChars += piece.size();
+                    m_streamReasoning += piece;
+                    emit reasoningOutput(piece);
+                }
+                const QString content = delta.value(QStringLiteral("content")).toString();
+                if (!content.isEmpty()) {
+                    m_streamText += content;
+                    if (m_publicChars < MaxPublicPrefix) {
+                        const QString piece = content.left(MaxPublicPrefix - m_publicChars);
+                        m_publicChars += piece.size();
+                        emit publicOutput(piece);
+                    }
+                }
+                continue;
+            }
             const auto type = event.value(QStringLiteral("type")).toString();
             if (type == QStringLiteral("response.completed") || type == QStringLiteral("response.incomplete")
                 || type == QStringLiteral("response.failed")) {
                 m_streamResult = event.value(QStringLiteral("response")).toObject();
             } else if (type == QStringLiteral("error")) {
                 m_streamResult = {{QStringLiteral("error"), event}};
+            } else if (type == QStringLiteral("response.reasoning_summary_text.delta")
+                       && m_reasoningChars < MaxReasoningChars) {
+                const auto delta = event.value(QStringLiteral("delta")).toString()
+                                       .left(MaxReasoningChars - m_reasoningChars);
+                m_reasoningChars += delta.size();
+                m_streamReasoning += delta;
+                if (!delta.isEmpty())
+                    emit reasoningOutput(delta);
             } else if (type == QStringLiteral("response.output_text.delta")
                        && m_publicChars < MaxPublicPrefix) {
                 const auto delta = event.value(QStringLiteral("delta")).toString().left(MaxPublicPrefix - m_publicChars);
                 m_publicChars += delta.size();
                 if (!delta.isEmpty())
                     emit publicOutput(delta);
+            }
+            if (type == QStringLiteral("response.output_text.delta")) {
+                const auto delta = event.value(QStringLiteral("delta")).toString();
+                if (!delta.isEmpty())
+                    m_streamText += delta;
             }
         }
     }
@@ -209,6 +376,7 @@ void ModelClient::abort(const QString &reason, bool canceled)
     auto *reply = m_reply.data();
     m_reply.clear();
     m_response.clear();
+    m_eventData.clear();
     m_deadline.stop();
     disconnect(reply, nullptr, this, nullptr);
     reply->abort();
@@ -217,18 +385,17 @@ void ModelClient::abort(const QString &reason, bool canceled)
     emit busyChanged();
 }
 
-void ModelClient::finish(QNetworkReply *reply, const QString &apiKey)
+void ModelClient::finish(QNetworkReply *reply, const QString &apiKey,
+                         const QString &reasoningEffort)
 {
     if (reply->bytesAvailable() > MaxResponseBytes - m_response.size()) {
-        abort(tr("模型返回的数据超过 1 MiB。"));
+        abort(tr("模型返回的数据超过 8 MiB。"));
         return;
     }
     m_response += reply->readAll();
     const bool responses = usesResponses(reply->request().url());
-    if (responses) {
-        m_response.append("\n\n");
-        readResponseEvents();
-    }
+    m_response.append("\n\n");
+    readResponseEvents(responses);
     const auto body = m_streamResult.isEmpty() ? QJsonDocument::fromJson(m_response).object() : m_streamResult;
     m_deadline.stop();
     m_reply.clear();
@@ -242,6 +409,9 @@ void ModelClient::finish(QNetworkReply *reply, const QString &apiKey)
             error = tr("模型服务拒绝了访问（HTTP %1），请检查 API Key 和模型权限。").arg(status);
         else if (status >= 300 && status < 400)
             error = tr("模型地址发生重定向（HTTP %1），请填写最终的 API 地址。").arg(status);
+        else if (status == 400 && !reasoningEffort.isEmpty()
+                 && reasoningEffort != QStringLiteral("auto"))
+            error = tr("模型服务拒绝了请求或当前推理强度（HTTP %1），可在设置中改回“自动”。").arg(status);
         if (!detail.isEmpty())
             error += u'\n' + detail;
         emit failed(error);
@@ -250,22 +420,34 @@ void ModelClient::finish(QNetworkReply *reply, const QString &apiKey)
     } else if (!detail.isEmpty()) {
         emit failed(detail);
     } else {
-        const QString content = responses ? responsesText(body) : completionText(body);
+        QString content = responses ? responsesText(body) : completionText(body);
+        if (!m_streamText.trimmed().isEmpty())
+            content = m_streamText.trimmed();
+        QString reasoning = m_streamReasoning.trimmed();
+        if (reasoning.isEmpty())
+            reasoning = responses ? responsesReasoning(body) : completionReasoning(body);
+        if (m_reasoningChars == 0 && !reasoning.isEmpty()) {
+            reasoning = reasoning.left(MaxReasoningChars);
+            m_reasoningChars = reasoning.size();
+            emit reasoningOutput(reasoning);
+        } else if (reasoning.size() > m_reasoningChars) {
+            const QString piece = reasoning.sliced(m_reasoningChars, MaxReasoningChars - m_reasoningChars);
+            m_reasoningChars += piece.size();
+            if (!piece.isEmpty())
+                emit reasoningOutput(piece);
+        }
         if (content.isEmpty()) {
-            emit failed(tr("模型返回了空回复或不兼容的格式，请检查模型名称和 API 地址。"));
+            emit failed(reasoning.isEmpty()
+                ? tr("模型返回了空回复或不兼容的格式，请检查模型名称和 API 地址。")
+                : tr("模型只返回了思考过程，没有返回正文。请重试，或降低推理强度后再试。"));
         } else {
-            const QJsonObject usage = body.value(QStringLiteral("usage")).toObject();
+            const QJsonObject usage = m_streamUsage.isEmpty()
+                ? body.value(QStringLiteral("usage")).toObject() : m_streamUsage;
             if (!usage.isEmpty()) {
-                const int inputTokens = usage.contains(QStringLiteral("input_tokens"))
-                    ? usage.value(QStringLiteral("input_tokens")).toInt()
-                    : usage.value(QStringLiteral("prompt_tokens")).toInt();
-                const int outputTokens = usage.contains(QStringLiteral("output_tokens"))
-                    ? usage.value(QStringLiteral("output_tokens")).toInt()
-                    : usage.value(QStringLiteral("completion_tokens")).toInt();
-                const int totalTokens = usage.contains(QStringLiteral("total_tokens"))
-                    ? usage.value(QStringLiteral("total_tokens")).toInt()
-                    : inputTokens + outputTokens;
-                emit tokenUsageReceived(inputTokens, outputTokens, totalTokens);
+                const auto tokens = tokenUsage(usage);
+                emit tokenUsageReceived(tokens.value(QStringLiteral("input")).toInt(),
+                                        tokens.value(QStringLiteral("output")).toInt(),
+                                        tokens.value(QStringLiteral("total")).toInt());
             }
             emit succeeded(content);
         }

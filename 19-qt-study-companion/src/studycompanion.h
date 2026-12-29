@@ -22,6 +22,10 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString baseUrl READ baseUrl NOTIFY settingsChanged)
     Q_PROPERTY(QString model READ model NOTIFY settingsChanged)
     Q_PROPERTY(QString persona READ persona NOTIFY settingsChanged)
+    Q_PROPERTY(QString reasoningEffort READ reasoningEffort NOTIFY settingsChanged)
+    Q_PROPERTY(bool showReasoning READ showReasoning NOTIFY settingsChanged)
+    Q_PROPERTY(QString liveReasoning READ liveReasoning NOTIFY reasoningChanged)
+    Q_PROPERTY(bool reasoningAvailable READ reasoningAvailable NOTIFY reasoningChanged)
     Q_PROPERTY(QString defaultPersona READ defaultPersona NOTIFY characterChanged)
     Q_PROPERTY(QString characterId READ characterId NOTIFY characterChanged)
     Q_PROPERTY(QString characterName READ characterName NOTIFY characterChanged)
@@ -73,6 +77,12 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString voiceTrainerStatus READ voiceTrainerStatus NOTIFY voiceTrainerChanged)
     Q_PROPERTY(bool agentBusy READ agentBusy NOTIFY agentChanged)
     Q_PROPERTY(QString agentStatus READ agentStatus NOTIFY agentChanged)
+    Q_PROPERTY(QVariantList agentEvents READ agentEvents NOTIFY agentChanged)
+    Q_PROPERTY(QString agentThreadId READ agentThreadId NOTIFY agentChanged)
+    Q_PROPERTY(bool canResumeAgent READ canResumeAgent NOTIFY agentChanged)
+    Q_PROPERTY(QString agentSandboxMode READ agentSandboxMode WRITE setAgentSandboxMode NOTIFY agentChanged)
+    Q_PROPERTY(QString agentWorkspace READ agentWorkspace NOTIFY agentChanged)
+    Q_PROPERTY(QVariantList memories READ memories NOTIFY memoriesChanged)
 
 public:
     enum ReplyStage { NoReply, Thinking, Writing, Answered, Failed, Canceled };
@@ -83,6 +93,10 @@ public:
     QString baseUrl() const;
     QString model() const;
     QString persona() const;
+    QString reasoningEffort() const;
+    bool showReasoning() const;
+    QString liveReasoning() const;
+    bool reasoningAvailable() const;
     QString defaultPersona() const;
     QString characterId() const;
     QString characterName() const;
@@ -139,9 +153,17 @@ public:
     QString voiceTrainerStatus() const;
     bool agentBusy() const;
     QString agentStatus() const;
+    QVariantList agentEvents() const;
+    QString agentThreadId() const;
+    bool canResumeAgent() const;
+    QString agentSandboxMode() const;
+    void setAgentSandboxMode(const QString &mode);
+    QString agentWorkspace() const;
+    QVariantList memories() const;
 
     Q_INVOKABLE QString saveModel(const QString &baseUrl, const QString &model,
-                                  const QString &key, bool clearKey, const QString &persona);
+                                  const QString &key, bool clearKey, const QString &persona,
+                                  const QString &reasoningEffort, bool showReasoning);
     Q_INVOKABLE bool isCurrentModelAddress(const QString &baseUrl) const;
     Q_INVOKABLE QString importAvatar(const QUrl &file);
     Q_INVOKABLE void restoreAvatar();
@@ -161,6 +183,12 @@ public:
     Q_INVOKABLE void buildVoiceRuntime();
     Q_INVOKABLE void chooseOfficialVoiceLibrary();
     Q_INVOKABLE bool maintainProject(const QString &request);
+    Q_INVOKABLE bool resumeProjectTask(const QString &request);
+    Q_INVOKABLE void clearAgentSession();
+    Q_INVOKABLE void clearAgentEvents();
+    Q_INVOKABLE bool addMemory(const QString &text);
+    Q_INVOKABLE bool removeMemory(int index);
+    Q_INVOKABLE void clearMemories();
     Q_INVOKABLE void prepareCharacterVoiceTraining();
     Q_INVOKABLE bool launchVoiceTrainer();
     Q_INVOKABLE void cancelAgentTask();
@@ -181,6 +209,8 @@ signals:
     void voiceChanged();
     void voiceTrainerChanged();
     void agentChanged();
+    void reasoningChanged();
+    void memoriesChanged();
     void transcriptionReady(const QString &text);
     void replyReceived(const QString &text, const QString &tone, int durationMs);
     void replyFailed();
@@ -198,7 +228,7 @@ signals:
 
 private:
     bool send(const QString &input, bool newBubble);
-    void append(const QString &kind, const QString &text);
+    void append(const QString &kind, const QString &text, const QString &reasoning = {});
     void setError(const QString &reason);
     void setReplyFeedback(ReplyStage stage, const QString &tone = {}, const QString &summary = {});
     void finishReply(const QString &text);
@@ -213,10 +243,17 @@ private:
     void setVoiceStatus(const QString &status);
     void handleVoiceOutput();
     void startVoiceProcess(const QString &mode, const QString &text = {});
-    bool startSelfMaintenance(const QString &request, bool newBubble);
+    bool startSelfMaintenance(const QString &request, bool newBubble, bool resume = false);
     bool rememberPreference(const QString &request);
     bool prepareVoiceTraining();
     void readAgentOutput();
+    void readAgentErrorOutput();
+    void handleAgentItem(const QJsonObject &item, const QString &eventType);
+    void appendAgentEvent(const QString &id, const QString &type, const QString &title,
+                          const QString &detail, const QString &status,
+                          const QString &command = {}, int exitCode = -1);
+    QString sanitizeForDisplay(QString text) const;
+    void clearLiveReasoning();
     void finishAgentTask(int exitCode, QProcess::ExitStatus status);
     QString officialVoiceIndexPath() const;
     QString officialVoiceModelPath() const;
@@ -228,6 +265,9 @@ private:
     QString m_baseUrl;
     QString m_model;
     QString m_apiKey;
+    QString m_reasoningEffort;
+    bool m_showReasoning = true;
+    QString m_liveReasoning;
     QJsonObject m_profiles;
     QHash<QString, QString> m_presetCharacters;
     QString m_characterId;
@@ -269,10 +309,17 @@ private:
     QProcess m_agentProcess;
     QByteArray m_voiceBuffer;
     QByteArray m_agentBuffer;
+    QByteArray m_agentErrorBuffer;
     QString m_agentStatus;
     QString m_agentMessage;
+    QString m_agentFailure;
+    QString m_agentStderrDetail;
     QString m_agentPrompt;
     QString m_agentTaskMode;
+    QString m_agentThreadId;
+    QString m_agentSandboxMode;
+    QVariantList m_agentEvents;
+    int m_agentEventSequence = 0;
     bool m_agentBusy = false;
     bool m_agentCanceled = false;
     QString m_voiceMode;
