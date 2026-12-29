@@ -1,4 +1,9 @@
-/assets/local-model/
+# Keep the converted runtime avatar and preset catalog in version control so
+# builds and packaged releases include the models users can select. The private
+# repository also keeps the source models alongside the converted runtime files.
+# Bundle the decoder and its runtime libraries with the optional WEM import feature.
+!/tools/vgmstream/*.exe
+!/tools/vgmstream/*.dll
 /qt-kit.txt
 /out/
 /.vs/

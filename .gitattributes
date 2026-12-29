@@ -9,6 +9,7 @@
 *.hpp text eol=lf
 *.h text eol=lf
 *.cmake text eol=lf
+*.qml text eol=lf
 CMakeLists.txt text eol=lf
 *.json text eol=lf
 /.editorconfig text eol=lf
@@ -18,8 +19,18 @@ CMakeLists.txt text eol=lf
 *.vcxproj text eol=crlf
 *.png binary
 *.jpg binary
+*.bmp binary
+*.tga binary
+*.dds binary
+*.mesh binary
+*.pmx binary
+*.pmd binary
+*.zip binary
+*.rar binary
+*.7z binary
 *.pdf binary
 *.docx binary
 *.xmind binary
 # Fixtures contain deliberate CRLF/LF, truncated and binary byte sequences.
 05-cpp-file-io-practice/data/** -text
+19-qt-study-companion/攫取零模型.zip filter=lfs diff=lfs merge=lfs -text
