@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Window
 
@@ -20,6 +21,7 @@ Window {
     property var expandedReasoning: ({})
     property bool agentPanelExpanded: false
     property int currentPage: 0
+    property var selectedAttachments: []
 
     function present() {
         show()
@@ -37,8 +39,11 @@ Window {
             settingsRequested()
             return
         }
-        if (companion.sendMessage(composer.text))
+        const input = composer.text.trim() + attachmentPrompt()
+        if (companion.sendMessage(input)) {
             composer.clear()
+            selectedAttachments = []
+        }
     }
 
     function toggleReasoning(key) {
@@ -49,7 +54,7 @@ Window {
 
     function submitAgent(resume, inputField) {
         const field = inputField || inlineAgentTaskInput
-        const request = field.text.trim()
+        const request = field.text.trim() + attachmentPrompt()
         if (request.length === 0 || companion.busy)
             return
         const started = resume
@@ -57,6 +62,60 @@ Window {
             : companion.maintainProject(request)
         if (started)
             field.clear()
+    }
+
+    function localPath(url) {
+        const value = String(url || "")
+        return value.startsWith("file:///")
+            ? decodeURIComponent(value.slice(8)) : value
+    }
+
+    function addAttachmentPaths(paths, kind) {
+        const next = selectedAttachments.slice()
+        for (const path of paths) {
+            const cleanPath = String(path || "").trim()
+            if (cleanPath.length === 0 || next.some(item => item.path === cleanPath))
+                continue
+            next.push({path: cleanPath, kind: kind})
+        }
+        selectedAttachments = next
+    }
+
+    function attachmentPrompt() {
+        if (selectedAttachments.length === 0)
+            return ""
+        return "\n\n附件路径：\n" + selectedAttachments
+            .map(item => "- " + item.path).join("\n")
+    }
+
+    Menu {
+        id: attachmentMenu
+        MenuItem {
+            text: "添加文件"
+            onTriggered: attachmentFileDialog.open()
+        }
+        MenuItem {
+            text: "添加文件夹"
+            onTriggered: attachmentFolderDialog.open()
+        }
+    }
+
+    FileDialog {
+        id: attachmentFileDialog
+        title: "选择要附加的文件"
+        fileMode: FileDialog.OpenFiles
+        onAccepted: {
+            chatWindow.addAttachmentPaths(selectedFiles.map(file => chatWindow.localPath(file)),
+                                          "file")
+        }
+    }
+
+    FolderDialog {
+        id: attachmentFolderDialog
+        title: "选择要附加的文件夹"
+        onAccepted: {
+            chatWindow.addAttachmentPaths([chatWindow.localPath(selectedFolder)], "folder")
+        }
     }
 
     function submitMemory() {
@@ -745,6 +804,53 @@ Window {
                         font.pixelSize: 12
                     }
 
+                    Flow {
+                        Layout.fillWidth: true
+                        visible: chatWindow.selectedAttachments.length > 0
+                        spacing: 6
+
+                        Repeater {
+                            model: chatWindow.selectedAttachments
+
+                            delegate: Rectangle {
+                                id: attachmentRow
+                                required property int index
+                                required property var modelData
+                                width: Math.min(260, attachmentLabel.implicitWidth + 42)
+                                height: 28
+                                radius: 14
+                                color: modelData.kind === "folder" ? "#E9F0E8" : "#E9EEF7"
+                                border.color: modelData.kind === "folder" ? "#BFD2BF" : "#C5D1E8"
+
+                                Text {
+                                    id: attachmentLabel
+                                    x: 10
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - 34
+                                    text: (modelData.kind === "folder" ? "▣ " : "□ ")
+                                        + String(modelData.path || "").split("/").pop()
+                                    color: Theme.ink
+                                    font.pixelSize: 11
+                                    elide: Text.ElideMiddle
+                                }
+
+                                ToolButton {
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 26
+                                    height: 26
+                                    text: "×"
+                                    padding: 0
+                                    onClicked: {
+                                        const next = chatWindow.selectedAttachments.slice()
+                                        next.splice(attachmentRow.index, 1)
+                                        chatWindow.selectedAttachments = next
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 78
@@ -788,6 +894,13 @@ Window {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 7
+                        PaperButton {
+                            compact: true
+                            quiet: true
+                            text: "＋"
+                            Accessible.name: "添加文件或文件夹"
+                            onClicked: attachmentMenu.open()
+                        }
                         PaperButton {
                             compact: true
                             text: "重试"
@@ -835,7 +948,9 @@ Window {
                             objectName: "sendButton"
                             primary: true
                             text: chatWindow.companion.busy ? "取消" : "发送"
-                            enabled: chatWindow.companion.busy || composer.text.trim().length > 0
+                            enabled: chatWindow.companion.busy
+                                || composer.text.trim().length > 0
+                                || chatWindow.selectedAttachments.length > 0
                             onClicked: {
                                 if (chatWindow.companion.busy)
                                     chatWindow.companion.cancelReply()

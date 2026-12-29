@@ -18,6 +18,7 @@
 #include <QSqlQuery>
 #include <QStandardPaths>
 #include <QTextStream>
+#include <QSet>
 #include <QVariantMap>
 
 namespace
@@ -680,8 +681,16 @@ void StudyCompanion::migrateLegacyConversations()
     if (!m_chatDatabase.isOpen())
         return;
 
-    m_settings.beginGroup(QStringLiteral("conversations"));
-    const QStringList characterIds = m_settings.childGroups();
+    QSet<QString> characterIdSet;
+    for (const QString &key : m_settings.allKeys()) {
+        if (!key.startsWith(QStringLiteral("conversations/")))
+            continue;
+        const QString remainder = key.sliced(QStringLiteral("conversations/").size());
+        const qsizetype separator = remainder.indexOf(u'/');
+        if (separator > 0)
+            characterIdSet.insert(remainder.left(separator));
+    }
+    const QStringList characterIds = characterIdSet.values();
     for (const QString &characterId : characterIds) {
         QSqlQuery existsQuery(m_chatDatabase);
         existsQuery.prepare(QStringLiteral(
@@ -700,7 +709,6 @@ void StudyCompanion::migrateLegacyConversations()
             continue;
         saveConversationSnapshotToDatabase(characterId, chat, history, requestContext);
     }
-    m_settings.endGroup();
 }
 
 bool StudyCompanion::restoreConversationFromDatabase(const QString &characterId)
