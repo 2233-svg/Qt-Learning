@@ -699,12 +699,13 @@ void StudyCompanion::migrateLegacyConversations()
         if (existsQuery.exec() && existsQuery.next())
             continue;
 
-        const QVariantList chat = m_settings.value(QStringLiteral("%1/transcript").arg(characterId))
+        const QString conversationPrefix = QStringLiteral("conversations/%1/").arg(characterId);
+        const QVariantList chat = m_settings.value(conversationPrefix + QStringLiteral("transcript"))
                                       .toList();
         const QJsonArray history = QJsonArray::fromVariantList(
-            m_settings.value(QStringLiteral("%1/context").arg(characterId)).toList());
+            m_settings.value(conversationPrefix + QStringLiteral("context")).toList());
         const QVariantList requestContext = m_settings.value(
-            QStringLiteral("%1/requestContext").arg(characterId)).toList();
+            conversationPrefix + QStringLiteral("requestContext")).toList();
         if (chat.isEmpty() && history.isEmpty() && requestContext.isEmpty())
             continue;
         saveConversationSnapshotToDatabase(characterId, chat, history, requestContext);
