@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QImageReader>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
@@ -48,6 +49,7 @@ struct Parsed {
     bool duplicate = false;
     QList<int> reviewPages;
     QHash<int, QString> selectableText;
+    int blankPages = 0;
 };
 
 const QSet<QString> textFormats{QStringLiteral("txt"), QStringLiteral("text"), QStringLiteral("md"), QStringLiteral("markdown"),
@@ -258,6 +260,42 @@ std::optional<QList<bool>> pdfImagePages(const QByteArray &listing, int expected
     return pages;
 }
 
+bool isBlankPdfPage(const QString &path, int page, const QString &prefix)
+{
+    const auto number = QString::number(page);
+    // A separate, stricter render verifies blanks at higher resolution in
+    // color. Leave any page with marks or a rendering warning unresolved.
+    const auto raster = extract(pdfTool(QStringLiteral("pdftoppm")),
+        {QStringLiteral("-f"), number, QStringLiteral("-l"), number,
+         QStringLiteral("-r"), QStringLiteral("300"), QStringLiteral("-scale-to"), QStringLiteral("5000"),
+         QStringLiteral("-singlefile"), QStringLiteral("-png"), path, prefix}, 64 * 1024, 30000);
+    const auto file = prefix + QStringLiteral(".png");
+    QImage image;
+    if (raster.error.isEmpty()) {
+        QImageReader reader(file, "png");
+        const auto size = reader.size();
+        if (size.isValid() && size.width() <= 5000 && size.height() <= 5000)
+            image = reader.read().convertToFormat(QImage::Format_ARGB32);
+    }
+    QFile::remove(file);
+    if (image.isNull())
+        return false;
+
+    // Only accept a uniform white or near-white background. A tiny mark,
+    // even one shade darker, must not disappear into a coverage threshold.
+    const QRgb background = image.pixel(0, 0);
+    if (background != qRgb(255, 255, 255) && background != qRgb(254, 254, 254))
+        return false;
+    for (int y = 0; y < image.height(); ++y) {
+        const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+        if (interrupted() || std::any_of(line, line + image.width(), [background](QRgb pixel) {
+                return pixel != background;
+            }))
+            return false;
+    }
+    return true;
+}
+
 Parsed readPdf(const QString &path, const DocumentImport::Progress &progress)
 {
     const auto info = extract(pdfTool(QStringLiteral("pdfinfo")), {path}, 128 * 1024, 30000);
@@ -309,6 +347,8 @@ Parsed readPdf(const QString &path, const DocumentImport::Progress &progress)
     const QString prefix = rasters.filePath(QStringLiteral("page"));
     const int digits = QString::number(expected).size();
     QHash<int, QString> selectableText;
+    QList<int> reviewPages;
+    int blankPages = 0;
     for (qsizetype start = 0; start < needsReview.size();) {
         progress(70 + int(18 * start / needsReview.size()), tr("正在准备 PDF 图片页识别"));
         qsizetype end = start + 1;
@@ -329,15 +369,22 @@ Parsed readPdf(const QString &path, const DocumentImport::Progress &progress)
             const auto recognized = DocumentOcr::read(image);
             QFile::remove(image);
             if (!recognized.error.isEmpty()) {
-                return {{}, {}, tr("第 %1 页缺少可核对文字。%2 如为纯空白页，可先移除空白页后重试。")
+                if (pages.at(page).trimmed().isEmpty() && !interrupted()
+                    && isBlankPdfPage(path, page + 1, rasters.filePath(QStringLiteral("blank-check")))) {
+                    pages[page].clear();
+                    ++blankPages;
+                    continue;
+                }
+                return {{}, {}, tr("第 %1 页未能识别文字或核实为空白页。%2")
                     .arg(page + 1).arg(recognized.error)};
             }
             if (imagePages->at(page) && !pages.at(page).trimmed().isEmpty())
                 selectableText.insert(page, pages.at(page));
             pages[page] = recognized.pages.first();
+            reviewPages.append(page);
         }
     }
-    return {pages.join(u'\f'), {}, {}, expected, false, needsReview, selectableText};
+    return {pages.join(u'\f'), {}, {}, expected, false, reviewPages, selectableText, blankPages};
 }
 
 class StreamDecoder : public QStringDecoder
@@ -523,6 +570,8 @@ DocumentImport::Result DocumentImport::run(const QString &database, const QStrin
             continue;
         }
         const bool pdf = format(entry.file) == QStringLiteral("pdf");
+        const auto blankNote = document.blankPages
+            ? tr(" 已核实 %1 个空白页，保留原页码。").arg(document.blankPages) : QString();
         if (!document.reviewPages.isEmpty()) {
             qsizetype pendingCharacters = document.text.size();
             for (const auto &text : document.selectableText)
@@ -539,7 +588,7 @@ DocumentImport::Result DocumentImport::run(const QString &database, const QStrin
                 reviewCharacters += pendingCharacters;
                 ++result.pendingReviews;
                 details.append(tr("《%1》待复核 · 有 %2 页使用 OCR，未写入知识库。")
-                    .arg(entry.label).arg(document.reviewPages.size()));
+                    .arg(entry.label).arg(document.reviewPages.size()) + blankNote);
             }
             continue;
         }
@@ -557,7 +606,8 @@ DocumentImport::Result DocumentImport::run(const QString &database, const QStrin
             ++result.imported;
             details.append(tr("《%1》已入库 · %2 个知识块，%3 项待确认冲突%4。")
                 .arg(entry.label).arg(saved.blocks).arg(saved.conflicts)
-                .arg(document.pages ? tr("，%1 个页面、幻灯片或工作表可溯源").arg(document.pages) : QString()));
+                .arg(document.pages ? tr("，%1 个页面、幻灯片或工作表可溯源").arg(document.pages) : QString())
+                + blankNote);
         }
     }
     result.canceled = interrupted();
