@@ -2,19 +2,14 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Window
 
-Window {
+Item {
     id: settingsWindow
     required property StudyCompanion companion
 
     objectName: "settingsWindow"
-    title: companion.characterName + " · 模型设置"
-    width: 520
-    height: 660
-    minimumWidth: 430
-    minimumHeight: 520
-    color: Theme.paper
+    property bool shown: false
+    property string savedStatus: ""
     readonly property bool hasKeyForAddress: companion.hasApiKey
         && companion.isCurrentModelAddress(address.text)
     readonly property var effortValues: ["auto", "none", "low", "medium", "high", "max"]
@@ -50,29 +45,23 @@ Window {
         error.text = ""
     }
 
-    function present() {
-        if (!visible) {
+    onShownChanged: {
+        apiKey.clear()
+        discardKey.checked = false
+        if (shown) {
             address.text = companion.baseUrl
             protocol.currentIndex = companion.baseUrl.replace(/\/+$/, "").endsWith("/responses") ? 1 : 0
             providerName.clear()
             savedProviders.currentIndex = -1
             modelName.text = companion.model
-            apiKey.clear()
             persona.text = companion.persona
             effortSelector.currentIndex = effortIndex(companion.reasoningEffort)
             showReasoning.checked = companion.showReasoning
-            discardKey.checked = false
             error.text = ""
+            savedStatus = ""
+        } else {
+            sources.close()
         }
-        show()
-        raise()
-        requestActivate()
-        address.forceActiveFocus()
-    }
-
-    onVisibleChanged: {
-        if (!visible)
-            apiKey.clear()
     }
 
     Connections {
@@ -488,7 +477,7 @@ Window {
         RowLayout {
             Layout.fillWidth: true
             Item { Layout.fillWidth: true }
-            PaperButton { text: "关闭"; onClicked: settingsWindow.close() }
+            Label { text: settingsWindow.savedStatus; color: Theme.success; visible: text.length > 0 }
             PaperButton {
                 objectName: "saveModelButton"
                 text: "保存"
@@ -502,8 +491,13 @@ Window {
                         persona.text,
                         settingsWindow.selectedEffort(),
                         showReasoning.checked)
-                    if (error.text.length === 0)
-                        settingsWindow.close()
+                    if (error.text.length === 0) {
+                        apiKey.clear()
+                        discardKey.checked = false
+                        settingsWindow.savedStatus = "设置已保存"
+                    } else {
+                        settingsWindow.savedStatus = ""
+                    }
                 }
             }
         }

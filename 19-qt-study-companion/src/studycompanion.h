@@ -17,6 +17,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QWindow>
+#include <QImage>
 #include <QtQml/qqmlregistration.h>
 
 class StudyCompanion : public QObject
@@ -95,6 +96,7 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString chatDatabasePath READ chatDatabasePath CONSTANT)
     Q_PROPERTY(QVariantList memories READ memories NOTIFY memoriesChanged)
     Q_PROPERTY(bool knowledgeReady READ knowledgeReady NOTIFY knowledgeChanged)
+    Q_PROPERTY(bool knowledgeQueryPending READ knowledgeQueryPending NOTIFY busyChanged)
     Q_PROPERTY(QVariantMap growthProfile READ growthProfile NOTIFY knowledgeChanged)
     Q_PROPERTY(QVariantList knowledgeConflicts READ knowledgeConflicts NOTIFY knowledgeChanged)
     Q_PROPERTY(QVariantList knowledgeEvidence READ knowledgeEvidence NOTIFY knowledgeChanged)
@@ -204,6 +206,10 @@ public:
     Q_INVOKABLE void avatarLoadFinished(const QUrl &rig, bool ready);
     Q_INVOKABLE QRect workArea(QWindow *window) const;
     Q_INVOKABLE QPoint cursorPosition(QWindow *window) const;
+    Q_INVOKABLE bool desktopReducesMotion() const;
+    Q_INVOKABLE bool alphaHit(const QImage &image, const QPointF &point, const QSizeF &extent) const;
+    Q_INVOKABLE bool desktopPassThrough(QWindow *window, bool enabled) const;
+    Q_INVOKABLE void roundPopup(QWindow *window, int radius) const;
     Q_INVOKABLE bool sendMessage(const QString &text);
     Q_INVOKABLE void cancelReply();
     Q_INVOKABLE void retry();
@@ -230,6 +236,7 @@ public:
     Q_INVOKABLE void setLearningPageVisible(bool visible);
     Q_INVOKABLE QString answerLearningSuggestion(bool accept);
     bool knowledgeReady() const;
+    bool knowledgeQueryPending() const { return m_knowledgeQueryPending; }
     QVariantMap growthProfile() const;
     QVariantList knowledgeConflicts() const;
     QVariantList knowledgeEvidence() const;
@@ -244,7 +251,7 @@ public:
     void setLocalKnowledgeOnly(bool enabled);
     QString embeddingModel() const;
     QString embeddingStatus() const;
-    bool mayInterrupt() const;
+    Q_INVOKABLE bool mayInterrupt() const;
     Q_INVOKABLE void startVoiceInput();
     Q_INVOKABLE void stopVoiceInput();
     Q_INVOKABLE void speakText(const QString &text);
@@ -268,6 +275,7 @@ public:
 signals:
     void knowledgeChanged();
     void knowledgeAnswerReady(const QString &answer);
+    void localTaskFeedback(const QString &kind, const QString &outcome);
     void learningSuggestionChanged();
     void quietModeChanged();
     void settingsChanged();

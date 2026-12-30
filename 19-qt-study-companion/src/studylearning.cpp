@@ -573,6 +573,7 @@ QString StudyCompanion::askKnowledge(const QString &question)
     if (model.isEmpty() || containsPrivateCredential(input, m_apiKey)) {
         const QString answer = knowledgeAnswer(input, retrieve({}, {}));
         showLocalReply(input, answer);
+        emit knowledgeAnswerReady(answer);
         return answer;
     }
     m_knowledgeQueryPending = true;

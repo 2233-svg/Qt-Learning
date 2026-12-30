@@ -10,6 +10,7 @@ Item {
     property string characterId: ""
     signal rigFinished(url source, bool ready)
     property bool paused: false
+    property bool reducedMotion: false
     property int restingPose: PetSprite.Idle
     property int reaction: -1
     property int reactionSerial: 0
@@ -28,7 +29,7 @@ Item {
     readonly property bool avatarReady: useAvatar && loadedAvatar !== null && loadedAvatar.ready === true
     readonly property real frameAspect: avatarReady ? loadedAvatar.frameAspect : 0
     readonly property point headPoint: avatarReady ? loadedAvatar.headPoint : Qt.point(width / 2, height * 0.18)
-    readonly property bool moving: visible && avatarReady
+    readonly property bool moving: visible && avatarReady && !reducedMotion
 
     objectName: "petSprite"
 
@@ -40,7 +41,7 @@ Item {
     }
 
     function play(pose: int, duration: int, text: string) {
-        if (!useAvatar)
+        if (!useAvatar || reducedMotion)
             return
         reactionTimer.stop()
         speechText = text
@@ -65,7 +66,7 @@ Item {
     }
 
     function react(kind: string) {
-        if (!avatarReady)
+        if (!avatarReady || reducedMotion)
             return
         const touch = kind === "click" || kind === "head"
         if (touch && touchCooldown.running && kind === touchCooldown.lastKind)

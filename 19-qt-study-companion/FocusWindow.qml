@@ -1,32 +1,18 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Window
 
-Window {
+Item {
     id: focusWindow
     required property StudyCompanion companion
     signal reviewRequested()
+    signal sessionStarted()
+    property bool reducedMotion: false
     readonly property bool activeSession: companion.focusing
     readonly property int displaySeconds: activeSession
         ? companion.remainingSeconds : duration.value * 60
 
     objectName: "focusWindow"
-    title: companion.characterName + " · 专注计时"
-    width: 388
-    height: 370
-    minimumWidth: 360
-    minimumHeight: 350
-    color: Theme.paper
-
-    function present() {
-        show()
-        raise()
-        requestActivate()
-        if (!activeSession)
-            goal.forceActiveFocus()
-    }
-
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 22
@@ -73,7 +59,10 @@ Window {
                             : parent.width
                         radius: 2
                         color: Theme.gold
-                        Behavior on width { NumberAnimation { duration: 200 } }
+                        Behavior on width {
+                            enabled: !focusWindow.reducedMotion
+                            NumberAnimation { duration: 200 }
+                        }
                     }
                 }
             }
@@ -127,7 +116,7 @@ Window {
                         focusWindow.companion.stopFocus()
                     else {
                         focusWindow.companion.startFocus(goal.text, duration.value)
-                        focusWindow.hide()
+                        focusWindow.sessionStarted()
                     }
                 }
             }

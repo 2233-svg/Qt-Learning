@@ -37,6 +37,7 @@ qt_add_executable(StudyCompanion WIN32
     src/studylearning.cpp
     src/studytools.cpp
     src/localembeddings.cpp
+    src/desktoppresentation.cpp
     src/studycompanion.cpp
     src/studycompanion.h
 )
@@ -89,6 +90,9 @@ qt_add_qml_module(StudyCompanion
         Theme.qml
         ToolsPage.qml
         LearningPage.qml
+        AvatarPage.qml
+        RequestDetails.qml
+        StatusLabel.qml
 )
 
 if(WIN32 AND TARGET Qt6::windeployqt)

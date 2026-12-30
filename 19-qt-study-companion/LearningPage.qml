@@ -10,6 +10,9 @@ ScrollView {
     required property StudyCompanion companion
     property string learningNotice: ""
     property string answer: ""
+    property var evidence: []
+    property int section: 0
+    objectName: "learningPage"
     property string quiz: ""
     property string quizFeedback: ""
     property string sectionNotice: ""
@@ -20,15 +23,44 @@ ScrollView {
     contentWidth: availableWidth
     clip: true
 
+    function showEvidence(message, snapshot) {
+        sectionTabs.currentIndex = 0
+        if (message) {
+            root.answer = message.text
+            root.evidence = snapshot
+        }
+        evidenceVisible = true
+        Qt.callLater(function() {
+            root.contentItem.contentY = Math.max(0, Math.min(searchCard.y,
+                root.contentItem.contentHeight - root.contentItem.height))
+            searchField.forceActiveFocus()
+        })
+    }
+
+    function showPending() {
+        sectionTabs.currentIndex = 1
+        Qt.callLater(function() { sectionTabs.forceActiveFocus() })
+    }
+
     function search() {
         const text = searchField.text.trim()
-        if (text.length > 0)
+        if (text.length > 0 && !root.companion.busy) {
+            root.evidence = []
             root.answer = root.companion.askKnowledge(text)
+        }
     }
 
     Connections {
         target: root.companion
-        function onKnowledgeAnswerReady(answer) { root.answer = answer }
+        function onCharacterChanged() {
+            root.answer = ""
+            root.evidence = []
+            root.evidenceVisible = false
+        }
+        function onKnowledgeAnswerReady(answer) {
+            root.answer = answer
+            root.evidence = answer === "检索已取消。" ? [] : Array.from(root.companion.knowledgeEvidence)
+        }
     }
 
     FileDialog {
@@ -37,7 +69,7 @@ ScrollView {
         fileMode: FileDialog.OpenFiles
         nameFilters: ["文档 (*.txt *.md *.markdown *.docx *.csv *.json *.log *.rst *.yaml *.yml *.ini)"]
         onAccepted: {
-            const files = selectedFiles.slice()
+            const files = Array.from(selectedFiles)
             root.importing = true
             root.learningNotice = "正在学习 " + files.length + " 份文档…"
             Qt.callLater(function() {
@@ -79,7 +111,21 @@ ScrollView {
 
         Item { Layout.preferredHeight: 4 }
 
+        TabBar {
+            id: sectionTabs
+            Layout.fillWidth: true
+            onCurrentIndexChanged: {
+                root.section = currentIndex
+                root.sectionNotice = ""
+            }
+            TabButton { text: "资料" }
+            TabButton { text: "待确认" }
+            TabButton { text: "成长与测验" }
+            TabButton { text: "偏好与记忆" }
+        }
+
         Card {
+            visible: root.section === 0
             ColumnLayout {
                 width: parent.width
                 spacing: 10
@@ -140,7 +186,7 @@ ScrollView {
         }
 
         Card {
-            visible: root.companion.learningSuggestion.text !== undefined
+            visible: root.section === 0 && root.companion.learningSuggestion.text !== undefined
             ColumnLayout {
                 width: parent.width
                 spacing: 8
@@ -160,6 +206,8 @@ ScrollView {
         }
 
         Card {
+            id: searchCard
+            visible: root.section === 0
             ColumnLayout {
                 width: parent.width
                 spacing: 10
@@ -181,12 +229,12 @@ ScrollView {
                 }
                 Wrapped { visible: text.length > 0; text: root.answer }
                 PaperButton {
-                    visible: root.companion.knowledgeEvidence.length > 0
+                    visible: root.evidence.length > 0
                     text: root.evidenceVisible ? "收起文档片段" : "查看文档片段"
                     onClicked: root.evidenceVisible = !root.evidenceVisible
                 }
                 Repeater {
-                    model: root.evidenceVisible ? root.companion.knowledgeEvidence : []
+                    model: root.evidenceVisible ? root.evidence : []
                     delegate: ColumnLayout {
                         required property var modelData
                         Layout.fillWidth: true
@@ -223,7 +271,7 @@ ScrollView {
         }
 
         Card {
-            visible: root.companion.knowledgeConflicts.length > 0
+            visible: root.section === 1 && root.companion.knowledgeConflicts.length > 0
             ColumnLayout {
                 width: parent.width
                 spacing: 12
@@ -252,6 +300,42 @@ ScrollView {
         }
 
         Card {
+            visible: root.section === 1
+            ColumnLayout {
+                width: parent.width
+                spacing: 10
+                CardTitle { text: "待确认的互动偏好" }
+                Wrapped {
+                    visible: root.companion.relationshipChanges.length === 0
+                    text: "没有需要确认的互动偏好。"
+                    color: Theme.muted
+                }
+                Repeater {
+                    model: root.companion.relationshipChanges
+                    delegate: ColumnLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 5
+                        Wrapped { text: modelData.source; color: Theme.muted }
+                        Wrapped { visible: modelData.previous.length > 0; text: "当前偏好  " + modelData.previous }
+                        Wrapped { text: (modelData.mode === "review" ? "待复核  " : "待确认  ") + modelData.proposed }
+                        RowLayout {
+                            PaperButton {
+                                text: modelData.mode === "review" ? "继续使用" : "采用这项偏好"
+                                onClicked: root.sectionNotice = root.companion.resolveRelationshipChange(modelData.id, true)
+                            }
+                            PaperButton {
+                                text: modelData.mode === "review" ? "停用这项偏好" : "不采用"
+                                onClicked: root.sectionNotice = root.companion.resolveRelationshipChange(modelData.id, false)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Card {
+            visible: root.section === 2
             ColumnLayout {
                 width: parent.width
                 spacing: 9
@@ -324,11 +408,12 @@ ScrollView {
                     }
                 }
                 Wrapped { visible: text.length > 0; text: root.quizFeedback }
-                Wrapped { visible: text.length > 0; text: root.sectionNotice }
+
             }
         }
 
         Card {
+            visible: root.section === 3
             ColumnLayout {
                 width: parent.width
                 spacing: 10
@@ -356,31 +441,12 @@ ScrollView {
                     }
                 }
                 Wrapped { id: preferenceResult; visible: text.length > 0 }
-                Repeater {
-                    model: root.companion.relationshipChanges
-                    delegate: ColumnLayout {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        spacing: 5
-                        Wrapped { text: modelData.source; color: Theme.muted }
-                        Wrapped { visible: modelData.previous.length > 0; text: "当前偏好  " + modelData.previous }
-                        Wrapped { text: (modelData.mode === "review" ? "待复核  " : "待确认  ") + modelData.proposed }
-                        RowLayout {
-                            PaperButton {
-                                text: modelData.mode === "review" ? "继续使用" : "采用这项偏好"
-                                onClicked: preferenceResult.text = root.companion.resolveRelationshipChange(modelData.id, true)
-                            }
-                            PaperButton {
-                                text: modelData.mode === "review" ? "停用这项偏好" : "不采用"
-                                onClicked: preferenceResult.text = root.companion.resolveRelationshipChange(modelData.id, false)
-                            }
-                        }
-                    }
-                }
+
             }
         }
 
         Card {
+            visible: root.section === 3
             ColumnLayout {
                 width: parent.width
                 spacing: 8
@@ -411,6 +477,20 @@ ScrollView {
             }
         }
 
+        ToolsPage {
+            Layout.fillWidth: true
+            Layout.preferredHeight: contentHeight
+            visible: root.section === 3
+            interactive: false
+            companion: root.companion
+            section: "memory"
+        }
+
+        Wrapped {
+            visible: text.length > 0
+            text: root.sectionNotice
+            color: Theme.muted
+        }
         Item { Layout.preferredHeight: 12 }
     }
 }

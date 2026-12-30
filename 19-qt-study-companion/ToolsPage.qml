@@ -8,6 +8,28 @@ Flickable {
 
     required property StudyCompanion companion
     property string backupStatus: ""
+    required property string section
+    property string attachmentSuffix: ""
+    signal clearChatRequested()
+    signal taskSubmitted()
+    property string confirmationTitle: ""
+    property var confirmedAction
+
+    function confirm(title, action) {
+        confirmationTitle = title
+        confirmedAction = action
+        confirmation.open()
+    }
+
+    Dialog {
+        id: confirmation
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        title: root.confirmationTitle
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onAccepted: if (root.confirmedAction) root.confirmedAction()
+        onClosed: root.confirmedAction = null
+    }
 
     objectName: "toolsPage"
     contentWidth: width
@@ -41,14 +63,17 @@ Flickable {
     }
 
     function submitAgent(resume) {
-        const request = agentTaskInput.text.trim()
-        if (request.length === 0 || root.companion.busy)
+        const task = agentTaskInput.text.trim()
+        const request = task + root.attachmentSuffix
+        if (task.length === 0 || root.companion.busy)
             return
         const started = resume
             ? root.companion.resumeProjectTask(request)
             : root.companion.maintainProject(request)
-        if (started)
+        if (started) {
             agentTaskInput.clear()
+            root.taskSubmitted()
+        }
     }
 
     function submitMemory() {
@@ -66,6 +91,7 @@ Flickable {
         Rectangle {
             width: content.width
             height: agentCard.implicitHeight + 28
+            visible: root.section === "agent"
             radius: 12
             color: Theme.white
             border.color: Theme.edge
@@ -95,6 +121,7 @@ Flickable {
 
                 Text {
                     width: parent.width
+                    visible: false
                     text: "聊天数据库：" + (root.companion.chatDatabasePath || "未启用")
                     textFormat: Text.PlainText
                     color: Theme.muted
@@ -208,7 +235,7 @@ Flickable {
                         visible: root.companion.canResumeAgent
                         enabled: !root.companion.agentBusy
                         text: "清除会话"
-                        onClicked: root.companion.clearAgentSession()
+                        onClicked: root.confirm("清除 Agent 会话关联？", function() { root.companion.clearAgentSession() })
                     }
                 }
 
@@ -249,7 +276,7 @@ Flickable {
                         visible: root.companion.agentEvents.length > 0
                         enabled: !root.companion.agentBusy
                         text: "清空记录"
-                        onClicked: root.companion.clearAgentEvents()
+                        onClicked: root.confirm("清空当前执行记录？", function() { root.companion.clearAgentEvents() })
                     }
                 }
 
@@ -372,6 +399,7 @@ Flickable {
         Rectangle {
             width: content.width
             height: memoryCard.implicitHeight + 28
+            visible: root.section === "memory"
             radius: 12
             color: Theme.white
             border.color: Theme.edge
@@ -391,7 +419,7 @@ Flickable {
                     Text {
                         id: memoryHeading
                         width: parent.width - clearMemoryButton.width - parent.spacing
-                        text: "长期记忆"
+                        text: "角色对话偏好"
                         color: Theme.ink
                         font.pixelSize: 17
                         font.weight: Font.DemiBold
@@ -403,7 +431,7 @@ Flickable {
                         quiet: true
                         visible: root.companion.memories.length > 0
                         text: "全部清空"
-                        onClicked: root.companion.clearMemories()
+                        onClicked: root.confirm("清空当前角色的对话偏好？", function() { root.companion.clearMemories() })
                     }
                 }
 
@@ -504,6 +532,7 @@ Flickable {
         Rectangle {
             width: content.width
             height: voiceCard.implicitHeight + 28
+            visible: root.section === "voice"
             radius: 12
             color: Theme.white
             border.color: Theme.edge
@@ -617,6 +646,7 @@ Flickable {
         Rectangle {
             width: content.width
             height: trainingCard.implicitHeight + 28
+            visible: root.section === "voice"
             radius: 12
             color: Theme.white
             border.color: Theme.edge
@@ -684,6 +714,7 @@ Flickable {
         Rectangle {
             width: content.width
             height: backupCard.implicitHeight + 28
+            visible: root.section === "data"
             radius: 12
             color: Theme.white
             border.color: Theme.edge
@@ -738,7 +769,7 @@ Flickable {
                         height: parent.height
                         text: "恢复聊天数据库"
                         enabled: !root.companion.busy
-                        onClicked: root.backupStatus = root.companion.restoreChatDatabase()
+                        onClicked: root.confirm("恢复备份将替换当前聊天记录。继续？", function() { root.backupStatus = root.companion.restoreChatDatabase() })
                     }
                 }
 
@@ -766,6 +797,7 @@ Flickable {
         Rectangle {
             width: content.width
             height: sessionCard.implicitHeight + 28
+            visible: root.section === "data"
             radius: 12
             color: Theme.white
             border.color: Theme.edge
@@ -782,6 +814,15 @@ Flickable {
                     color: Theme.ink
                     font.pixelSize: 17
                     font.weight: Font.DemiBold
+                }
+
+                Text {
+                    width: parent.width
+                    color: Theme.muted
+                    font.pixelSize: 12
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    text: root.companion.chatDatabasePath || "聊天数据库未启用"
                 }
 
                 Text {
@@ -811,7 +852,7 @@ Flickable {
                         height: parent.height
                         text: "清空对话"
                         enabled: !root.companion.busy
-                        onClicked: root.companion.clearChat()
+                        onClicked: root.clearChatRequested()
                     }
                 }
             }

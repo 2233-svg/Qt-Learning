@@ -6,6 +6,9 @@ Button {
     property bool primary: false
     property bool compact: false
     property bool quiet: false
+    property bool selected: false
+    property string accessibleLabel: text
+    Accessible.name: accessibleLabel
 
     implicitHeight: compact ? 30 : 36
     leftPadding: compact ? 9 : 12
@@ -26,11 +29,14 @@ Button {
         radius: control.compact ? 7 : 8
         color: control.primary
             ? (control.down ? "#192131" : control.hovered ? "#35435F" : Theme.ink)
-            : control.quiet
+            : control.selected ? Theme.goldPale : control.quiet
               ? (control.down ? "#EAE4D6" : control.hovered ? "#F5F0E5" : "transparent")
               : (control.down ? "#EAE4D6" : control.hovered ? "#F9F5EB" : Theme.white)
-        border.width: control.quiet && !control.activeFocus ? 0 : 1
+        border.width: control.activeFocus ? 2 : control.quiet && !control.selected ? 0 : 1
         border.color: control.activeFocus
-            ? "#A77B35" : control.primary ? Theme.ink : Theme.edge
+            ? Theme.focus : control.primary ? Theme.ink : control.selected ? Theme.focus : Theme.controlEdge
     }
+    ToolTip.visible: hovered && accessibleLabel !== text
+    ToolTip.text: accessibleLabel
+    ToolTip.delay: 500
 }

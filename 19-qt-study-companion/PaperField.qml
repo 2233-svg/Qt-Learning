@@ -12,6 +12,7 @@ TextField {
     background: Rectangle {
         color: Theme.white
         radius: 7
-        border.color: field.activeFocus ? "#A77B35" : Theme.edge
+        border.width: field.activeFocus ? 2 : 1
+        border.color: field.activeFocus ? Theme.focus : Theme.controlEdge
     }
 }

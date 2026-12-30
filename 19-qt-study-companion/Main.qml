@@ -1,21 +1,56 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Window
-import QtQml.Models
 
 Window {
     id: pet
     required property StudyCompanion companion
     property bool attended: true
-    property string appearanceError: ""
+    property bool reducedMotion: companion.desktopReducesMotion()
+    property bool inputPassThrough: false
+    property bool qtPassThrough: false
+    property var avatarAlpha
+    property bool samplingAlpha: false
+    property real lastAlphaSample: 0
+    readonly property int pendingCount: companion.knowledgeConflicts.length + companion.relationshipChanges.length
+    readonly property var avatarActions: [
+        { name: "放松站姿", pose: PetSprite.Idle, duration: 7000 },
+        { name: "点头回应", reaction: "click" },
+        { name: "摸头回应", reaction: "head" },
+        { name: "捂嘴惊讶", reaction: "surprise" },
+        { name: "歪头疑惑", reaction: "confused" },
+        { name: "叉腰得意", reaction: "proud" },
+        { name: "抱臂生气", reaction: "angry" },
+        { name: "害羞捂脸", reaction: "shy" },
+        { name: "思考托腮", reaction: "ponder" },
+        { name: "挥手", reaction: "wave" },
+        { name: "欢呼", reaction: "cheer" },
+        { name: "害怕后退", reaction: "fear" },
+        { name: "打哈欠伸懒腰", reaction: "yawn" },
+        { name: "无奈摊手", reaction: "shrug" },
+        { name: "偷看探头", reaction: "peek" },
+        { name: "挠头尴尬", reaction: "scratch" },
+        { name: "鼓掌", reaction: "clap" },
+        { name: "比心", reaction: "heart" },
+        { name: "指人", reaction: "point" },
+        { name: "双手合十", reaction: "pray" },
+        { name: "抬手打招呼", pose: PetSprite.Greet, duration: 1800 },
+        { name: "歪头思考", pose: PetSprite.Thinking, duration: 2800 },
+        { name: "点头说话", speech: "今天学得怎么样？一起做个小复盘吧。", tone: "" },
+        { name: "答对时的回应", speech: "对了，这一步推得很好。", tone: "correct" },
+        { name: "部分答对时的回应", speech: "这个方向对了，再核对最后一步。", tone: "partial" },
+        { name: "纠错时的回应", speech: "等等，这里我们再算一遍。", tone: "incorrect" },
+        { name: "需要追问时的回应", speech: "你说的是第一种情况吗？", tone: "clarify" },
+        { name: "认真专注", pose: PetSprite.Focusing, duration: 3400 },
+        { name: "专注完成", pose: PetSprite.Celebrate, duration: 3400 }
+    ]
     property real modelAspect: 0
     property int previousWidth: 0
     readonly property int bodyWidth: Math.round(194 * companion.avatarSize / 100)
     readonly property int modelHeight: Math.round(298 * companion.avatarSize / 100)
     readonly property rect screenWorkArea: screen ? companion.workArea(pet) : Qt.rect(0, 0, 0, 0)
-    readonly property bool menuVisible: petMenu.visible || sizeMenu.visible || motionMenu.visible || presetMenu.visible
+    readonly property bool menuVisible: petMenu.visible
 
     objectName: "petWindow"
     title: companion.avatarName + " · 桌宠"
@@ -26,6 +61,7 @@ Window {
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint
            | ((companion.alwaysOnTop || companion.gameCompanionMode) ? Qt.WindowStaysOnTopHint : 0)
            | (companion.gameCompanionMode ? Qt.WindowDoesNotAcceptFocus : 0)
+           | (qtPassThrough ? Qt.WindowTransparentForInput : 0)
 
     function resetPosition() {
         const area = companion.workArea(pet)
@@ -54,8 +90,12 @@ Window {
         if (panel.visible)
             return
         const area = companion.workArea(pet)
+        if (area.width > 0 && area.height > 0) {
+            panel.width = Math.max(panel.minimumWidth, Math.min(panel.width, area.width - 24))
+            panel.height = Math.max(panel.minimumHeight, Math.min(panel.height, area.height - 64))
+        }
         panel.x = area.x + Math.max(0, Math.round((area.width - panel.width) / 2))
-        panel.y = area.y + Math.max(32, Math.round((area.height - panel.height) / 2))
+        panel.y = area.y + Math.max(0, Math.round((area.height - panel.height) / 2))
     }
 
     function countdown(seconds) {
@@ -64,22 +104,73 @@ Window {
         return String(minutes).padStart(2, "0") + ":" + String(rest).padStart(2, "0")
     }
 
-    function openChat(feedback: string) {
+    function openPanel(page, section) {
         attended = true
+        placePanel(chat)
+        chat.present(page, section)
+    }
+
+    function openChat(feedback: string) {
         if (feedback !== "")
             character.react(feedback)
-        placePanel(chat)
-        chat.present()
+        openPanel(-1)
     }
 
-    function openFocus() {
-        placePanel(focus)
-        focus.present()
+    function openFocus() { openPanel(3) }
+    function openSettings() { openPanel(4, 0) }
+
+    function openFeedback(target) {
+        switch (target) {
+        case "knowledge": placePanel(chat); chat.showKnowledgeEvidence(); break
+        case "confirm": placePanel(chat); chat.showKnowledgeReview(); break
+        case "agent": openPanel(2); break
+        case "focus": openFocus(); break
+        case "voice": openPanel(4, 2); break
+        default: openPanel(0); break
+        }
     }
 
-    function openSettings() {
-        placePanel(modelSettings)
-        modelSettings.present()
+    function preview(action) {
+        if (action.reaction)
+            character.react(action.reaction)
+        else if (action.speech)
+            character.speak(action.speech, action.tone)
+        else
+            character.play(action.pose, action.duration, "")
+    }
+
+    function updatePointerMask(point) {
+        const inside = point.x >= 0 && point.x < width && point.y >= 0 && point.y < height
+        const onBadge = point.x >= badge.x && point.x < badge.x + badge.width
+            && point.y >= badge.y && point.y < badge.y + badge.height
+        if (!inside || !character.avatarReady || pointer.leftDown || pointer.dragging || menuVisible || onBadge) {
+            setPointerPassThrough(false)
+            return
+        }
+        const now = Date.now()
+        if (!samplingAlpha && now - lastAlphaSample >= 500) {
+            lastAlphaSample = now
+            samplingAlpha = true
+            const started = character.grabToImage(function(result) {
+                pet.avatarAlpha = result.image
+                pet.samplingAlpha = false
+            }, Qt.size(Math.max(1, Math.round(character.width / 2)),
+                       Math.max(1, Math.round(character.height / 2))))
+            if (!started)
+                samplingAlpha = false
+        }
+        if (avatarAlpha !== undefined) {
+            const local = Qt.point(point.x - character.x, point.y - character.y)
+            setPointerPassThrough(!companion.alphaHit(avatarAlpha, local, Qt.size(character.width, character.height)))
+        }
+    }
+
+    function setPointerPassThrough(enabled) {
+        if (enabled === inputPassThrough)
+            return
+        inputPassThrough = enabled
+        if (qtPassThrough || !companion.desktopPassThrough(pet, enabled))
+            qtPassThrough = enabled
     }
 
     function openPetMenu(clickY: real) {
@@ -96,12 +187,10 @@ Window {
         const availableHeight = Math.max(1, area.height - 2 * gap)
 
         petMenu.width = menuWidth
-        for (const menu of [petMenu, sizeMenu, motionMenu, presetMenu]) {
-            menu.height = Math.min(menu.implicitHeight, availableHeight)
-            const panel = menu.contentItem.parent
-            panel.LayoutMirroring.enabled = left
-            panel.LayoutMirroring.childrenInherit = true
-        }
+        petMenu.height = Math.min(petMenu.implicitHeight, availableHeight)
+        const menuLayout = petMenu.contentItem.parent
+        menuLayout.LayoutMirroring.enabled = left
+        menuLayout.LayoutMirroring.childrenInherit = true
         petMenu.cascade = sideRoom >= 2 * menuWidth
         const menuY = Math.max(area.y + gap, Math.min(y + clickY, area.y + area.height - petMenu.height - gap))
         petMenu.popup(pointer, Qt.point(menuX - x, menuY - y))
@@ -115,42 +204,48 @@ Window {
         function onOpenChatRequested() { pet.openChat("click") }
         function onOpenFocusRequested() { pet.openFocus() }
         function onResetPositionRequested() { pet.resetPosition() }
-        function onCharacterChanged() { character.resetPerformance() }
+        function onCharacterChanged() {
+            pet.avatarAlpha = undefined
+            pet.setPointerPassThrough(false)
+            character.resetPerformance()
+        }
         function onBusyChanged() {
-            if (pet.companion.busy) {
+            if (pet.companion.busy && pet.companion.mayInterrupt() && !pet.reducedMotion) {
                 if (character.pose !== PetSprite.Celebrate)
                     character.clearReaction()
                 character.react("question")
             }
         }
         function onReplyReceived(text, tone, durationMs) {
-            character.speak(text, tone, durationMs)
+            if (pet.companion.mayInterrupt() && !pet.reducedMotion)
+                character.speak(text, tone, durationMs)
         }
         function onReplyFailed() {
-            if (character.pose !== PetSprite.Celebrate)
-                character.play(PetSprite.Concern, 1650, "")
+            if (pet.companion.mayInterrupt() && !pet.reducedMotion && character.pose !== PetSprite.Celebrate)
+                character.play(PetSprite.Concern, 900, "")
         }
         function onReplyFeedbackChanged() {
-            if (pet.companion.replyStage === StudyCompanion.Canceled)
+            if (pet.companion.replyStage === StudyCompanion.Canceled && pet.companion.mayInterrupt() && !pet.reducedMotion)
                 character.react("cancel")
         }
         function onFocusStarted() {
             pet.attended = true
-            character.react("focus")
+            if (!pet.reducedMotion)
+                character.react("focus")
         }
         function onFocusFinished() {
             pet.attended = chat.visible
-            character.play(PetSprite.Celebrate, 3400, "")
-            if (chat.visible)
-                chat.alert(2000)
+            if (!pet.reducedMotion)
+                character.play(PetSprite.Celebrate, 1000, "")
         }
-        function onAvatarImportFailed(message) { pet.showImportError(message) }
+        function onAvatarImportFailed(message) { chat.showAvatarError(message) }
     }
 
     ReplyBubble {
         anchorWindow: pet
         companion: pet.companion
-        suspended: pointer.dragging || pet.menuVisible
+        suspended: pointer.dragging || pet.menuVisible || chat.visible
+        onOpenRequested: target => pet.openFeedback(target)
     }
 
     Timer {
@@ -158,7 +253,7 @@ Window {
         interval: 32
         repeat: true
         triggeredOnStart: true
-        running: pet.visible && character.avatarReady && !pointer.dragging && !pet.menuVisible
+        running: pet.visible
         property point position
         readonly property point direction: {
             const dx = position.x - character.x - character.headPoint.x
@@ -166,7 +261,17 @@ Window {
             const length = Math.hypot(dx, dy, Math.max(1, pet.bodyWidth * 1.2))
             return Qt.point(dx / length, dy / length)
         }
-        onTriggered: position = pet.companion.cursorPosition(pet)
+        onTriggered: {
+            position = pet.companion.cursorPosition(pet)
+            pet.updatePointerMask(position)
+        }
+    }
+
+    Timer {
+        interval: 1500
+        repeat: true
+        running: pet.visible
+        onTriggered: pet.reducedMotion = pet.companion.desktopReducesMotion()
     }
 
     PetSprite {
@@ -185,7 +290,8 @@ Window {
         }
         onRigFinished: (source, ready) => pet.companion.avatarLoadFinished(source, ready)
         paused: pointer.dragging
-        trackingCursor: cursorTracker.running
+        reducedMotion: pet.reducedMotion
+        trackingCursor: cursorTracker.running && !pet.reducedMotion && !pet.companion.doNotDisturb
         lookTarget: cursorTracker.direction
         pressed: pointer.leftDown && !pointer.dragging
         restingPose: pet.companion.busy
@@ -207,7 +313,7 @@ Window {
             anchors.margins: 12
             text: !character.supports3D ? "当前图形后端不支持 3D"
                 : pet.companion.importingAvatar ? "正在导入 3D 模型…"
-                : character.useAvatar ? "正在加载 3D 模型…" : "右键导入 3D 角色"
+                : character.useAvatar ? "正在加载 3D 模型…" : "在主面板的角色设置里导入模型"
             color: Theme.paper
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
@@ -224,7 +330,7 @@ Window {
         radius: 15
         color: pointer.containsMouse ? "#35435F" : Theme.ink
         border.color: "#5C6474"
-        Behavior on color { ColorAnimation { duration: 150 } }
+        Behavior on color { enabled: !pet.reducedMotion; ColorAnimation { duration: 140 } }
 
         Row {
             anchors.centerIn: parent
@@ -239,10 +345,15 @@ Window {
             Text {
                 id: label
                 width: Math.min(implicitWidth, badge.width - 34)
-                text: pet.companion.gameCompanionMode ? "游戏陪玩 · " + pet.companion.avatarName
-                      : pet.companion.focusing ? pet.countdown(pet.companion.remainingSeconds)
-                      : !pet.attended ? "专注结束了"
-                      : pet.companion.importingAvatar ? "正在导入模型…"
+                text: pet.companion.focusing ? "专注 · " + pet.countdown(pet.companion.remainingSeconds)
+                      : pet.companion.doNotDisturb ? "勿扰"
+                      : pet.companion.gameCompanionMode ? "游戏陪玩"
+                      : pet.companion.agentBusy ? "Agent 执行中"
+                      : pet.companion.knowledgeQueryPending ? "正在检索"
+                      : pet.companion.busy ? "正在回答"
+                      : pet.pendingCount > 0 ? "有待确认项"
+                      : pet.companion.reviewPending ? "待复盘"
+                      : pet.companion.importingAvatar ? "正在导入模型"
                       : pet.companion.avatarName
                 color: "#FFF7E4"
                 font.pixelSize: 13
@@ -339,7 +450,8 @@ Window {
 
         Timer {
             interval: 620
-            running: pointer.overHair && !pointer.hairReacted && !pointer.pressed
+            running: !pet.reducedMotion && !pet.companion.doNotDisturb
+                && pointer.overHair && !pointer.hairReacted && !pointer.pressed
                 && cursorTracker.running && character.pose === PetSprite.Idle
             onTriggered: {
                 pointer.hairReacted = true
@@ -355,7 +467,7 @@ Window {
             if ("popupType" in petMenu)
                 petMenu.popupType = Popup.Window
         }
-        MenuItem { text: "打开聊天"; onTriggered: pet.openChat("click") }
+        MenuItem { text: "打开主面板"; onTriggered: pet.openChat("click") }
         MenuItem { text: "专注计时"; onTriggered: pet.openFocus() }
         MenuItem { text: "模型设置"; onTriggered: pet.openSettings() }
         MenuSeparator {}
@@ -371,143 +483,20 @@ Window {
             checked: pet.companion.gameCompanionMode
             onTriggered: pet.companion.gameCompanionMode = checked
         }
-        Menu {
-            id: sizeMenu
-            objectName: "sizeMenu"
-            title: "角色大小"
-            width: petMenu.width
-            Instantiator {
-                model: [70, 85, 100, 125, 150, 175]
-                delegate: MenuItem {
-                    required property int modelData
-                    text: modelData + "%"
-                    checkable: true
-                    checked: pet.companion.avatarSize === modelData
-                    onTriggered: pet.resizeAvatar(modelData)
-                }
-                onObjectAdded: (index, item) => sizeMenu.insertItem(index, item)
-                onObjectRemoved: (index, item) => sizeMenu.removeItem(item)
-            }
-        }
-        Menu {
-            id: motionMenu
-            objectName: "motionMenu"
-            title: "预览动作"
-            enabled: character.avatarReady
-            width: petMenu.width
-            MenuItem { text: "放松站姿"; onTriggered: character.play(PetSprite.Idle, 7000, "") }
-            MenuItem { text: "点头回应"; onTriggered: character.react("click") }
-            MenuItem { text: "摸头回应"; onTriggered: character.react("head") }
-            MenuItem { text: "捂嘴惊讶"; onTriggered: character.react("surprise") }
-            MenuItem { text: "歪头疑惑"; onTriggered: character.react("confused") }
-            MenuItem { text: "叉腰得意"; onTriggered: character.react("proud") }
-            MenuItem { text: "抱臂生气"; onTriggered: character.react("angry") }
-            MenuItem { text: "害羞捂脸"; onTriggered: character.react("shy") }
-            MenuItem { text: "思考托腮"; onTriggered: character.react("ponder") }
-            MenuItem { text: "挥手"; onTriggered: character.react("wave") }
-            MenuItem { text: "欢呼"; onTriggered: character.react("cheer") }
-            MenuItem { text: "害怕后退"; onTriggered: character.react("fear") }
-            MenuItem { text: "打哈欠伸懒腰"; onTriggered: character.react("yawn") }
-            MenuItem { text: "无奈摊手"; onTriggered: character.react("shrug") }
-            MenuItem { text: "偷看探头"; onTriggered: character.react("peek") }
-            MenuItem { text: "挠头尴尬"; onTriggered: character.react("scratch") }
-            MenuItem { text: "鼓掌"; onTriggered: character.react("clap") }
-            MenuItem { text: "比心"; onTriggered: character.react("heart") }
-            MenuItem { text: "指人"; onTriggered: character.react("point") }
-            MenuItem { text: "双手合十"; onTriggered: character.react("pray") }
-            MenuItem { text: "抬手打招呼"; onTriggered: character.play(PetSprite.Greet, 1800, "") }
-            MenuItem { text: "歪头思考"; onTriggered: character.play(PetSprite.Thinking, 2800, "") }
-            MenuItem {
-                text: "点头说话"
-                onTriggered: character.speak("今天学得怎么样？一起做个小复盘吧。", "")
-            }
-            MenuItem { text: "答对时的回应"; onTriggered: character.speak("对了，这一步推得很好。", "correct") }
-            MenuItem { text: "部分答对时的回应"; onTriggered: character.speak("这个方向对了，再核对最后一步。", "partial") }
-            MenuItem { text: "纠错时的回应"; onTriggered: character.speak("等等，这里我们再算一遍。", "incorrect") }
-            MenuItem { text: "需要追问时的回应"; onTriggered: character.speak("你说的是第一种情况吗？", "clarify") }
-            MenuItem { text: "认真专注"; onTriggered: character.play(PetSprite.Focusing, 3400, "") }
-            MenuItem { text: "专注完成"; onTriggered: character.play(PetSprite.Celebrate, 3400, "") }
-        }
-        Menu {
-            id: presetMenu
-            objectName: "presetMenu"
-            title: "预设角色"
-            width: petMenu.width
-            enabled: character.supports3D && !pet.companion.importingAvatar
-            MenuItem {
-                text: "德蕾琪娜 · 默认"
-                checkable: true
-                checked: !pet.companion.customAvatar
-                onTriggered: pet.companion.selectAvatarPreset("")
-            }
-            Instantiator {
-                model: pet.companion.avatarPresets
-                delegate: MenuItem {
-                    required property var modelData
-                    text: modelData.name
-                    checkable: true
-                    checked: pet.companion.selectedPreset === modelData.id
-                    onTriggered: pet.companion.selectAvatarPreset(modelData.id)
-                }
-                onObjectAdded: (index, item) => presetMenu.insertItem(index + 1, item)
-                onObjectRemoved: (index, item) => presetMenu.removeItem(item)
-            }
-        }
-        MenuItem {
-            text: "导入 3D 角色…"
-            enabled: character.supports3D && !pet.companion.importingAvatar
-            onTriggered: avatarPicker.open()
-        }
-        MenuItem {
-            text: "恢复默认角色"
-            enabled: pet.companion.customAvatar && !pet.companion.importingAvatar
-            onTriggered: pet.companion.restoreAvatar()
-        }
+        MenuItem { text: "角色与外观"; onTriggered: pet.openPanel(4, 1) }
         MenuItem { text: "重置桌宠位置"; onTriggered: pet.resetPosition() }
         MenuSeparator {}
         MenuItem { text: "退出"; onTriggered: Qt.quit() }
     }
 
-    FileDialog {
-        id: avatarPicker
-        title: "选择 PMX 角色模型"
-        nameFilters: ["PMX 角色模型 (*.pmx *.PMX)"]
-        onAccepted: {
-            const error = pet.companion.importAvatar(selectedFile)
-            if (error.length > 0)
-                pet.showImportError(error)
-        }
-    }
-
-    function showImportError(message: string) {
-        appearanceError = message
-        avatarError.open()
-    }
-
-    MessageDialog {
-        id: avatarError
-        title: "无法导入 3D 角色"
-        text: pet.appearanceError
-    }
-
     ChatWindow {
         id: chat
         companion: pet.companion
-        onSettingsRequested: pet.openSettings()
-        onFocusRequested: pet.openFocus()
-    }
-
-    FocusWindow {
-        id: focus
-        companion: pet.companion
-        onReviewRequested: {
-            focus.hide()
-            pet.openChat("")
-        }
-    }
-
-    ModelSettings {
-        id: modelSettings
-        companion: pet.companion
+        reducedMotion: pet.reducedMotion
+        avatarSupported: character.supports3D
+        avatarReady: character.avatarReady
+        avatarActions: pet.avatarActions
+        onResizeAvatarRequested: percent => pet.resizeAvatar(percent)
+        onPreviewRequested: action => pet.preview(action)
     }
 }

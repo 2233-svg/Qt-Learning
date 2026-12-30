@@ -1,168 +1,174 @@
+pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
 import QtQuick.Window
 
 Window {
     id: bubble
     required property Window anchorWindow
     required property StudyCompanion companion
+    signal openRequested(string target)
     property bool suspended: false
     property bool showing: false
-
-    readonly property int stage: companion.replyStage
-    readonly property bool preparing: stage === StudyCompanion.Thinking || stage === StudyCompanion.Writing
+    property string destination: "chat"
+    property string headline: ""
+    property string summary: ""
+    property string status: "neutral"
+    property int knownPending: 0
+    property var lastShown: ({})
     readonly property rect workArea: anchorWindow.screen ? companion.workArea(anchorWindow) : Qt.rect(0, 0, 0, 0)
-    readonly property bool fitsAbove: anchorWindow.y - height - 5 >= workArea.y
-    readonly property color accent: stage === StudyCompanion.Failed ? Theme.error
-        : stage === StudyCompanion.Answered && companion.replyTone === "correct" ? "#4B765F"
-        : stage === StudyCompanion.Answered && companion.replyTone === "incorrect" ? "#9C5945"
-        : "#625B82"
+    readonly property bool fitsAbove: anchorWindow.y - height - 6 >= workArea.y
 
     objectName: "replyBubble"
-    title: companion.characterName + " · 对话提示"
+    title: companion.characterName + " · 状态"
     transientParent: anchorWindow
     visible: anchorWindow.visible && !suspended && showing
-    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint
-           | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput
+    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint | Qt.WindowDoesNotAcceptFocus
            | (companion.alwaysOnTop ? Qt.WindowStaysOnTopHint : 0)
-    color: "transparent"
-    width: 300
-    height: Math.ceil(content.implicitHeight + 29)
+    color: Theme.white
+    width: 268
+    height: card.implicitHeight + 20
     x: {
-        const center = anchorWindow.x + (anchorWindow.width - width) / 2
+        const centered = anchorWindow.x + (anchorWindow.width - width) / 2
         const right = anchorWindow.x + anchorWindow.width + 8
-        const preferred = fitsAbove ? center : right + width <= workArea.x + workArea.width
+        const preferred = fitsAbove ? centered : right + width <= workArea.x + workArea.width
             ? right : anchorWindow.x - width - 8
         return Math.round(Math.max(workArea.x, Math.min(preferred, workArea.x + workArea.width - width)))
     }
-    y: fitsAbove ? anchorWindow.y - height - 5 : Math.max(workArea.y, anchorWindow.y + 5)
+    y: fitsAbove ? anchorWindow.y - height - 6
+        : Math.max(workArea.y, Math.min(anchorWindow.y + 6, workArea.y + workArea.height - height))
 
-    function headline() {
-        switch (stage) {
-        case StudyCompanion.Thinking: return "正在思考"
-        case StudyCompanion.Writing: return "正在整理回答"
-        case StudyCompanion.Failed: return "这次没收到回复"
-        case StudyCompanion.Canceled: return "已停止这次回答"
-        case StudyCompanion.Answered:
-            switch (companion.replyTone) {
-            case "correct": return "这个判断是对的"
-            case "partial": return "思路对了一部分"
-            case "incorrect": return "这里需要修正"
-            case "clarify": return "还需要确认一点"
-            default: return "想好了"
-            }
-        default: return ""
-        }
+    onSuspendedChanged: if (suspended) dismiss()
+    onHeightChanged: if (visible) companion.roundPopup(bubble, 12)
+    onVisibleChanged: if (visible) companion.roundPopup(bubble, 12)
+
+    function dismiss() {
+        showing = false
+        linger.stop()
     }
 
-    function thinkingPreview() {
-        const text = String(companion.liveReasoning || "").trim()
-        return text.length > 360 ? "…" + text.slice(-360) : text
+    function offer(target, title, detail, tone) {
+        if (suspended || !companion.mayInterrupt()) {
+            dismiss()
+            return
+        }
+        const key = target + "/" + title
+        const now = Date.now()
+        if (lastShown[key] && now - lastShown[key] < 15000)
+            return
+        lastShown[key] = now
+        destination = target
+        headline = title
+        summary = detail || ""
+        status = tone || "neutral"
+        showing = true
+        linger.restart()
     }
 
     Connections {
         target: bubble.companion
+        function onQuietModeChanged() {
+            if (!bubble.companion.mayInterrupt())
+                bubble.dismiss()
+        }
+        function onFocusStarted() { bubble.dismiss() }
+        function onFocusFinished() { bubble.offer("focus", "专注已结束", "复盘入口在主面板", "done") }
         function onReplyFeedbackChanged() {
-            bubble.showing = bubble.stage !== StudyCompanion.NoReply
-            if (bubble.showing && !bubble.preparing)
-                linger.restart()
-            else
-                linger.stop()
+            switch (bubble.companion.replyStage) {
+            case StudyCompanion.Thinking:
+            case StudyCompanion.Writing:
+                bubble.offer("chat", "正在回答", "", "busy")
+                break
+            case StudyCompanion.Answered:
+                bubble.offer("chat", "回答已就绪", bubble.companion.replySummary, "done")
+                break
+            case StudyCompanion.Failed:
+                bubble.offer("chat", "回复失败", "打开主面板查看原因", "error")
+                break
+            case StudyCompanion.Canceled:
+                bubble.offer("chat", "已停止回答", "", "neutral")
+                break
+            }
+        }
+        function onLocalTaskFeedback(kind, outcome) {
+            const voice = kind === "voice-training"
+            const label = voice ? "音色训练准备" : "Agent 任务"
+            const result = outcome === "done" ? "已完成" : outcome === "canceled" ? "已取消" : "失败"
+            bubble.offer(voice ? "voice" : "agent", label + result, "", outcome)
+        }
+        function onKnowledgeAnswerReady(answer) {
+            if (answer === "检索已取消。")
+                return
+            const hasEvidence = bubble.companion.knowledgeEvidence.length > 0
+            bubble.offer("knowledge", "检索结束", hasEvidence ? "有文档片段可核对" : "结果在主面板", "done")
+        }
+        function onKnowledgeChanged() {
+            const count = bubble.companion.knowledgeConflicts.length + bubble.companion.relationshipChanges.length
+            if (count > bubble.knownPending)
+                bubble.offer("confirm", "有待确认项", "到知识库查看", "pending")
+            bubble.knownPending = count
         }
     }
 
+    Component.onCompleted: knownPending = companion.knowledgeConflicts.length + companion.relationshipChanges.length
+
     Timer {
         id: linger
-        interval: bubble.stage === StudyCompanion.Canceled ? 2500 : 6400
-        onTriggered: bubble.showing = false
+        interval: bubble.status === "busy" ? 2400 : 4200
+        onTriggered: bubble.dismiss()
     }
-
-    Rectangle {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 3
-        width: 10
-        height: 10
-        rotation: 45
-        color: Theme.paper
-        border.color: Theme.edge
-        visible: bubble.fitsAbove
+    Timer {
+        interval: 180
+        repeat: true
+        running: bubble.showing
+        onTriggered: if (!bubble.companion.mayInterrupt()) bubble.dismiss()
     }
 
     Rectangle {
         anchors.fill: parent
-        anchors.bottomMargin: 8
-        radius: 14
-        color: Theme.paper
-        border.color: Theme.edge
-
-        Column {
-            id: content
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.margins: 12
-            spacing: 4
-
-            Row {
-                spacing: 7
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 7
-                    height: 7
-                    radius: 4
-                    color: bubble.accent
-                    SequentialAnimation on opacity {
-                        running: bubble.visible && bubble.preparing
-                        loops: Animation.Infinite
-                        NumberAnimation { from: 1; to: 0.42; duration: 640; easing.type: Easing.InOutSine }
-                        NumberAnimation { from: 0.42; to: 1; duration: 640; easing.type: Easing.InOutSine }
-                    }
-                }
-                Text {
-                    objectName: "replyHeadline"
-                    text: bubble.headline()
-                    color: bubble.accent
-                    font.pixelSize: 13
-                    font.weight: Font.DemiBold
-                }
-            }
-
-            Rectangle {
-                objectName: "replyThinking"
-                width: parent.width
-                visible: bubble.companion.showReasoning
-                    && bubble.preparing
-                    && bubble.companion.reasoningAvailable
-                implicitHeight: thinkingText.implicitHeight + 14
-                radius: 8
-                color: "#F3EAD8"
-                border.color: "#E5D8BE"
-
-                Text {
-                    id: thinkingText
-                    anchors.fill: parent
-                    anchors.margins: 7
-                    text: bubble.thinkingPreview()
-                    color: "#655A48"
-                    font.pixelSize: 11
-                    textFormat: Text.MarkdownText
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 6
-                    elide: Text.ElideRight
+        color: Theme.white
+        border.color: Theme.controlEdge
+        radius: 12
+    }
+    ColumnLayout {
+        id: card
+        x: 10
+        y: 10
+        width: parent.width - 20
+        spacing: 5
+        StatusLabel {
+            objectName: "replyHeadline"
+            Layout.fillWidth: true
+            text: bubble.headline
+            stateName: bubble.status
+            elide: Text.ElideRight
+        }
+        Label {
+            objectName: "replySummary"
+            Layout.fillWidth: true
+            visible: text.length > 0
+            text: bubble.summary
+            textFormat: Text.PlainText
+            color: Theme.ink
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+        }
+        RowLayout {
+            PaperButton {
+                compact: true
+                text: "打开主面板"
+                onClicked: {
+                    bubble.dismiss()
+                    bubble.openRequested(bubble.destination)
                 }
             }
-
-            Text {
-                objectName: "replySummary"
-                width: parent.width
-                text: bubble.companion.replySummary
-                visible: text.length > 0
-                color: Theme.ink
-                font.pixelSize: 13
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                maximumLineCount: 3
-                elide: Text.ElideRight
+            PaperButton {
+                compact: true
+                quiet: true
+                text: "稍后"
+                onClicked: bubble.dismiss()
             }
         }
     }

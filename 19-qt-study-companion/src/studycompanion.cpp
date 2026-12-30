@@ -435,6 +435,7 @@ StudyCompanion::StudyCompanion(QObject *parent)
         m_agentPrompt.clear();
         m_agentStatus = tr("本机任务进程启动失败：%1")
                             .arg(sanitizeForDisplay(m_agentProcess.errorString()));
+        const QString failedTask = m_agentTaskMode;
         m_agentTaskMode.clear();
         if (m_agentCharacterId.isEmpty() || m_agentCharacterId == m_characterId) {
             append(QStringLiteral("assistant"), m_agentStatus);
@@ -442,6 +443,7 @@ StudyCompanion::StudyCompanion(QObject *parent)
         }
         m_agentCharacterId.clear();
         emit agentChanged();
+        emit localTaskFeedback(failedTask, QStringLiteral("error"));
         emit chatChanged();
         emit busyChanged();
     });
@@ -807,7 +809,8 @@ bool StudyCompanion::saveConversationSnapshotToDatabase(const QString &character
     stateQuery.addBindValue(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
     if (!stateQuery.exec()) {
         qWarning() << "Cannot save conversation state" << stateQuery.lastError().text();
-        return m_chatDatabase.rollback();
+        m_chatDatabase.rollback();
+        return false;
     }
 
     QSqlQuery deleteQuery(m_chatDatabase);
@@ -815,7 +818,8 @@ bool StudyCompanion::saveConversationSnapshotToDatabase(const QString &character
     deleteQuery.addBindValue(characterId);
     if (!deleteQuery.exec()) {
         qWarning() << "Cannot replace chat messages" << deleteQuery.lastError().text();
-        return m_chatDatabase.rollback();
+        m_chatDatabase.rollback();
+        return false;
     }
 
     QSqlQuery messageQuery(m_chatDatabase);
@@ -829,11 +833,13 @@ bool StudyCompanion::saveConversationSnapshotToDatabase(const QString &character
         messageQuery.bindValue(1, sequence++);
         messageQuery.bindValue(2, entry.value(QStringLiteral("kind")).toString());
         messageQuery.bindValue(3, entry.value(QStringLiteral("text")).toString());
-        messageQuery.bindValue(4, entry.value(QStringLiteral("reasoning")).toString());
+        const QString reasoning = entry.value(QStringLiteral("reasoning")).toString();
+        messageQuery.bindValue(4, reasoning.isNull() ? QStringLiteral("") : reasoning);
         messageQuery.bindValue(5, entry.value(QStringLiteral("time")).toString());
         if (!messageQuery.exec()) {
             qWarning() << "Cannot save chat message" << messageQuery.lastError().text();
-            return m_chatDatabase.rollback();
+            m_chatDatabase.rollback();
+            return false;
         }
     }
     if (!m_chatDatabase.commit()) {
@@ -2197,6 +2203,8 @@ void StudyCompanion::finishAgentTask(int exitCode, QProcess::ExitStatus status)
         || m_agentCharacterId == m_characterId;
     const QString taskCharacterId = m_agentCharacterId.isEmpty()
         ? m_characterId : m_agentCharacterId;
+    const QString finishedTask = m_agentTaskMode;
+    const bool completed = exitCode == 0 && status == QProcess::NormalExit;
     m_agentBusy = false;
     if (canceled) {
         m_agentStatus = tr("本地任务已取消。");
@@ -2242,6 +2250,8 @@ void StudyCompanion::finishAgentTask(int exitCode, QProcess::ExitStatus status)
         saveConversation(m_characterId);
     m_agentCharacterId.clear();
     emit agentChanged();
+    emit localTaskFeedback(finishedTask, canceled ? QStringLiteral("canceled")
+                                                   : completed ? QStringLiteral("done") : QStringLiteral("error"));
     emit chatChanged();
     emit busyChanged();
 }

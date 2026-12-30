@@ -45,7 +45,7 @@ int main(int argc, char *argv[])
     QSystemTrayIcon tray(application.windowIcon());
     tray.setToolTip(QObject::tr("德蕾琪娜 · 学习陪伴"));
     if (QSystemTrayIcon::isSystemTrayAvailable()) {
-        menu.addAction(QObject::tr("打开聊天"), &companion, &StudyCompanion::openChatRequested);
+        menu.addAction(QObject::tr("打开主面板"), &companion, &StudyCompanion::openChatRequested);
         menu.addAction(QObject::tr("专注计时"), &companion, &StudyCompanion::openFocusRequested);
         menu.addAction(QObject::tr("重置桌宠位置"), &companion, &StudyCompanion::resetPositionRequested);
         menu.addSeparator();
