@@ -155,8 +155,12 @@ if(EXISTS "${vgmstreamDirectory}/vgmstream-cli.exe")
     install(DIRECTORY "${vgmstreamDirectory}/"
         DESTINATION "${CMAKE_INSTALL_BINDIR}/voice-tools/vgmstream")
 endif()
-if(STUDY_COMPANION_VOICE_LIBRARY)
-    if(NOT EXISTS "${STUDY_COMPANION_VOICE_LIBRARY}/dracaena/clip-catalog.json")
+set(voiceLibrarySource "${STUDY_COMPANION_VOICE_LIBRARY}")
+if(NOT voiceLibrarySource AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/assets/voice-library/dracaena/clip-catalog.json")
+    set(voiceLibrarySource "${CMAKE_CURRENT_LIST_DIR}/assets/voice-library")
+endif()
+if(voiceLibrarySource)
+    if(NOT EXISTS "${voiceLibrarySource}/dracaena/clip-catalog.json")
         message(FATAL_ERROR "The local voice library directory is missing dracaena/clip-catalog.json.")
     endif()
     set(voiceLibraryCopyCommand copy_directory)
@@ -164,11 +168,11 @@ if(STUDY_COMPANION_VOICE_LIBRARY)
         set(voiceLibraryCopyCommand copy_directory_if_different)
     endif()
     file(GLOB voiceLibraryIndexes CONFIGURE_DEPENDS
-        "${STUDY_COMPANION_VOICE_LIBRARY}/*/index.json")
-    set(voiceLibraryStamp "${CMAKE_CURRENT_BINARY_DIR}/StudyCompanionBundledVoiceLibrary.stamp")
+        "${voiceLibrarySource}/*/index.json")
+    set(voiceLibraryStamp "${CMAKE_CURRENT_BINARY_DIR}/StudyCompanionBundledVoiceLibrary-$<CONFIG>.stamp")
     add_custom_command(OUTPUT "${voiceLibraryStamp}"
         COMMAND "${CMAKE_COMMAND}" -E ${voiceLibraryCopyCommand}
-            "${STUDY_COMPANION_VOICE_LIBRARY}" "$<TARGET_FILE_DIR:StudyCompanion>/voice-library"
+            "${voiceLibrarySource}" "$<TARGET_FILE_DIR:StudyCompanion>/voice-library"
         COMMAND "${CMAKE_COMMAND}" -E touch "${voiceLibraryStamp}"
         DEPENDS ${voiceLibraryIndexes}
         COMMENT "Deploying the bundled character voice library next to the build executable"
@@ -176,7 +180,7 @@ if(STUDY_COMPANION_VOICE_LIBRARY)
     )
     add_custom_target(StudyCompanionBundledVoiceLibrary DEPENDS "${voiceLibraryStamp}")
     add_dependencies(StudyCompanion StudyCompanionBundledVoiceLibrary)
-    install(DIRECTORY "${STUDY_COMPANION_VOICE_LIBRARY}/"
+    install(DIRECTORY "${voiceLibrarySource}/"
         DESTINATION "${CMAKE_INSTALL_BINDIR}/voice-library")
 endif()
 if(STUDY_COMPANION_PMX_RUNTIME)

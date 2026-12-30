@@ -94,7 +94,9 @@ Windows 版把界面填写的 Key 保存在当前 Windows 用户的本机凭据�
 
 此构建流程参考了 [AnimeWwise 2026.12.20 的便携运行时启动方式](https://github.com/sshd-123/AnimeWwise-Dialogue-mapping-version/releases/tag/AnimeWwise-Dialogue_mapping_version-by_sshd_2026.12.20)。
 
-聊天窗口的「接入游戏原声」会整理 AnimeWwise 提取目录里的音频和同名 `.txt` 台词，生成 `index.json` 与 GPT-SoVITS 格式的 `dataset.list`。索引使用语音库内的相对路径，整理时会把 WAV 或可转换的 WEM 放进语音库，因此移动程序目录后仍能播放。已配置角色映射时会按角色筛选音频；若该角色没有路径映射，请选择 AnimeWwise 输出中该角色自己的子目录。回复与原台词完全匹配时优先播放游戏原声。准备好本地 GPT-SoVITS HTTP 服务后，可以把生成的 `voice-model.example.json` 复制为 `voice-model.json`，未命中的新句子会交给角色音色模型合成，最后才回退到 Windows SAPI。私人 Release 可用 `-DSTUDY_COMPANION_VOICE_LIBRARY=本机语音库目录` 将本机语音一并安装到程序旁的 `voice-library`。公开分发版不应包含提取出的游戏音频或训练模型，官方音频和训练模型请只在你有权使用的本机目录保存。
+聊天窗口的「接入游戏原声」会整理 AnimeWwise 提取目录里的音频和同名 `.txt` 台词，生成 `index.json` 与 GPT-SoVITS 格式的 `dataset.list`。索引使用语音库内的相对路径，整理时会把 WAV 或可转换的 WEM 放进语音库，因此移动程序目录后仍能播放。已配置角色映射时会按角色筛选音频；若该角色没有路径映射，请选择 AnimeWwise 输出中该角色自己的子目录。回复与原台词完全匹配时优先播放游戏原声。准备好本地 GPT-SoVITS HTTP 服务后，可以把生成的 `voice-model.example.json` 复制为 `voice-model.json`，未命中的新句子会交给角色音色模型合成，最后才回退到 Windows SAPI。
+
+将整理好的整份 `voice-library` 保存在项目的 `assets/voice-library`，例如其中包含 `dracaena/clip-catalog.json`。之后重新配置并构建时，CMake 会自动把它复制到构建和安装版的 exe 旁。用 `-DSTUDY_COMPANION_VOICE_LIBRARY=本机语音库目录` 可以指定其他位置。`assets/voice-library` 由 Git 忽略，换电脑时可随私人安装包一起带过去，或将这份素材目录同步一次。公开分发版请使用没有该本机素材目录的干净检出构建。
 
 ## 本机学习记忆、项目维护和音色训练准备
 

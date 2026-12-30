@@ -6,6 +6,7 @@
 !/tools/vgmstream/*.dll
 /qt-kit.txt
 /out/
+/assets/voice-library/
 /data/*.sqlite3-shm
 /data/*.sqlite3-wal
 /.vs/
