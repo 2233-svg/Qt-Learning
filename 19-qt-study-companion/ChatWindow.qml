@@ -12,6 +12,7 @@ Window {
     signal previewRequested(var action)
     property bool avatarSupported: true
     property bool avatarReady: false
+    property var avatarCapabilities: ({})
     property bool reducedMotion: false
     required property var avatarActions
 
@@ -865,6 +866,8 @@ Window {
                         companion: chatWindow.companion
                         supports3D: chatWindow.avatarSupported
                         ready: chatWindow.avatarReady
+                        capabilities: chatWindow.avatarCapabilities
+                        reducedMotion: chatWindow.reducedMotion
                         actions: chatWindow.avatarActions
                         onResizeRequested: percent => chatWindow.resizeAvatarRequested(percent)
                         onPreviewRequested: action => chatWindow.previewRequested(action)

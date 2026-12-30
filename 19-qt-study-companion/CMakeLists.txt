@@ -81,6 +81,7 @@ qt_add_qml_module(StudyCompanion
         AvatarPerformances.js
         AvatarLegs.js
         AvatarHands.js
+        AvatarArms.js
         ChatWindow.qml
         ReplyBubble.qml
         FocusWindow.qml

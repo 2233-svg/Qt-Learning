@@ -7,7 +7,21 @@ const idle = {
     leftReach: -3, rightReach: -2, leftBend: -9, rightBend: -7,
     palm: -7, wrist: -2, wristPitch: 3, rightWrist: 1, rightWristPitch: 2, rightPalm: 7,
     fingerCurl: 0.25, rightFingerCurl: 0.28, peace: 0, smile: 0.055, laugh: 0, squint: 0, happy: 0,
-    eyeX: 0, eyeY: 0, fingerRipple: 0, rightFingerRipple: 0, point: 0, rightPoint: 0
+    eyeX: 0, eyeY: 0, fingerRipple: 0, rightFingerRipple: 0, point: 0, rightPoint: 0,
+    cheekLeft: 0, cheekRight: 0, clap: 0, clapGap: 1, heart: 0, pray: 0
+}
+
+const actionLengths = {
+    nod: 1.18, headPat: 1.48, surprise: 2.22, confused: 2.06, proud: 2.30, angry: 2.32,
+    shy: 2.50, ponder: 2.45, wave: 2.35, cheer: 2.60, fear: 2.28, yawn: 2.62,
+    stretch: 2.62, shrug: 2.25, peek: 2.20, scratch: 2.40, clap: 2.25, heart: 2.38,
+    point: 2.20, pray: 2.30, listen: 1.12, inspect: 1.55, missed: 1.26,
+    cancel: 1.12, focusStart: 1.12, focusDone: 2.16, taskStart: 1.36, taskDone: 1.30,
+    lift: 0.55, settle: 0.50
+}
+
+function previewDuration(name) {
+    return Math.round(((actionLengths[name] || 1) + 0.30) * 1000)
 }
 
 const characterRest = { leftArm: -41, rightArm: 40, leftReach: -6, rightReach: -5 }
@@ -36,7 +50,7 @@ const jointSpeeds = {
     leftReach: 9, rightReach: 9, leftBend: 8, rightBend: 8,
     palm: 8, wrist: 8, wristPitch: 8, rightWrist: 8, rightWristPitch: 8, rightPalm: 8,
     fingerCurl: 10, rightFingerCurl: 10, peace: 10, shift: 4.2, dip: 5, lean: 4.5,
-    headRoll: 10, headPitch: 9, headYaw: 13, chestYaw: 7, chestRoll: 7
+    headRoll: 10, headPitch: 9, headYaw: 13, chestYaw: 7, chestRoll: 7, clapGap: 34
 }
 
 function create(performance = null, feedbackSerial = -1) {
@@ -46,7 +60,8 @@ function create(performance = null, feedbackSerial = -1) {
         addPose(values, performance.idle, 1)
     }
     return { time: 0, phase: 0, pose: "", reaction: -1, blinkAt: 2.4,
-        feedback: "", feedbackSerial: feedbackSerial, feedbackAt: 0, hold: 0, lift: 0,
+        action: "", feedbackSerial: feedbackSerial, feedbackAt: 0, hold: 0, lift: 0,
+        feedbackCounts: {}, transitionFrom: null, transitionAt: 0,
         fidgetAt: 3.5, fidgetSide: 1, stillFor: 0, lookX: 0, lookY: 0,
         gazeX: 0, gazeY: 0, open: 0, wide: 0, round: 0, speech: null,
         actionOpen: 0, actionWide: 0, actionRound: 0, actionBlink: 0,
@@ -143,23 +158,26 @@ function performGesture(goal, pose, t, start, arrive, release, end, amount = 1, 
     goal.rightFingerCurl += 0.48 * hand * (pose.rightPoint || 0)
 }
 
-function performIdle(goal, state, style) {
+function performIdle(goal, state, style, allowAction) {
     const t = (state.time - state.fidgetAt) * style.tempo
     if (t > 2.5) {
         state.fidgetAt = state.time + (3.9 + Math.random() * 3.1) / style.tempo
         state.fidgetSide *= -1
     }
-    if (t < 0 || t > 2.5)
-        return 0
-    performGesture(goal, style.fidget, t, 0, 0.61, 1.05, 2.16)
-    if (state.time >= state.idleActionAt) {
-        state.idleActionKind = (state.idleActionKind + 1 + Math.floor(state.time)) % 6
+    if (allowAction && state.time >= state.idleActionAt) {
+        state.idleActionKind = (state.idleActionKind + 1 + Math.floor(Math.random() * 5)) % 6
         state.idleActionStarted = state.time
         state.idleActionAt = state.time + 8 + Math.random() * 7
     }
     const idleTime = (state.time - state.idleActionStarted) * style.tempo
-    if (idleTime >= 0 && idleTime < 2.65)
-        performRichReaction(goal, state, style, idleActionName(state.idleActionKind), idleTime)
+    if (allowAction && idleTime >= 0 && idleTime < 2.65) {
+        performRichReaction(goal, state, idleActionName(state.idleActionKind), idleTime,
+                            state.idleActionKind, 0.62)
+        return 0
+    }
+    if (!allowAction || t < 0 || t > 2.5)
+        return 0
+    performGesture(goal, style.fidget, t, 0, 0.61, 1.05, 2.16)
     return envelope(t, 0, 0.53, 1.91)
 }
 
@@ -187,7 +205,7 @@ function mirrorPose(pose) {
 }
 
 function performCharacter(goal, state, style, input) {
-    const t = state.phase * style.tempo
+    const t = state.phase * (input.previewing ? 1 : style.tempo)
     switch (state.pose) {
     case "greet":
         performGesture(goal, style.greet, t, 0, 0.39, 0.61, 1.28, 1, paths.acknowledge)
@@ -221,7 +239,7 @@ function performCharacter(goal, state, style, input) {
         const tone = input.speechTone
         const vitality = style.vitality
         const gesture = 0.55 + 0.45 * phrase
-        const variant = Math.abs(state.reaction) % 3
+        const variant = input.previewing ? 0 : Math.abs(state.reaction) % 3
         const otherSide = variant === 1
         switch (tone) {
         case "correct":
@@ -256,6 +274,7 @@ function performCharacter(goal, state, style, input) {
                 1.86 + variant * 0.07, gesture * 0.58, paths.consider)
             break
         default:
+            goal.headPitch += 5.5 * vitality * envelope(t, 0.05, 0.31, 0.70)
             performGesture(goal, otherSide ? mirrorPose(style.present) : style.present,
                 t, 0.08 + variant * 0.08, 0.59 + variant * 0.05, 0.90 + variant * 0.06,
                 1.61 + variant * 0.07, gesture, variant === 2 ? paths.acknowledge : paths.offer)
@@ -282,9 +301,9 @@ function wave(time) {
     return envelope(time, 0.42, 0.71, 1.20) * Math.sin((time - 0.41) * 20)
 }
 
-function performRichReaction(goal, state, style, name, t) {
-    const flip = state.variant % 2 === 1
-    const amount = 0.82 + (state.variant % 3) * 0.09
+function performRichReaction(goal, state, name, t, variant, strength = 1) {
+    const flip = variant % 2 === 1
+    const amount = (1 - (variant % 3) * 0.07) * strength
     const pulse = envelope(t, 0.03, 0.28, 0.72)
     const settle = envelope(t, 0.52, 1.02, 2.48)
     const side = flip ? -1 : 1
@@ -293,6 +312,73 @@ function performRichReaction(goal, state, style, name, t) {
         performGesture(goal, use(pose), t, start, arrive, release, end, scale, path)
 
     switch (name) {
+    case "nod":
+    case "focusStart":
+        goal.headPitch += (name === "nod" ? 12 : 7) * amount * envelope(t, 0.07, 0.32, 0.69)
+        goal.headPitch -= 2.3 * envelope(t, 0.50, 0.72, 1.08)
+        goal.smile += 0.13 * settle
+        goal.dip += 0.10 * pulse
+        if (name === "focusStart")
+            goal.eyeY += 0.13 * settle
+        break
+    case "headPat":
+        goal.headRoll += side * 9 * amount * envelope(t, 0.08, 0.47, 1.37)
+        goal.headPitch -= 4 * pulse
+        goal.smile += 0.32 * settle
+        goal.happy += 0.36 * settle
+        state.actionBlinkTarget = 0.43 * envelope(t, 0.21, 0.46, 0.80)
+        break
+    case "listen":
+        goal.headPitch += 4.5 * pulse
+        goal.headRoll += side * 4 * settle
+        goal.lean += 0.18 * pulse
+        goal.eyeY -= 0.11 * pulse
+        break
+    case "inspect":
+        goal.headYaw += side * 7 * envelope(t, 0.08, 0.41, 0.76)
+            - side * 5 * envelope(t, 0.56, 0.83, 1.36)
+        goal.eyeX += side * 0.24 * envelope(t, 0, 0.24, 0.70)
+        goal.headPitch += 4 * settle
+        goal.squint += 0.18 * settle
+        break
+    case "missed":
+        goal.headYaw += side * 7 * pulse * Math.sin(t * 12)
+        goal.headPitch += 5 * settle
+        goal.squint += 0.21 * settle
+        goal.smile -= 0.06 * settle
+        break
+    case "cancel":
+        goal.headPitch += 3.5 * pulse
+        goal.chestRoll += side * 1.8 * settle
+        goal.dip += 0.16 * settle
+        goal.smile += 0.08 * settle
+        break
+    case "focusDone":
+        gesture({ leftElbow: 32, leftReach: -13, leftBend: -16, palm: -32, smile: 0.25, happy: 0.28 },
+                0.07, 0.50, 0.96, 1.87, paths.acknowledge, amount * 0.68)
+        goal.headPitch += 8.2 * envelope(t, 0.12, 0.40, 0.77)
+        goal.dip -= 0.24 * pulse
+        break
+    case "taskDone":
+        goal.headPitch += (variant === 1 ? 8 : 6) * pulse
+        goal.headRoll += side * 3 * settle
+        goal.smile += 0.23 * settle
+        goal.happy += 0.12 * settle
+        break
+    case "taskStart":
+        gesture({ rightElbow: -15, rightReach: -8, rightBend: -9, rightPalm: 13 },
+                0.08, 0.40, 0.63, 1.11, paths.consider, amount * 0.70)
+        goal.headPitch += 5.8 * envelope(t, 0.05, 0.44, 1.15)
+        goal.eyeY += 0.11 * pulse
+        break
+    case "lift":
+        goal.headPitch += 3.8 * envelope(t, 0, 0.17, 0.55)
+        goal.smile -= 0.04 * pulse
+        break
+    case "settle":
+        goal.chestRoll -= 2.5 * envelope(t, 0, 0.12, 0.44)
+        goal.dip += 0.36 * envelope(t, 0, 0.11, 0.45)
+        break
     case "surprise":
         gesture({ leftArm: -14, rightArm: 14, leftElbow: 42, rightElbow: -38,
             leftReach: -15, rightReach: -15, leftBend: -25, rightBend: -21,
@@ -372,7 +458,8 @@ function performRichReaction(goal, state, style, name, t) {
         goal.eyeY += 0.12 * pulse
         goal.squint += 0.17 * pulse
         goal.smile += 0.04 * settle
-        goal.rightFingerRipple += 0.24 * pulse
+        goal[flip ? "rightFingerRipple" : "fingerRipple"] += 0.24 * pulse
+        goal[flip ? "cheekLeft" : "cheekRight"] = heldGesture(t, 0.39, 0.75, 1.25, 2.04) * strength
         state.actionRoundTarget = 0.18 * pulse
         break
     case "wave":
@@ -383,8 +470,8 @@ function performRichReaction(goal, state, style, name, t) {
         goal.headPitch += 3 * pulse
         goal.smile += 0.25 * settle
         goal.happy += 0.22 * settle
-        goal.wrist += 13 * wave(t)
-        goal.fingerRipple += 0.32 * pulse
+        goal[flip ? "rightWrist" : "wrist"] += side * 19 * wave(t)
+        goal[flip ? "rightFingerRipple" : "fingerRipple"] += 0.32 * pulse
         break
     case "cheer":
         gesture({ leftArm: -16, leftElbow: 88, leftReach: -13, leftBend: -11,
@@ -474,6 +561,9 @@ function performRichReaction(goal, state, style, name, t) {
         goal.happy += 0.24 * settle
         goal.fingerRipple += 0.42 * pulse
         goal.rightFingerRipple += 0.42 * pulse
+        goal.clap = heldGesture(t, 0.24, 0.63, 1.45, 2.04) * strength
+        goal.clapGap = 1 - Math.max(heldGesture(t, 0.54, 0.70, 0.79, 0.91),
+            heldGesture(t, 0.88, 1.03, 1.10, 1.23), heldGesture(t, 1.20, 1.35, 1.43, 1.57))
         break
     case "heart":
         gesture({ leftArm: -2, leftElbow: 48, leftReach: -18, leftBend: -19,
@@ -484,6 +574,7 @@ function performRichReaction(goal, state, style, name, t) {
         goal.headPitch -= 3 * pulse
         goal.smile += 0.34 * settle
         goal.happy += 0.30 * settle
+        goal.heart = heldGesture(t, 0.33, 0.72, 1.37, 2.12) * strength
         break
     case "point":
         gesture({ rightArm: 2, rightElbow: -34, rightReach: -29, rightBend: -9,
@@ -502,41 +593,7 @@ function performRichReaction(goal, state, style, name, t) {
         goal.headRoll += side * 3 * pulse
         goal.smile += 0.16 * settle
         goal.happy += 0.12 * settle
-        break
-    }
-}
-
-function performInteraction(goal, state, context, style) {
-    const t = (state.time - state.feedbackAt) * style.tempo
-    const clickVariants = ["surprise", "shy", "proud", "angry", "heart"]
-    const directActions = ["surprise", "confused", "proud", "angry", "shy", "ponder",
-        "wave", "cheer", "fear", "yawn", "stretch", "shrug", "peek", "scratch",
-        "clap", "heart", "point", "pray"]
-    const interactionAction = directActions.indexOf(state.feedback) >= 0 ? state.feedback
-        : state.feedback === "click" ? clickVariants[state.variant]
-        : state.feedback === "head" ? (state.variant % 2 ? "peek" : "confused")
-        : state.feedback === "question" ? "ponder"
-        : state.feedback === "cancel" ? "shrug"
-        : state.feedback === "focus" ? "cheer" : ""
-    if (interactionAction) {
-        performRichReaction(goal, state, style, interactionAction, t)
-        return
-    }
-    switch (state.feedback) {
-    case "click":
-        performGesture(goal, style.greet, t, 0, 0.20, 0.29, 0.77, context * 0.39)
-        break
-    case "head":
-        performGesture(goal, style.head, t, 0, 0.28, 0.48, 0.98, context)
-        break
-    case "focus":
-        performGesture(goal, style.correct, t, 0.01, 0.23, 0.38, 0.76, 0.38)
-        break
-    case "question":
-        performGesture(goal, style.think, t, 0, 0.19, 0.27, 0.69, 0.44)
-        break
-    case "cancel":
-        performGesture(goal, style.head, t, 0, 0.24, 0.41, 0.82, 0.28)
+        goal.pray = heldGesture(t, 0.33, 0.71, 1.23, 2.06) * strength
         break
     }
 }
@@ -752,14 +809,26 @@ function speechAt(track, elapsed, duration) {
     return result
 }
 
-function applyInteraction(goal, state, input, dt, style) {
-    if (input.feedbackSerial !== state.feedbackSerial) {
-        state.feedback = input.feedback
-        state.feedbackSerial = input.feedbackSerial
-        state.feedbackAt = state.time
-        state.variant = Math.abs(input.feedbackSerial * 3 + state.reaction * 5) % 5
-    }
+function selectAction(state, input, style) {
+    if (input.feedbackSerial === state.feedbackSerial)
+        return
+    state.feedbackSerial = input.feedbackSerial
+    state.feedbackAt = state.time
+    const kind = input.feedback
+    state.action = kind === "click" ? "nod" : kind === "head" ? "headPat" : kind
+    const previous = state.feedbackCounts[kind] || 0
+    state.variant = input.previewing ? 0 : previous % 5
+    if (input.leftArm === false && input.rightArm && kind === "wave")
+        state.variant |= 1
+    if (input.rightArm === false && input.leftArm && (kind === "ponder" || kind === "point"))
+        state.variant |= 1
+    if (kind && !input.previewing)
+        state.feedbackCounts[kind] = previous + 1
+    state.actionTempo = input.previewing || !style ? 1 : style.tempo
+    state.idleActionStarted = -100
+}
 
+function applyInteraction(goal, state, input, dt, actionTime) {
     state.hold = ease(state.hold, input.pressed ? 1 : 0, 19, dt)
     state.lift = ease(state.lift, input.dragging ? 1 : 0, 11, dt)
     goal.headPitch += 1.9 * state.hold + 3.5 * state.lift
@@ -771,43 +840,13 @@ function applyInteraction(goal, state, input, dt, style) {
     goal.leftElbow += (16 - goal.leftElbow) * state.lift * 0.55
     goal.rightElbow += (-16 - goal.rightElbow) * state.lift * 0.55
 
-    const time = state.time - state.feedbackAt
-    const context = state.pose === "idle" ? 1 : state.pose === "focusing" ? 0.66
-        : state.pose === "celebrate" ? 0.22 : 0.45
-    if (style && state.feedback !== "settle") {
-        performInteraction(goal, state, context, style)
+    if (actionTime >= (actionLengths[state.action] || 0))
         return
-    }
-    if (state.feedback === "click") {
-        const nod = context * envelope(time, 0.035, 0.19, 0.49)
-        goal.headPitch += 8 * nod
-        goal.dip += 0.36 * context * envelope(time, 0, 0.19, 0.54)
-        goal.smile += 0.17 * context * envelope(time, 0.08, 0.28, 0.79)
-    } else if (state.feedback === "head") {
-        const warmth = context * envelope(time, 0, 0.30, 1.03)
-        goal.headRoll -= 7.0 * warmth
-        goal.headPitch -= 3.6 * warmth
-        goal.smile += 0.28 * warmth
-        goal.happy += 0.38 * warmth
-    } else if (state.feedback === "settle") {
-        const settle = envelope(time, 0, 0.12, 0.4)
-        goal.chestRoll -= 3 * settle
-        goal.headPitch += 3.4 * settle
-        goal.dip += 0.5 * settle
-    } else if (state.feedback === "focus") {
-        const ready = envelope(time, 0.05, 0.25, 0.67)
-        goal.headPitch += 4.8 * ready
-        goal.smile += 0.15 * ready
-    } else if (state.feedback === "question") {
-        const listen = envelope(time, 0, 0.20, 0.62)
-        goal.headPitch += 5 * listen
-        goal.headRoll -= 5 * listen
-        goal.chestYaw -= 2 * listen
-    } else if (state.feedback === "cancel") {
-        const relax = envelope(time, 0, 0.24, 0.73)
-        goal.headPitch += 3.5 * relax
-        goal.smile += 0.09 * relax
-    }
+    if (input.dragging && state.action !== "lift")
+        return
+    const strength = input.previewing || state.pose === "idle" ? 1
+        : state.pose === "talking" ? 0.58 : 0.77
+    performRichReaction(goal, state, state.action, actionTime, state.variant, strength)
 }
 
 function applyReplyExpression(goal, tone, time, phrase) {
@@ -908,7 +947,7 @@ function performImportedAvatar(goal, pose, t, input, looking) {
             goal.rightElbow -= 5 * offer
             goal.rightWrist += 2 * offer
         }
-        goal.headPitch += (correcting || input.speechTone === "correct" ? 0 : 3 * nod)
+        goal.headPitch += (correcting || input.speechTone === "correct" ? 0 : 5 * nod)
             + phrase * envelope(t, 1.55, 1.88, 2.45) * 2
         applyReplyExpression(goal, input.speechTone, t, phrase)
     } else if (pose === "concern") {
@@ -932,7 +971,14 @@ function performImportedAvatar(goal, pose, t, input, looking) {
 
 function step(state, pose, reaction, dt, input, style = null) {
     state.time += dt
-    if (pose !== state.pose || reaction !== state.reaction) {
+    const poseChanged = pose !== state.pose || reaction !== state.reaction
+    if (poseChanged || input.feedbackSerial !== state.feedbackSerial) {
+        const history = state.targetHistory
+        state.transitionFrom = history.length ? history[history.length - 1].values : null
+        state.transitionAt = state.time
+    }
+    selectAction(state, input, style)
+    if (poseChanged) {
         state.pose = pose
         state.reaction = reaction
         state.phase = 0
@@ -944,6 +990,9 @@ function step(state, pose, reaction, dt, input, style = null) {
     state.phase += dt
     const t = state.phase
     const time = state.time
+    const actionTime = (time - state.feedbackAt) * (state.actionTempo || 1)
+    const actionPlaying = actionTime < (actionLengths[state.action] || 0)
+    const allowIdleAction = !input.previewing && !actionPlaying && !input.pressed && !input.dragging
     const goal = Object.assign({}, idle, style ? characterRest : clips[pose] || {})
     state.actionOpenTarget = 0
     state.actionWideTarget = 0
@@ -959,7 +1008,7 @@ function step(state, pose, reaction, dt, input, style = null) {
     const vitality = style ? style.vitality : 1
     const breath = Math.sin(pulse * 1.64) * 0.72 + Math.sin(pulse * 0.74) * 0.28
     const sway = vitality * (Math.sin(pulse * 0.58 - 0.6) * 0.72 + Math.sin(pulse * 0.91 + 0.3) * 0.28)
-    const quiet = vitality * (pose === "idle" ? 1 : pose === "focusing" ? 0.38 : 0.55)
+    const quiet = vitality * (actionPlaying ? 0.28 : pose === "idle" ? 1 : pose === "focusing" ? 0.38 : 0.55)
     const leftSwing = Math.sin(time * 1.63 - 1.0) * quiet
     const rightSwing = Math.sin(time * 1.41 + 1.3) * quiet
     goal.shift += (weightTransfer(pulse + 0.38) + sway * 0.16) * quiet
@@ -970,8 +1019,8 @@ function step(state, pose, reaction, dt, input, style = null) {
         : pose === "thinking" || pose === "preparing" ? 0.42
         : pose === "talking" ? 0.32 + 0.48 * smooth(t / 1.5) : 1
     const curious = envelope((time + 3) % 11, 3.1, 4.15, 5.4)
-    const detail = style ? (pose === "idle" ? performIdle(goal, state, style) : 0)
-        : applyIdleDetail(goal, state, pose === "idle" ? 1 : 0, time)
+    const detail = pose === "idle" && style ? performIdle(goal, state, style, allowIdleAction)
+        : !style && allowIdleAction && pose === "idle" ? applyIdleDetail(goal, state, 1, time) : 0
     const cursorMoved = Math.hypot(input.x - state.lookX, input.y - state.lookY) > 0.018
     state.stillFor = cursorMoved ? 0 : state.stillFor + dt
     state.lookX = input.x
@@ -1011,7 +1060,7 @@ function step(state, pose, reaction, dt, input, style = null) {
         if (time - state.blinkAt > 0.185)
             state.blinkAt = time + (2.65 + Math.random() * 2.3) / pace
     }
-    applyInteraction(goal, state, input, dt, style)
+    applyInteraction(goal, state, input, dt, actionTime)
     state.actionOpen = ease(state.actionOpen, state.actionOpenTarget, 25, dt)
     state.actionWide = ease(state.actionWide, state.actionWideTarget, 25, dt)
     state.actionRound = ease(state.actionRound, state.actionRoundTarget, 25, dt)
@@ -1020,6 +1069,13 @@ function step(state, pose, reaction, dt, input, style = null) {
     // carry motion through the spine, shoulders, elbows, wrists and fingers.
     goal.lowerSpineRoll = 1.8 * goal.shift
     goal.lowerSpinePitch = 3.2 * goal.lean
+    if (state.transitionFrom) {
+        const mix = travel(time - state.transitionAt, 0, 0.17)
+        for (const key in goal)
+            goal[key] = state.transitionFrom[key] * (1 - mix) + goal[key] * mix
+        if (mix >= 1)
+            state.transitionFrom = null
+    }
     applyLimbDynamics(state, goal, time, dt)
     const speaking = pose === "talking" ? speechAt(state.speech, t, input.speechDuration)
                                         : { open: 0, wide: 0, round: 0 }

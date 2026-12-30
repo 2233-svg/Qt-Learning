@@ -3,6 +3,7 @@ import QtQuick3D
 import "AvatarMotion.js" as Motion
 import "AvatarLegs.js" as Legs
 import "AvatarHands.js" as Hands
+import "AvatarArms.js" as Arms
 import "AvatarPerformances.js" as Performances
 
 View3D {
@@ -12,6 +13,7 @@ View3D {
     property string characterId: ""
     required property int pose
     required property bool moving
+    property bool reducedMotion: false
     required property int reactionSerial
     required property string speechText
     required property real speechDuration
@@ -22,6 +24,7 @@ View3D {
     required property bool dragging
     required property string feedback
     required property int feedbackSerial
+    property bool previewing: false
     signal rigFinished(url source, bool ready)
 
     readonly property bool ready: rig.status === Loader3D.Ready && actor && actor.rig_head !== undefined
@@ -74,6 +77,7 @@ View3D {
             const compatible = view.ready
             view.body = compatible ? Legs.bind(view.actor) : null
             view.hands = compatible ? Hands.bind(view.actor) : null
+            view.arms = compatible ? Arms.bind(view.actor) : null
             if (compatible) {
                 const head = view.actor.rig_head.scenePosition
                 const eye = view.actor.rig_eye_l || view.actor.rig_eye_r
@@ -104,10 +108,25 @@ View3D {
     property var joints: ({})
     property var body: null
     property var hands: null
+    property var arms: null
+    readonly property var motionCapabilities: ({
+        leftArm: !!arms && !!arms.left,
+        rightArm: !!arms && !!arms.right,
+        heart: !!actor && !!arms && !!arms.left && !!arms.right && !!hands && !!hands.l && !!hands.r
+            && !!actor.rig_thumb_tip_l && !!actor.rig_thumb_tip_r
+            && !!actor.rig_index_tip_l && !!actor.rig_index_tip_r,
+        speech: !!actor && actor.morph_talk_open !== undefined
+    })
     property point armOffset: Qt.point(0, 0)
     property real headX: 0
     property real headY: 2.15
     readonly property var actor: rig.item
+    onReducedMotionChanged: {
+        if (reducedMotion && ready) {
+            motion = Motion.create(performance, feedbackSerial)
+            advance(1 / 60)
+        }
+    }
 
     function restArmOffset(side) {
         const shoulder = actor["rig_upper_arm_" + side]
@@ -196,10 +215,12 @@ View3D {
         if (!actor)
             return
 
-        const frame = Motion.step(motion, poseNames[pose], reactionSerial, dt, {
+        const frame = Motion.step(motion, reducedMotion ? "idle" : poseNames[pose], reactionSerial, dt, {
             x: lookTarget.x, y: lookTarget.y, trackingCursor: trackingCursor,
-            pressed: pressed, dragging: dragging,
+            pressed: pressed && !reducedMotion, dragging: dragging && !reducedMotion,
             feedback: feedback, feedbackSerial: feedbackSerial,
+            previewing: previewing || reducedMotion,
+            leftArm: motionCapabilities.leftArm, rightArm: motionCapabilities.rightArm,
             speechText: speechText, speechDuration: speechDuration, speechTone: speechTone
         }, performance)
         const a = frame.angles
@@ -220,6 +241,8 @@ View3D {
         rotateJoint("eye_l", 0, eyePitch, eyeYaw)
         rotateJoint("eye_r", 0, eyePitch, eyeYaw)
         applyArms(a)
+        if (arms)
+            Arms.move(arms, a)
 
         const blink = frame.blink
         const speaking = Math.min(1, frame.open + frame.wide + frame.round)

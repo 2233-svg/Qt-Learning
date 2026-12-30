@@ -13,11 +13,15 @@ Window {
     property var avatarAlpha
     property bool samplingAlpha: false
     property real lastAlphaSample: 0
+    readonly property bool searchingKnowledge: companion.knowledgeQueryPending
+    readonly property bool agentActive: companion.agentBusy
     readonly property int pendingCount: companion.knowledgeConflicts.length + companion.relationshipChanges.length
+    onSearchingKnowledgeChanged: if (searchingKnowledge && companion.mayInterrupt()) character.react("inspect")
+    onAgentActiveChanged: if (agentActive && companion.mayInterrupt()) character.react("taskStart")
     readonly property var avatarActions: [
         { name: "放松站姿", pose: PetSprite.Idle, duration: 7000 },
-        { name: "点头回应", reaction: "click" },
-        { name: "摸头回应", reaction: "head" },
+        { name: "点头回应", reaction: "nod" },
+        { name: "摸头回应", reaction: "headPat" },
         { name: "捂嘴惊讶", reaction: "surprise" },
         { name: "歪头疑惑", reaction: "confused" },
         { name: "叉腰得意", reaction: "proud" },
@@ -37,13 +41,13 @@ Window {
         { name: "双手合十", reaction: "pray" },
         { name: "抬手打招呼", pose: PetSprite.Greet, duration: 1800 },
         { name: "歪头思考", pose: PetSprite.Thinking, duration: 2800 },
-        { name: "点头说话", speech: "今天学得怎么样？一起做个小复盘吧。", tone: "" },
+        { name: "点头说话", speech: "今天学得怎么样？一起做个小复盘吧。", tone: "neutral" },
         { name: "答对时的回应", speech: "对了，这一步推得很好。", tone: "correct" },
         { name: "部分答对时的回应", speech: "这个方向对了，再核对最后一步。", tone: "partial" },
         { name: "纠错时的回应", speech: "等等，这里我们再算一遍。", tone: "incorrect" },
         { name: "需要追问时的回应", speech: "你说的是第一种情况吗？", tone: "clarify" },
         { name: "认真专注", pose: PetSprite.Focusing, duration: 3400 },
-        { name: "专注完成", pose: PetSprite.Celebrate, duration: 3400 }
+        { name: "专注完成", reaction: "focusDone" }
     ]
     property real modelAspect: 0
     property int previousWidth: 0
@@ -112,7 +116,7 @@ Window {
 
     function openChat(feedback: string) {
         if (feedback !== "")
-            character.react(feedback)
+            character.react(feedback, true)
         openPanel(-1)
     }
 
@@ -131,12 +135,7 @@ Window {
     }
 
     function preview(action) {
-        if (action.reaction)
-            character.react(action.reaction)
-        else if (action.speech)
-            character.speak(action.speech, action.tone)
-        else
-            character.play(action.pose, action.duration, "")
+        character.preview(action)
     }
 
     function updatePointerMask(point) {
@@ -207,34 +206,35 @@ Window {
             pet.setPointerPassThrough(false)
             character.resetPerformance()
         }
-        function onBusyChanged() {
-            if (pet.companion.busy && pet.companion.mayInterrupt() && !pet.reducedMotion) {
-                if (character.pose !== PetSprite.Celebrate)
-                    character.clearReaction()
-                character.react("question")
-            }
-        }
         function onReplyReceived(text, tone, durationMs) {
             if (pet.companion.mayInterrupt() && !pet.reducedMotion)
                 character.speak(text, tone, durationMs)
         }
         function onReplyFailed() {
-            if (pet.companion.mayInterrupt() && !pet.reducedMotion && character.pose !== PetSprite.Celebrate)
-                character.play(PetSprite.Concern, 900, "")
+            if (pet.companion.mayInterrupt())
+                character.react("missed")
         }
         function onReplyFeedbackChanged() {
-            if (pet.companion.replyStage === StudyCompanion.Canceled && pet.companion.mayInterrupt() && !pet.reducedMotion)
+            if (!pet.companion.mayInterrupt())
+                return
+            if (pet.companion.replyStage === StudyCompanion.Thinking)
+                character.react("listen")
+            else if (pet.companion.replyStage === StudyCompanion.Canceled)
                 character.react("cancel")
+        }
+        function onLocalTaskFeedback(kind, outcome) {
+            if (pet.companion.mayInterrupt())
+                character.react(outcome === "done" ? "taskDone" : outcome === "error" ? "missed" : "cancel")
         }
         function onFocusStarted() {
             pet.attended = true
-            if (!pet.reducedMotion)
-                character.react("focus")
+            if (!pet.companion.doNotDisturb && !pet.companion.gameCompanionMode)
+                character.react("focusStart")
         }
         function onFocusFinished() {
             pet.attended = chat.visible
-            if (!pet.reducedMotion)
-                character.play(PetSprite.Celebrate, 1000, "")
+            if (pet.companion.mayInterrupt())
+                character.react("focusDone")
         }
         function onAvatarImportFailed(message) { chat.showAvatarError(message) }
     }
@@ -292,9 +292,9 @@ Window {
         trackingCursor: cursorTracker.running && !pet.reducedMotion && !pet.companion.doNotDisturb
         lookTarget: cursorTracker.direction
         pressed: pointer.leftDown && !pointer.dragging
-        restingPose: pet.companion.busy
-                     ? (pet.companion.replyStage === StudyCompanion.Writing ? PetSprite.Preparing : PetSprite.Thinking)
-                     : pet.companion.focusing ? PetSprite.Focusing : PetSprite.Idle
+        restingPose: pet.companion.focusing ? PetSprite.Focusing
+            : pet.companion.replyStage === StudyCompanion.Writing ? PetSprite.Preparing
+            : pet.companion.replyStage === StudyCompanion.Thinking ? PetSprite.Thinking : PetSprite.Idle
     }
 
     Rectangle {
@@ -395,7 +395,6 @@ Window {
                 moved = false
                 longPressFired = false
                 origin = Qt.point(mouse.x, mouse.y)
-                character.react("fear")
             }
         }
         onPositionChanged: function(mouse) {
@@ -404,6 +403,7 @@ Window {
             if (!moved && Math.abs(mouse.x - origin.x) + Math.abs(mouse.y - origin.y) > 8) {
                 moved = true
                 dragging = true
+                character.react("lift", true)
             }
             if (dragging) {
                 const global = mapToGlobal(mouse.x, mouse.y)
@@ -413,7 +413,6 @@ Window {
         }
         onClicked: function(mouse) {
             if (mouse.button === Qt.RightButton && !dragging) {
-                character.react("shrug")
                 pet.openPetMenu(mouse.y)
             } else if (mouse.button === Qt.LeftButton && !moved && !longPressFired) {
                 if (overHair)
@@ -424,7 +423,7 @@ Window {
         onDoubleClicked: function(mouse) {
             if (mouse.button === Qt.LeftButton) {
                 longPressFired = true
-                character.react("cheer")
+                character.react("cheer", true)
             }
         }
         onReleased: function(mouse) {
@@ -442,7 +441,7 @@ Window {
             running: pointer.leftDown && !pointer.moved && !pointer.dragging
             onTriggered: {
                 pointer.longPressFired = true
-                character.react("ponder")
+                character.react("ponder", true)
             }
         }
 
@@ -500,6 +499,7 @@ Window {
         reducedMotion: pet.reducedMotion
         avatarSupported: character.supports3D
         avatarReady: character.avatarReady
+        avatarCapabilities: character.avatarReady ? character.loadedAvatar.motionCapabilities : ({})
         avatarActions: pet.avatarActions
         onResizeAvatarRequested: percent => pet.resizeAvatar(percent)
         onPreviewRequested: action => pet.preview(action)

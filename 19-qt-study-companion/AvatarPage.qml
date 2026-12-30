@@ -10,9 +10,28 @@ ScrollView {
     required property bool supports3D
     required property bool ready
     required property var actions
+    required property var capabilities
+    required property bool reducedMotion
     signal resizeRequested(int percent)
     signal previewRequested(var action)
     property string importError: ""
+    readonly property var selectedAction: motion.currentIndex >= 0 ? actions[motion.currentIndex] : null
+    readonly property string previewNotice: {
+        if (!ready || !selectedAction)
+            return ""
+        if (reducedMotion)
+            return "系统已开启减弱动效。"
+        const name = selectedAction.reaction
+        if (name === "heart" && !capabilities.heart)
+            return "当前模型缺少完整的手指骨骼，比心以双手靠拢和表情呈现。"
+        if (["clap", "pray", "angry"].includes(name) && !(capabilities.leftArm && capabilities.rightArm))
+            return "当前模型缺少完整的双臂骨骼，只能播放可用关节。"
+        if (["wave", "ponder", "point", "scratch"].includes(name) && !(capabilities.leftArm || capabilities.rightArm))
+            return "当前模型缺少手臂骨骼，只能播放头部和表情。"
+        if (selectedAction.speech && !capabilities.speech)
+            return "当前模型缺少张口表情，预览仍会播放头部和肢体动作。"
+        return ""
+    }
     contentWidth: availableWidth
     clip: true
     ScrollBar.vertical: PaperScrollBar {}
@@ -100,9 +119,14 @@ ScrollView {
             }
             PaperButton {
                 text: "预览动作"
-                enabled: root.ready && motion.currentIndex >= 0
-                onClicked: root.previewRequested(root.actions[motion.currentIndex])
+                enabled: root.ready && !root.reducedMotion && !!root.selectedAction
+                onClicked: root.previewRequested(root.selectedAction)
             }
+        }
+        PaperNotice {
+            Layout.fillWidth: true
+            visible: text.length > 0
+            text: root.previewNotice
         }
         Label {
             text: "预设角色"

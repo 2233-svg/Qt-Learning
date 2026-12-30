@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "AvatarMotion.js" as Motion
 
 Item {
     id: sprite
@@ -22,6 +23,7 @@ Item {
     property bool pressed: false
     property string feedback: ""
     property int feedbackSerial: 0
+    property bool previewing: false
     readonly property int pose: reaction < 0 ? restingPose : reaction
     readonly property bool supports3D: GraphicsInfo.api !== GraphicsInfo.Software
     readonly property bool useAvatar: rigSource.toString() !== "" && supports3D
@@ -32,47 +34,70 @@ Item {
     readonly property bool moving: visible && avatarReady && !reducedMotion
 
     objectName: "petSprite"
+    onReducedMotionChanged: if (reducedMotion) resetPerformance()
 
     function speak(text: string, tone: string, duration) {
+        if (previewing || !avatarReady || reducedMotion)
+            return
         const speechDuration = duration > 0 ? duration
             : Math.min(4100, Math.max(1550, text.length * 106))
-        play(PetSprite.Talking, speechDuration, text)
-        speechTone = tone
+        startPose(PetSprite.Talking, speechDuration, text, tone)
     }
 
-    function play(pose: int, duration: int, text: string) {
-        if (!useAvatar || reducedMotion)
-            return
+    function startPose(pose: int, duration: int, text: string, tone: string) {
         reactionTimer.stop()
+        setFeedback("")
         speechText = text
         speechDuration = duration / 1000
-        speechTone = ""
+        speechTone = tone
         reaction = pose
         reactionSerial += 1
         reactionTimer.interval = duration
         reactionTimer.start()
     }
 
+    function preview(action) {
+        if (!avatarReady || reducedMotion)
+            return
+        previewing = true
+        if (action.reaction) {
+            startPose(PetSprite.Idle, Motion.previewDuration(action.reaction), "", "")
+            setFeedback(action.reaction)
+        } else if (action.speech) {
+            startPose(PetSprite.Talking, 3200, action.speech, action.tone)
+        } else {
+            startPose(action.pose, action.duration, "", "")
+        }
+    }
+
     function clearReaction() {
         reactionTimer.stop()
+        if (previewing)
+            setFeedback("")
         reaction = -1
+        previewing = false
     }
 
     function resetPerformance() {
         clearReaction()
         touchCooldown.stop()
-        feedback = ""
+        setFeedback("")
+    }
+
+    function setFeedback(kind: string) {
+        feedback = kind
         feedbackSerial += 1
     }
 
-    function react(kind: string) {
-        if (!avatarReady || reducedMotion)
+    function react(kind: string, userGesture = false) {
+        if (!avatarReady || reducedMotion || (previewing && !userGesture))
             return
+        if (previewing)
+            clearReaction()
         const touch = kind === "click" || kind === "head"
         if (touch && touchCooldown.running && kind === touchCooldown.lastKind)
             return
-        feedback = kind
-        feedbackSerial += 1
+        setFeedback(kind)
         if (touch) {
             touchCooldown.lastKind = kind
             touchCooldown.restart()
@@ -87,7 +112,7 @@ Item {
 
     Timer {
         id: reactionTimer
-        onTriggered: sprite.reaction = -1
+        onTriggered: sprite.clearReaction()
     }
 
     Loader {
@@ -100,6 +125,7 @@ Item {
             characterId: sprite.characterId
             pose: sprite.pose
             moving: sprite.moving
+            reducedMotion: sprite.reducedMotion
             reactionSerial: sprite.reactionSerial
             speechText: sprite.speechText
             speechDuration: sprite.speechDuration
@@ -110,6 +136,7 @@ Item {
             dragging: sprite.paused
             feedback: sprite.feedback
             feedbackSerial: sprite.feedbackSerial
+            previewing: sprite.previewing
             onRigFinished: (source, ready) => sprite.rigFinished(source, ready)
         }
     }

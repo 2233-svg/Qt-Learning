@@ -1,0 +1,80 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+
+function qmlLibrary(file, names) {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8")
+        .replace(/^\.pragma library\s*/, "")
+    return new Function(`${source}\nreturn {${names.join(",")}}`)()
+}
+
+const motion = qmlLibrary("../AvatarMotion.js", ["create", "step", "actionLengths", "previewDuration"])
+const profiles = qmlLibrary("../AvatarPerformances.js", ["forCharacter"])
+const input = {
+    x: 0, y: 0, trackingCursor: false, pressed: false, dragging: false,
+    feedback: "", feedbackSerial: 0, speechText: "", speechDuration: 0,
+    speechTone: "", previewing: true
+}
+
+function sequence(style, name, fps, serial = 1) {
+    const state = motion.create(style, 0)
+    const frames = []
+    const total = Math.ceil((motion.previewDuration(name) / 1000 + 0.6) * fps)
+    for (let index = 0; index < total; ++index) {
+        const frame = motion.step(state, "idle", 0, 1 / fps,
+                                  { ...input, feedback: name, feedbackSerial: serial }, style)
+        assert.ok(Object.values(frame.angles).every(Number.isFinite), `${name}: invalid angle at frame ${index}`)
+        frames.push({ ...frame.angles })
+    }
+    return frames
+}
+
+const main = readFileSync(new URL("../Main.qml", import.meta.url), "utf8")
+const previewNames = [...main.matchAll(/reaction: "([^"]+)"/g)].map(match => match[1])
+const eventNames = ["listen", "inspect", "taskStart", "taskDone", "missed", "cancel", "focusStart", "focusDone"]
+assert.ok(previewNames.includes("nod") && previewNames.includes("headPat"))
+assert.ok(!previewNames.includes("click") && !previewNames.includes("head"))
+
+for (const style of [profiles.forCharacter("dracaena"), profiles.forCharacter("pmx-test-rig")]) {
+    for (const fps of [30, 60]) {
+        for (const name of new Set([...previewNames, ...eventNames])) {
+            assert.ok(motion.actionLengths[name], `Unknown preview: ${name}`)
+            const performed = sequence(style, name, fps)
+            assert.deepEqual(performed, sequence(style, name, fps, 37), `${name}: preview varies with event count`)
+            const resting = sequence(style, "", fps)
+            const channels = Object.keys(resting[0])
+            assert.ok(resting.some((frame, i) => channels.some(channel =>
+                Math.abs(frame[channel] - performed[i][channel]) > 0.04)), `${name}: preview stays idle`)
+        }
+    }
+
+    const state = motion.create(style, 0)
+    let frame
+    for (let i = 0; i < 48; ++i)
+        frame = motion.step(state, "idle", 0, 1 / 60, { ...input, feedback: "wave", feedbackSerial: 1 }, style)
+    const before = { ...frame.angles }
+    frame = motion.step(state, "talking", 2, 1 / 60,
+                        { ...input, feedbackSerial: 2, speechText: "好的", speechDuration: 2 }, style)
+    for (const key of ["leftElbow", "rightElbow", "wrist", "headPitch"])
+        assert.ok(Math.abs(before[key] - frame.angles[key]) < 6, `Transition jumps on ${key}`)
+
+    const clap = sequence(style, "clap", 60)
+    assert.ok(clap.some(frame => frame.clap > 0.9 && frame.clapGap < 0.24), "Clap never closes")
+    assert.ok(clap.some((frame, i) => i > 54 && frame.clap > 0.9 && frame.clapGap > 0.5), "Clap never reopens")
+    assert.ok(sequence(style, "ponder", 60).some(frame => frame.cheekRight > 0.9), "Ponder misses its contact phase")
+    assert.ok(sequence(style, "heart", 60).some(frame => frame.heart > 0.9), "Heart misses its contact phase")
+    assert.ok(sequence(style, "pray", 60).some(frame => frame.pray > 0.9), "Prayer misses its contact phase")
+
+    const speechTones = ["neutral", "correct", "partial", "incorrect", "clarify"]
+    const replyPoses = speechTones.map(speechTone => {
+        const speech = motion.create(style, 0)
+        let pose
+        for (let frame = 0; frame < 56; ++frame) {
+            pose = motion.step(speech, "talking", 1, 1 / 60,
+                               { ...input, speechTone, speechText: "好的", speechDuration: 3 }, style)
+        }
+        return JSON.stringify(pose.angles)
+    })
+    assert.equal(new Set(replyPoses).size, speechTones.length, "Reply tones must produce distinct poses")
+}
+
+console.log(`Verified ${previewNames.length} named previews, ${eventNames.length} feedback events and five reply tones on both profiles.`)
