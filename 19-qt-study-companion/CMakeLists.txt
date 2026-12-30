@@ -31,6 +31,8 @@ qt_add_executable(StudyCompanion WIN32
     src/localcredentials.h
     src/modelclient.cpp
     src/modelclient.h
+    src/portablebackup.cpp
+    src/agentsession.cpp
     src/studycompanion.cpp
     src/studycompanion.h
 )

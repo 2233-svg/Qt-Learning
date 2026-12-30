@@ -7,6 +7,15 @@
 /qt-kit.txt
 /out/
 /assets/voice-library/
+/data/voice-library/
+/data/avatars/
+/data/voice-training/
+/data/backups/
+/data/agent-session.json
+/data/agent-sessions/
+/data/*.sqlite3
+/data/gpt-sovits*/
+/data/gpt-sovits.installing.studycompanion-managed-install
 /data/*.sqlite3-shm
 /data/*.sqlite3-wal
 /.vs/

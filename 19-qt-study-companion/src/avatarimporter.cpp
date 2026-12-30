@@ -1,4 +1,5 @@
 #include "avatarimporter.h"
+#include "projectdata.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -47,7 +48,8 @@ AvatarImporter::~AvatarImporter()
 
 QString AvatarImporter::storagePath()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/avatars");
+    const QString data = ProjectData::persistentDataDirectory();
+    return data.isEmpty() ? QString() : QDir(data).filePath(QStringLiteral("avatars"));
 }
 
 bool AvatarImporter::busy() const { return m_output != nullptr; }
@@ -88,9 +90,10 @@ QString AvatarImporter::start(const QUrl &file)
         arguments.append(script);
     }
 
-    if (!QDir().mkpath(storagePath()))
+    const QString storage = storagePath();
+    if (storage.isEmpty() || !QDir().mkpath(storage))
         return tr("无法创建本机模型目录。");
-    auto output = std::make_unique<QTemporaryDir>(storagePath() + QStringLiteral("/pmx-XXXXXX"));
+    auto output = std::make_unique<QTemporaryDir>(storage + QStringLiteral("/pmx-XXXXXX"));
     if (!output->isValid())
         return tr("无法在本机模型目录中写入文件。");
     arguments << QStringLiteral("--pmx") << pmx.absoluteFilePath()

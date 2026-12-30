@@ -1,7 +1,9 @@
 ﻿param(
     [string]$ApplicationDirectory,
     [Parameter(Mandatory = $true)]
-    [string]$CharacterId
+    [string]$CharacterId,
+    [string]$VoiceIndex,
+    [string]$TrainerDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -25,7 +27,9 @@ if ($CharacterId -notmatch '^[a-z0-9-]+$') {
     throw "角色 ID 格式不正确：$CharacterId"
 }
 
-$voiceIndex = Join-Path $ApplicationDirectory "voice-library/$CharacterId/index.json"
+if ([string]::IsNullOrWhiteSpace($VoiceIndex)) {
+    $VoiceIndex = Join-Path $ApplicationDirectory "voice-library/$CharacterId/index.json"
+}
 $voiceDecoder = Join-Path $ApplicationDirectory 'voice-tools/vgmstream/vgmstream-cli.exe'
 $voicePython = Join-Path $ApplicationDirectory 'voice-runtime/python.exe'
 $prepareScript = Join-Path $ApplicationDirectory 'voice-tools/prepare_voice_training.py'
@@ -35,7 +39,33 @@ foreach ($path in @($voiceIndex, $voiceDecoder, $voicePython, $prepareScript)) {
     }
 }
 
-$trainerDirectory = Join-Path $ApplicationDirectory 'gpt-sovits'
+if ([string]::IsNullOrWhiteSpace($TrainerDirectory)) {
+    $scriptParent = [System.IO.Directory]::GetParent($PSScriptRoot).FullName
+    if ((Test-Path -LiteralPath (Join-Path $scriptParent 'CMakeLists.txt') -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $scriptParent 'src/studycompanion.cpp') -PathType Leaf)) {
+        $TrainerDirectory = Join-Path $scriptParent 'data/gpt-sovits'
+    } else {
+        $TrainerDirectory = Join-Path $env:LOCALAPPDATA 'QtLearning/StudyCompanion/gpt-sovits'
+    }
+}
+$TrainerDirectory = [System.IO.Path]::GetFullPath($TrainerDirectory)
+$trainerParent = Split-Path -Parent $TrainerDirectory
+$legacyTrainer = Join-Path $ApplicationDirectory 'gpt-sovits'
+if (-not (Test-Path -LiteralPath $TrainerDirectory) -and
+    (Test-Path -LiteralPath (Join-Path $legacyTrainer 'go-webui.bat') -PathType Leaf)) {
+    New-Item -ItemType Directory -Path $trainerParent -Force | Out-Null
+    Write-Output '正在将现有 GPT-SoVITS 和训练结果迁移到应用数据目录…'
+    if ([System.IO.Path]::GetPathRoot($legacyTrainer) -eq [System.IO.Path]::GetPathRoot($TrainerDirectory)) {
+        [System.IO.Directory]::Move($legacyTrainer, $TrainerDirectory)
+    } else {
+        $migrationDirectory = "$TrainerDirectory.migrating"
+        & robocopy.exe $legacyTrainer $migrationDirectory /E /XJ /R:2 /W:1 /NFL /NDL /NP | Out-Null
+        if ($LASTEXITCODE -ge 8) {
+            throw "GPT-SoVITS 迁移失败，Robocopy 退出码 $LASTEXITCODE。"
+        }
+        [System.IO.Directory]::Move($migrationDirectory, $TrainerDirectory)
+    }
+}
 $webuiScript = Join-Path $trainerDirectory 'go-webui.bat'
 if (-not (Test-Path -LiteralPath $webuiScript -PathType Leaf)) {
     $archiveUrl = 'https://hf-mirror.com/lj1995/GPT-SoVITS-windows-package/resolve/main/GPT-SoVITS-v3lora-20250228.7z?download=true'
@@ -78,7 +108,7 @@ if (-not (Test-Path -LiteralPath $webuiScript -PathType Leaf)) {
         $archivePath = Join-Path $downloadDirectory $archiveName
         $removeArchiveAfterInstall = $true
     }
-    $stagingDirectory = Join-Path $ApplicationDirectory 'gpt-sovits.installing'
+    $stagingDirectory = "$TrainerDirectory.installing"
     $stagingMarker = "$stagingDirectory.studycompanion-managed-install"
     if ((Get-PSDrive -Name $trainerDrive).Free -lt 12GB) {
         throw '桌宠项目所在磁盘可用空间不足 12 GB，无法解压 GPT-SoVITS 整合包。'
@@ -152,6 +182,7 @@ if (-not (Test-Path -LiteralPath $webuiScript -PathType Leaf)) {
 
     Write-Output '正在解压 GPT-SoVITS 到桌宠项目目录…'
     if (-not $resumeStaging) {
+        New-Item -ItemType Directory -Path $trainerParent -Force | Out-Null
         New-Item -ItemType Directory -Path $stagingDirectory | Out-Null
         New-Item -ItemType File -Path $stagingMarker | Out-Null
     }

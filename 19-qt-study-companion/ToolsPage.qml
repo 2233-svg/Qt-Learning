@@ -7,6 +7,7 @@ Flickable {
     id: root
 
     required property StudyCompanion companion
+    property string backupStatus: ""
 
     objectName: "toolsPage"
     contentWidth: width
@@ -682,6 +683,88 @@ Flickable {
 
         Rectangle {
             width: content.width
+            height: backupCard.implicitHeight + 28
+            radius: 12
+            color: Theme.white
+            border.color: Theme.edge
+
+            Column {
+                id: backupCard
+                x: 14
+                y: 14
+                width: parent.width - 28
+                spacing: 8
+
+                Text {
+                    text: "备份与迁移"
+                    color: Theme.ink
+                    font.pixelSize: 17
+                    font.weight: Font.DemiBold
+                }
+
+                Row {
+                    width: parent.width
+                    height: 36
+                    spacing: 8
+
+                    PaperButton {
+                        width: (parent.width - parent.spacing) / 2
+                        height: parent.height
+                        text: "导出设置"
+                        onClicked: root.backupStatus = root.companion.exportSettingsBackup()
+                    }
+                    PaperButton {
+                        width: (parent.width - parent.spacing) / 2
+                        height: parent.height
+                        text: "导入设置"
+                        enabled: !root.companion.busy
+                        onClicked: root.backupStatus = root.companion.importSettingsBackup()
+                    }
+                }
+
+                Row {
+                    width: parent.width
+                    height: 36
+                    spacing: 8
+
+                    PaperButton {
+                        width: (parent.width - parent.spacing) / 2
+                        height: parent.height
+                        text: "备份聊天数据库"
+                        onClicked: root.backupStatus = root.companion.backupChatDatabase()
+                    }
+                    PaperButton {
+                        width: (parent.width - parent.spacing) / 2
+                        height: parent.height
+                        text: "恢复聊天数据库"
+                        enabled: !root.companion.busy
+                        onClicked: root.backupStatus = root.companion.restoreChatDatabase()
+                    }
+                }
+
+                PaperButton {
+                    width: parent.width
+                    height: 36
+                    text: "迁移旧版个人素材"
+                    enabled: !root.companion.busy && !root.companion.importingAvatar
+                        && !root.companion.voiceTrainerBusy && !root.companion.officialVoiceBuildBusy
+                    onClicked: root.backupStatus = root.companion.migratePersonalAssets()
+                }
+
+                Text {
+                    width: parent.width
+                    text: root.backupStatus
+                    visible: text.length > 0
+                    textFormat: Text.PlainText
+                    color: Theme.muted
+                    font.pixelSize: 12
+                    wrapMode: Text.Wrap
+                }
+            }
+        }
+
+        Rectangle {
+            width: content.width
             height: sessionCard.implicitHeight + 28
             radius: 12
             color: Theme.white
@@ -703,8 +786,7 @@ Flickable {
 
                 Text {
                     width: parent.width
-                    text: root.companion.chat.length
-                        + " 条本机记录 · 仅保存在当前 Windows 用户设置中"
+                    text: root.companion.chat.length + " 条当前角色记录"
                     color: Theme.muted
                     font.pixelSize: 12
                     wrapMode: Text.Wrap

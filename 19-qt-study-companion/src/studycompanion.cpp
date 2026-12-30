@@ -1,5 +1,7 @@
 #include "studycompanion.h"
+#include "agentsession.h"
 #include "localcredentials.h"
+#include "projectdata.h"
 
 #include <QCursor>
 #include <QDebug>
@@ -23,6 +25,8 @@
 
 namespace
 {
+using ProjectData::persistentDataDirectory;
+using ProjectData::projectDirectory;
 constexpr int MaxInput = 4000;
 constexpr int MaxTranscriptEntries = 80;
 constexpr int MaxHistoryMessages = 16;
@@ -80,17 +84,6 @@ QString memoryKey(const QString &characterId)
     return QStringLiteral("agent/memory/%1").arg(characterId);
 }
 
-QString projectDirectory()
-{
-    QDir directory(QCoreApplication::applicationDirPath());
-    for (int depth = 0; depth < 9 && directory.cdUp(); ++depth) {
-        if (QFileInfo(directory.filePath(QStringLiteral("CMakeLists.txt"))).isFile()
-            && QFileInfo(directory.filePath(QStringLiteral("src/studycompanion.cpp"))).isFile())
-            return directory.absolutePath();
-    }
-    return {};
-}
-
 QString conversationDatabasePath()
 {
     QString directory = projectDirectory();
@@ -99,6 +92,26 @@ QString conversationDatabasePath()
     if (directory.isEmpty())
         return {};
     return QDir(directory).filePath(QStringLiteral("data/studycompanion.sqlite3"));
+}
+
+QString personalVoiceDirectory(const QString &characterId)
+{
+    const QString dataDirectory = persistentDataDirectory();
+    if (dataDirectory.isEmpty())
+        return {};
+    return QDir(dataDirectory).filePath(QStringLiteral("voice-library/") + characterId);
+}
+
+QString officialVoiceFile(const QString &characterId, const QString &fileName)
+{
+    const QString personalDirectory = personalVoiceDirectory(characterId);
+    if (!personalDirectory.isEmpty()) {
+        const QString personalFile = QDir(personalDirectory).filePath(fileName);
+        if (QFileInfo(personalFile).isFile())
+            return personalFile;
+    }
+    const QDir appDirectory(QCoreApplication::applicationDirPath());
+    return appDirectory.filePath(QStringLiteral("voice-library/%1/%2").arg(characterId, fileName));
 }
 
 QString redactedText(QString text, const QString &apiKey)
@@ -185,6 +198,11 @@ StudyCompanion::StudyCompanion(QObject *parent)
     m_chatDatabaseConnectionName = QStringLiteral("StudyCompanionChat_%1")
         .arg(QCoreApplication::applicationPid());
     initializeChatDatabase();
+    const QString workspace = projectDirectory();
+    if (!m_agentThreadId.isEmpty() && !workspace.isEmpty()
+        && QDir::cleanPath(m_agentWorkspace) == QDir::cleanPath(workspace)
+        && AgentSession::lastThread(workspace).isEmpty())
+        AgentSession::save(workspace, m_agentThreadId);
 
     const QUrl endpoint = ModelClient::endpointFor(m_baseUrl);
     if (!ModelClient::canSendKeyTo(endpoint))
@@ -252,9 +270,14 @@ StudyCompanion::StudyCompanion(QObject *parent)
     }
     const QString importedFolder = m_settings.value(QStringLiteral("pet/importedAvatar")).toString();
     if (importedFolder.startsWith(QStringLiteral("pmx-")) && QFileInfo(importedFolder).fileName() == importedFolder) {
-        const QString rig = QDir(AvatarImporter::storagePath()).filePath(importedFolder + QStringLiteral("/OfficialRig.qml"));
+        const QString rigFile = QStringLiteral("avatars/%1/OfficialRig.qml").arg(importedFolder);
+        const QString rig = QDir(persistentDataDirectory()).filePath(rigFile);
+        const QString legacyRig = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
+            .filePath(rigFile);
         if (QFileInfo(rig).isFile())
             m_customAvatarRig = QUrl::fromLocalFile(rig);
+        else if (QFileInfo(legacyRig).isFile())
+            m_customAvatarRig = QUrl::fromLocalFile(legacyRig);
     }
     m_characterId = selectedCharacter();
     connect(&m_avatarImporter, &AvatarImporter::busyChanged, this, &StudyCompanion::importingAvatarChanged);
@@ -886,13 +909,11 @@ bool StudyCompanion::voiceSpeaking() const { return m_voiceMode == QStringLitera
 QString StudyCompanion::voiceStatus() const { return m_voiceStatus; }
 QString StudyCompanion::officialVoiceIndexPath() const
 {
-    const QDir appDirectory(QCoreApplication::applicationDirPath());
-    return appDirectory.filePath(QStringLiteral("voice-library/%1/index.json").arg(m_characterId));
+    return officialVoiceFile(m_characterId, QStringLiteral("index.json"));
 }
 QString StudyCompanion::officialVoiceModelPath() const
 {
-    const QDir appDirectory(QCoreApplication::applicationDirPath());
-    return appDirectory.filePath(QStringLiteral("voice-library/%1/voice-model.json").arg(m_characterId));
+    return officialVoiceFile(m_characterId, QStringLiteral("voice-model.json"));
 }
 bool StudyCompanion::officialVoiceReady() const
 {
@@ -902,17 +923,21 @@ int StudyCompanion::officialVoiceClipCount() const { return m_officialVoiceClipC
 bool StudyCompanion::agentBusy() const { return m_agentBusy; }
 QString StudyCompanion::agentStatus() const { return m_agentStatus; }
 QVariantList StudyCompanion::agentEvents() const { return m_agentEvents; }
-QString StudyCompanion::agentThreadId() const { return m_agentThreadId; }
+QString StudyCompanion::agentThreadId() const
+{
+    const QString portableThread = AgentSession::lastThread(projectDirectory());
+    return portableThread.isEmpty() || m_agentBusy ? m_agentThreadId : portableThread;
+}
 bool StudyCompanion::canResumeAgent() const
 {
-    static const QRegularExpression safeThreadId(QStringLiteral(R"(^[A-Za-z0-9][A-Za-z0-9._:-]{3,199}$)"));
-    if (!safeThreadId.match(m_agentThreadId).hasMatch())
-        return false;
-    if (m_agentWorkspace.isEmpty())
-        return true;
     const QString currentWorkspace = projectDirectory();
-    return currentWorkspace.isEmpty()
-        || QDir::cleanPath(m_agentWorkspace) == QDir::cleanPath(currentWorkspace);
+    if (currentWorkspace.isEmpty())
+        return false;
+    if (!AgentSession::lastThread(currentWorkspace).isEmpty())
+        return true;
+    static const QRegularExpression safeThreadId(QStringLiteral(R"(^[A-Za-z0-9][A-Za-z0-9._:-]{3,199}$)"));
+    return safeThreadId.match(m_agentThreadId).hasMatch()
+        && (m_agentWorkspace.isEmpty() || QDir::cleanPath(m_agentWorkspace) == QDir::cleanPath(currentWorkspace));
 }
 QString StudyCompanion::agentSandboxMode() const { return m_agentSandboxMode; }
 QString StudyCompanion::agentWorkspace() const { return projectDirectory(); }
@@ -1120,8 +1145,12 @@ void StudyCompanion::chooseOfficialVoiceLibrary()
         return;
     const QDir appDirectory(QCoreApplication::applicationDirPath());
     const QString script = appDirectory.filePath(QStringLiteral("voice-tools/prepare_official_voice_dataset.py"));
-    const QString output = appDirectory.filePath(QStringLiteral("voice-library/%1").arg(m_characterId));
+    const QString output = personalVoiceDirectory(m_characterId);
     const QString python = appDirectory.filePath(QStringLiteral("voice-runtime/python.exe"));
+    if (output.isEmpty()) {
+        setVoiceStatus(tr("找不到可保存个人语音的应用数据目录。"));
+        return;
+    }
     if (!QFileInfo(script).isFile()) {
         setVoiceStatus(tr("找不到官方语音整理脚本，请重新构建程序。"));
         return;
@@ -1480,6 +1509,11 @@ void StudyCompanion::clearAgentSession()
 {
     if (m_agentBusy)
         return;
+    if (!AgentSession::clear(projectDirectory())) {
+        m_agentStatus = tr("无法清除项目里保存的 Agent 会话标识。");
+        emit agentChanged();
+        return;
+    }
     m_agentThreadId.clear();
     m_agentWorkspace.clear();
     m_settings.remove(QStringLiteral("agent/threadId"));
@@ -1520,8 +1554,13 @@ void StudyCompanion::prepareCharacterVoiceTraining()
         return;
     }
 
-    const QString output = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
-        .filePath(QStringLiteral("voice-training/%1").arg(m_characterId));
+    const QString dataDirectory = persistentDataDirectory();
+    if (dataDirectory.isEmpty()) {
+        m_agentStatus = tr("找不到可保存训练数据的应用数据目录。");
+        emit agentChanged();
+        return;
+    }
+    const QString output = QDir(dataDirectory).filePath(QStringLiteral("voice-training/%1").arg(m_characterId));
     m_agentTaskMode = QStringLiteral("voice-training");
     m_agentCharacterId = m_characterId;
     m_agentMessage.clear();
@@ -1551,11 +1590,18 @@ bool StudyCompanion::launchVoiceTrainer()
     const QString script = appDirectory.filePath(QStringLiteral("voice-tools/setup_gpt_sovits_training.ps1"));
     const QString powershell = QStandardPaths::findExecutable(QStringLiteral("powershell.exe"));
     const QString index = officialVoiceIndexPath();
+    const QString dataDirectory = persistentDataDirectory();
+    if (dataDirectory.isEmpty()) {
+        m_voiceTrainerStatus = tr("找不到可保存音色训练结果的应用数据目录。");
+        emit voiceTrainerChanged();
+        return false;
+    }
     if (!QFileInfo(script).isFile() || !QFileInfo(index).isFile() || powershell.isEmpty()) {
         m_voiceTrainerStatus = tr("训练脚本、角色语音索引或 Windows PowerShell 不可用。");
         emit voiceTrainerChanged();
         return false;
     }
+    const QString trainerDirectory = QDir(dataDirectory).filePath(QStringLiteral("gpt-sovits"));
     m_voiceTrainerStatus = tr("正在检查项目训练环境…");
     m_voiceTrainerProcess.setWorkingDirectory(appDirectory.absolutePath());
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
@@ -1566,6 +1612,8 @@ bool StudyCompanion::launchVoiceTrainer()
                                                QStringLiteral("-ExecutionPolicy"), QStringLiteral("Bypass"),
                                                QStringLiteral("-File"), script,
                                                QStringLiteral("-ApplicationDirectory"), appDirectory.absolutePath(),
+                                               QStringLiteral("-VoiceIndex"), index,
+                                               QStringLiteral("-TrainerDirectory"), trainerDirectory,
                                                QStringLiteral("-CharacterId"), m_characterId});
     emit voiceTrainerChanged();
     return true;
@@ -1668,6 +1716,15 @@ bool StudyCompanion::startSelfMaintenance(const QString &request, bool newBubble
         setError(tr("找不到桌宠项目目录。请从源码目录内运行桌宠。"));
         return false;
     }
+    if (resume) {
+        const QString threadId = agentThreadId();
+        if (!AgentSession::prepareResume(root, threadId)) {
+            m_agentStatus = tr("无法加载保存的 Agent 会话。请确认项目数据完整，或开启新任务。");
+            emit agentChanged();
+            return false;
+        }
+        m_agentThreadId = threadId;
+    }
 
     const QDir appDirectory(QCoreApplication::applicationDirPath());
     QString program = appDirectory.filePath(QStringLiteral("codex-runtime/bin/codex.exe"));
@@ -1721,7 +1778,7 @@ bool StudyCompanion::startSelfMaintenance(const QString &request, bool newBubble
     m_agentStatus = resume ? tr("Codex 正在继续上次 Agent 会话…")
                            : tr("Codex 正在检查项目并执行本机任务…");
     m_agentProcess.setWorkingDirectory(root);
-    arguments << QStringLiteral("exec");
+    arguments << QStringLiteral("exec") << QStringLiteral("--cd") << root;
     if (resume) {
         arguments << QStringLiteral("resume") << QStringLiteral("--json")
                   << QStringLiteral("-c")
@@ -1729,7 +1786,7 @@ bool StudyCompanion::startSelfMaintenance(const QString &request, bool newBubble
                   << QStringLiteral("--skip-git-repo-check")
                   << m_agentThreadId << QStringLiteral("-");
     } else {
-        arguments << QStringLiteral("--json") << QStringLiteral("--cd") << root
+        arguments << QStringLiteral("--json")
                   << QStringLiteral("--sandbox")
                   << normalizedAgentSandbox(m_agentSandboxMode)
                   << QStringLiteral("--skip-git-repo-check") << QStringLiteral("-");
@@ -2108,6 +2165,12 @@ void StudyCompanion::finishAgentTask(int exitCode, QProcess::ExitStatus status)
     readAgentErrorOutput();
     readAgentOutput();
     m_agentUiTimer.stop();
+    if (m_agentTaskMode == QStringLiteral("maintenance") && !m_agentThreadId.isEmpty()
+        && !AgentSession::save(m_agentWorkspace, m_agentThreadId)) {
+        appendAgentEvent({}, QStringLiteral("session"), tr("会话备份失败"),
+                         tr("项目中的会话副本无法更新。本机 Codex 的会话文件仍可使用。"),
+                         QStringLiteral("failed"));
+    }
     const QString errorOutput = m_agentStderrDetail;
     const bool canceled = m_agentCanceled;
     const bool sameCharacter = m_agentCharacterId.isEmpty()
@@ -2121,7 +2184,7 @@ void StudyCompanion::finishAgentTask(int exitCode, QProcess::ExitStatus status)
             append(QStringLiteral("assistant"), m_agentStatus);
     } else if (m_agentTaskMode == QStringLiteral("voice-training")) {
         if (exitCode == 0 && status == QProcess::NormalExit) {
-            const QString output = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
+            const QString output = QDir(persistentDataDirectory())
                 .filePath(QStringLiteral("voice-training/%1").arg(taskCharacterId));
             m_agentStatus = tr("训练数据已准备好：%1。它包含 WAV 和 dataset.list，可交给本机 GPT-SoVITS 训练。").arg(output);
             if (sameCharacter)

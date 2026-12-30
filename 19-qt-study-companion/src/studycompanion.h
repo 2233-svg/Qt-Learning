@@ -195,6 +195,11 @@ public:
     Q_INVOKABLE void retry();
     Q_INVOKABLE void clearChat();
     Q_INVOKABLE void exportChat();
+    Q_INVOKABLE QString exportSettingsBackup();
+    Q_INVOKABLE QString importSettingsBackup();
+    Q_INVOKABLE QString backupChatDatabase();
+    Q_INVOKABLE QString restoreChatDatabase();
+    Q_INVOKABLE QString migratePersonalAssets();
     Q_INVOKABLE void startVoiceInput();
     Q_INVOKABLE void stopVoiceInput();
     Q_INVOKABLE void speakText(const QString &text);
