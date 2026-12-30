@@ -441,40 +441,91 @@ QVariantMap StudyCompanion::documentReview() const
         return {};
     const auto &review = m_documentReviews.first();
     const int page = review.checks.isEmpty() ? -1 : review.checks.first();
+    QVariantList pendingPages;
+    pendingPages.reserve(review.checks.size());
+    for (const int pending : review.checks)
+        pendingPages.append(pending + 1);
     return {{QStringLiteral("name"), review.label}, {QStringLiteral("page"), page + 1},
+        {QStringLiteral("id"), QString::number(review.id)}, {QStringLiteral("pageCount"), review.pages.size()},
+        {QStringLiteral("pendingPages"), pendingPages},
         {QStringLiteral("text"), page < 0 ? QString() : review.pages.value(page)},
         {QStringLiteral("selectableText"), review.selectableText.value(page)},
         {QStringLiteral("remaining"), review.checks.size()}, {QStringLiteral("files"), m_documentReviews.size()}};
+}
+
+QVariantList StudyCompanion::documentReviewBatch(const QString &id, int startPage, int count) const
+{
+    if (m_documentReviews.isEmpty() || startPage < 1 || count < 1)
+        return {};
+    const auto &review = m_documentReviews.first();
+    if (QString::number(review.id) != id)
+        return {};
+    QVariantList batch;
+    const int limit = qMin(count, 50);
+    auto pending = std::lower_bound(review.checks.cbegin(), review.checks.cend(), startPage - 1);
+    for (; pending != review.checks.cend() && batch.size() < limit; ++pending) {
+        batch.append(QVariantMap{{QStringLiteral("page"), *pending + 1},
+            {QStringLiteral("text"), review.pages.at(*pending)},
+            {QStringLiteral("selectableText"), review.selectableText.value(*pending)}});
+    }
+    return batch;
+}
+
+bool StudyCompanion::confirmDocumentReviewBatch(const QString &id, const QVariantList &pages)
+{
+    if (busy() || m_documentReviews.isEmpty() || pages.isEmpty() || pages.size() > 50)
+        return false;
+    auto &review = m_documentReviews.first();
+    if (QString::number(review.id) != id)
+        return false;
+
+    qsizetype length = review.pages.size() - 1;
+    for (const auto &text : std::as_const(review.pages))
+        length += text.size();
+    QHash<int, QString> verified;
+    for (const auto &item : pages) {
+        const auto fields = item.toMap();
+        bool ok = false;
+        const int number = fields.value(QStringLiteral("page")).toInt(&ok);
+        const auto text = fields.value(QStringLiteral("text")).toString();
+        if (!ok || number < 1 || number > review.pages.size() || verified.contains(number - 1)
+            || !std::binary_search(review.checks.cbegin(), review.checks.cend(), number - 1)
+            || text.size() > DocumentImport::TextLimit || text.trimmed().isEmpty() || text.contains(u'\f')
+            || text.contains(QChar::Null) || text.contains(QChar::ReplacementCharacter))
+            return false;
+        verified.insert(number - 1, text);
+        length += text.size() - review.pages.at(number - 1).size();
+    }
+    if (length > DocumentImport::TextLimit)
+        return false;
+    if (!m_knowledge.confirmDocumentReviewPages(review.id, verified)) {
+        m_documentImportStatus = tr("无法保存这一批复核内容。请检查资料页中的草稿并重试。");
+        reloadDocumentReviews();
+        emit documentImportChanged();
+        return false;
+    }
+
+    for (auto page = verified.cbegin(); page != verified.cend(); ++page) {
+        review.pages[page.key()] = page.value();
+        review.selectableText.remove(page.key());
+    }
+    review.checks.removeIf([&](int page) { return verified.contains(page); });
+    if (review.checks.isEmpty())
+        confirmDocumentReview({});
+    else
+        emit documentImportChanged();
+    return true;
 }
 
 void StudyCompanion::confirmDocumentReview(const QString &verifiedText)
 {
     if (busy() || m_documentReviews.isEmpty())
         return;
-    auto &review = m_documentReviews.first();
+    const auto &review = m_documentReviews.first();
     if (!review.checks.isEmpty()) {
-        if (verifiedText.trimmed().isEmpty() || verifiedText.size() > DocumentImport::TextLimit
-            || verifiedText.contains(u'\f') || verifiedText.contains(QChar::Null)
-            || verifiedText.contains(QChar::ReplacementCharacter))
-            return;
-        const int verifiedPage = review.checks.first();
-        qsizetype length = review.pages.size() - 1;
-        for (const auto &page : std::as_const(review.pages))
-            length += page.size();
-        if (length - review.pages.at(verifiedPage).size() + verifiedText.size() > DocumentImport::TextLimit)
-            return;
-        if (!m_knowledge.confirmDocumentReviewPage(review.id, verifiedPage, verifiedText)) {
-            m_documentImportStatus = tr("无法保存本页复核内容。请检查资料页中的草稿并重试。");
-            reloadDocumentReviews();
-            emit documentImportChanged();
-            return;
-        }
-        review.pages[verifiedPage] = verifiedText;
-        review.selectableText.remove(verifiedPage);
-        review.checks.removeFirst();
-    }
-    if (!review.checks.isEmpty()) {
-        emit documentImportChanged();
+        confirmDocumentReviewBatch(QString::number(review.id),
+            {QVariantMap{{QStringLiteral("page"), review.checks.first() + 1},
+                         {QStringLiteral("text"), verifiedText}}});
         return;
     }
     startDocumentTask([approved = review](const QString &database, const auto &) {

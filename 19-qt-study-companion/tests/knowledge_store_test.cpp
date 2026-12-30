@@ -35,6 +35,7 @@ class KnowledgeStoreTest : public QObject
 
 private slots:
     void resumesOcrAfterReopenAndRecoversFromWriteFailure();
+    void confirmsOcrBatchesOutOfOrderAndRollsBackOnFailure();
     void searchFindsShortTermsAndSemanticMatches();
     void conflictLookupUsesOnlyReturnedBlocks();
     void searchWithLargeCollection();
@@ -158,6 +159,63 @@ void KnowledgeStoreTest::searchFindsShortTermsAndSemanticMatches()
     QCOMPARE(results.size(), 1);
     QCOMPARE(results.first().document, QStringLiteral("迁移手册.txt"));
     QVERIFY(store.search(QStringLiteral("unrelatedterm"), 4, QStringLiteral("other"), embedding).isEmpty());
+}
+
+void KnowledgeStoreTest::confirmsOcrBatchesOutOfOrderAndRollsBackOnFailure()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("knowledge.sqlite3"));
+    const DocumentImport::Review initial{QStringLiteral("batch.pdf"), QString(64, u'e'),
+        {QStringLiteral("draft one"), QStringLiteral("draft two"), {},
+         QStringLiteral("draft four"), QStringLiteral("draft five")},
+        {0, 1, 3, 4}, 5, {{3, QStringLiteral("PDF reference")}}, true};
+    const QHash<int, QString> later{{3, QStringLiteral("verified FOURPAGE817")},
+                                   {4, QStringLiteral("verified FIVEPAGE193")}};
+    qint64 id = 0;
+    {
+        KnowledgeStore store;
+        QVERIFY(store.open(path));
+        QVERIFY(store.addDocumentReview(initial));
+        const auto drafts = store.documentReviews();
+        QVERIFY(drafts && drafts->size() == 1);
+        id = drafts->first().id;
+        QVERIFY(store.confirmDocumentReviewPage(id, 0, QStringLiteral("previously verified one")));
+        QVERIFY(!store.confirmDocumentReviewPages(id, {{0, QStringLiteral("stale one")}, {4, later.value(4)}}));
+
+        FixtureDatabase writer(path);
+        QVERIFY(writer.db.open());
+        QSqlQuery query(writer.db);
+        QVERIFY(query.exec(QStringLiteral("CREATE TRIGGER fail_second_confirmation AFTER UPDATE ON document_review_pages "
+            "WHEN (SELECT COUNT(*) FROM document_review_pages WHERE review_id=NEW.review_id AND needs_review=1)=1 "
+            "BEGIN SELECT RAISE(ABORT,'second page'); END")));
+        QVERIFY(!store.confirmDocumentReviewPages(id, later));
+        const auto unchanged = store.documentReviews();
+        QVERIFY(unchanged && unchanged->size() == 1);
+        QCOMPARE(unchanged->first().checks, (QList<int>{1, 3, 4}));
+        QCOMPARE(unchanged->first().pages.first(), QStringLiteral("previously verified one"));
+        QCOMPARE(unchanged->first().pages.at(3), initial.pages.at(3));
+        QCOMPARE(unchanged->first().pages.at(4), initial.pages.at(4));
+        QCOMPARE(unchanged->first().selectableText.value(3), QStringLiteral("PDF reference"));
+        QVERIFY(query.exec(QStringLiteral("DROP TRIGGER fail_second_confirmation")));
+        QVERIFY(store.confirmDocumentReviewPages(id, later));
+        QVERIFY(store.keywordDocuments({}).isEmpty());
+    }
+    {
+        KnowledgeStore store;
+        QVERIFY(store.open(path));
+        const auto pending = store.documentReviews();
+        QVERIFY(pending && pending->size() == 1);
+        QCOMPARE(pending->first().checks, QList<int>{1});
+        QVERIFY(pending->first().selectableText.isEmpty());
+        QVERIFY(store.confirmDocumentReviewPages(id, {{1, QStringLiteral("verified two")}}));
+        const auto approved = store.documentReviews();
+        QVERIFY(approved && approved->size() == 1 && approved->first().checks.isEmpty());
+        QVERIFY(store.learnReviewedDocument(approved->first()).saved);
+        const auto blocks = store.search(QStringLiteral("FIVEPAGE193"), 4);
+        QVERIFY(!blocks.isEmpty());
+        QCOMPARE(blocks.first().page, 5);
+    }
 }
 
 void KnowledgeStoreTest::searchWithLargeCollection()

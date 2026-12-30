@@ -629,16 +629,38 @@ bool KnowledgeStore::addDocumentReview(const DocumentImport::Review &review)
 
 bool KnowledgeStore::confirmDocumentReviewPage(qint64 id, int page, const QString &text)
 {
-    QSqlQuery query(m_db);
-    if (!m_ready || !query.prepare(QStringLiteral("UPDATE document_review_pages SET body=?,needs_review=0,reference_text=NULL "
-            "WHERE review_id=? AND page_index=? AND page_index=(SELECT MIN(page_index) FROM document_review_pages "
-            "WHERE review_id=? AND needs_review=1)")))
+    return saveDocumentReviewPages(id, {{page, text}}, true);
+}
+
+bool KnowledgeStore::confirmDocumentReviewPages(qint64 id, const QHash<int, QString> &pages)
+{
+    return saveDocumentReviewPages(id, pages, false);
+}
+
+bool KnowledgeStore::saveDocumentReviewPages(qint64 id, const QHash<int, QString> &pages, bool firstOnly)
+{
+    if (!m_ready || pages.isEmpty() || !m_db.transaction())
         return false;
-    query.addBindValue(text);
-    query.addBindValue(id);
-    query.addBindValue(page);
-    query.addBindValue(id);
-    return query.exec() && query.numRowsAffected() == 1;
+    const auto fail = [this] { m_db.rollback(); return false; };
+    QSqlQuery query(m_db);
+    if (!query.prepare(QStringLiteral("UPDATE document_review_pages SET body=?,needs_review=0,reference_text=NULL "
+            "WHERE review_id=? AND page_index=? AND needs_review=1 "
+            "AND (?=0 OR page_index=(SELECT MIN(page_index) FROM document_review_pages "
+            "WHERE review_id=? AND needs_review=1))")))
+        return fail();
+    for (auto page = pages.cbegin(); page != pages.cend(); ++page) {
+        query.bindValue(0, page.value());
+        query.bindValue(1, id);
+        query.bindValue(2, page.key());
+        query.bindValue(3, firstOnly);
+        query.bindValue(4, id);
+        if (!query.exec() || query.numRowsAffected() != 1) {
+            query.finish();
+            return fail();
+        }
+        query.finish();
+    }
+    return m_db.commit() ? true : fail();
 }
 
 bool KnowledgeStore::removeDocumentReview(qint64 id, bool confirmedOnly)

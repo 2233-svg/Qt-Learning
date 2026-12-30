@@ -248,6 +248,8 @@ public:
     QString documentImportStatus() const;
     int documentImportPercent() const;
     QVariantMap documentReview() const;
+    Q_INVOKABLE QVariantList documentReviewBatch(const QString &id, int startPage, int count) const;
+    Q_INVOKABLE bool confirmDocumentReviewBatch(const QString &id, const QVariantList &pages);
     Q_INVOKABLE void confirmDocumentReview(const QString &verifiedText);
     Q_INVOKABLE void discardDocumentReview();
     Q_INVOKABLE bool learnDocumentFiles(const QVariantList &paths);

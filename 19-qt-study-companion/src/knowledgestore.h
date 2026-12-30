@@ -45,6 +45,7 @@ public:
     std::optional<QList<DocumentImport::Review>> documentReviews() const;
     bool addDocumentReview(const DocumentImport::Review &review);
     bool confirmDocumentReviewPage(qint64 id, int page, const QString &text);
+    bool confirmDocumentReviewPages(qint64 id, const QHash<int, QString> &pages);
     bool discardDocumentReview(qint64 id);
     KnowledgeImport learn(const QString &name, const QString &text, int pages = 0,
                           const QString &sourceHash = {}, bool pdfImagesChecked = false);
@@ -84,6 +85,7 @@ public:
                          const QList<QVector<float>> &vectors);
 
 private:
+    bool saveDocumentReviewPages(qint64 id, const QHash<int, QString> &pages, bool firstOnly);
     void close();
     bool removeDocumentReview(qint64 id, bool confirmedOnly);
     KnowledgeImport learnDocument(const QString &name, const QString &text, int pages,
