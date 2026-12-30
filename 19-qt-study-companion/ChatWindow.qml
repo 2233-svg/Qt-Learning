@@ -22,6 +22,14 @@ Window {
     property bool agentPanelExpanded: false
     property int currentPage: 0
     property var selectedAttachments: []
+    onCurrentPageChanged: updateLearningActivity()
+    onVisibleChanged: updateLearningActivity()
+    onActiveChanged: updateLearningActivity()
+
+    function updateLearningActivity() {
+        if (companion)
+            companion.setLearningPageVisible(visible && active && currentPage === 4)
+    }
 
     function present() {
         show()
@@ -35,12 +43,11 @@ Window {
     }
 
     function send() {
-        if (!companion.configured) {
-            settingsRequested()
-            return
-        }
-        const input = composer.text.trim() + attachmentPrompt()
-        if (companion.sendMessage(input)) {
+        const learning = selectedAttachments.length > 0
+        const sent = learning
+            ? companion.learnChatAttachments(selectedAttachments.map(item => item.path), composer.text.trim())
+            : companion.sendMessage(composer.text.trim())
+        if (sent) {
             composer.clear()
             selectedAttachments = []
         }
@@ -250,6 +257,12 @@ Window {
                     text: "Token 用量"
                     onClicked: chatWindow.currentPage = 3
                 }
+                PaperButton {
+                    Layout.fillWidth: true
+                    quiet: chatWindow.currentPage !== 4
+                    text: "知识库"
+                    onClicked: chatWindow.currentPage = 4
+                }
 
                 Item { Layout.fillHeight: true }
 
@@ -389,7 +402,8 @@ Window {
                         id: row
                         required property int index
                         required property var modelData
-                        readonly property bool own: modelData.kind === "user"
+                        readonly property bool own: modelData.kind === "user" || modelData.kind === "local-user"
+                        readonly property bool localText: modelData.kind === "local-user" || modelData.kind === "local-assistant"
                         readonly property bool note: modelData.kind === "note"
                         readonly property string reasoning: String(modelData.reasoning || "")
                         readonly property string reasoningKey: String(modelData.time || "")
@@ -470,7 +484,7 @@ Window {
                                     id: body
                                     Layout.fillWidth: true
                                     text: row.modelData.text
-                                    textFormat: TextEdit.MarkdownText
+                                    textFormat: row.localText ? TextEdit.PlainText : TextEdit.MarkdownText
                                     readOnly: true
                                     selectByMouse: true
                                     wrapMode: TextEdit.Wrap
@@ -1716,6 +1730,9 @@ Window {
 
                 Item { Layout.fillHeight: true }
             }
+            LearningPage {
+                companion: chatWindow.companion
+            }
         }
         }
     }
@@ -1723,8 +1740,7 @@ Window {
     Connections {
         target: chatWindow.companion
         function onAgentChanged() {
-            if (chatWindow.companion.agentBusy
-                    || chatWindow.companion.agentEvents.length > 0) {
+            if (chatWindow.companion.agentBusy && chatWindow.currentPage !== 4) {
                 chatWindow.currentPage = 0
                 chatWindow.agentPanelExpanded = true
             }

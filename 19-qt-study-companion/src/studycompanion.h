@@ -10,6 +10,8 @@
 #include <QProcess>
 #include <QSqlDatabase>
 #include <QSettings>
+#include "knowledgestore.h"
+#include "localembeddings.h"
 #include <QStringList>
 #include <QTimer>
 #include <QVariantList>
@@ -92,6 +94,18 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString agentWorkspace READ agentWorkspace NOTIFY agentChanged)
     Q_PROPERTY(QString chatDatabasePath READ chatDatabasePath CONSTANT)
     Q_PROPERTY(QVariantList memories READ memories NOTIFY memoriesChanged)
+    Q_PROPERTY(bool knowledgeReady READ knowledgeReady NOTIFY knowledgeChanged)
+    Q_PROPERTY(QVariantMap growthProfile READ growthProfile NOTIFY knowledgeChanged)
+    Q_PROPERTY(QVariantList knowledgeConflicts READ knowledgeConflicts NOTIFY knowledgeChanged)
+    Q_PROPERTY(QVariantList knowledgeEvidence READ knowledgeEvidence NOTIFY knowledgeChanged)
+    Q_PROPERTY(QVariantList relationshipChanges READ relationshipChanges NOTIFY knowledgeChanged)
+    Q_PROPERTY(QVariantList learningPatches READ learningPatches NOTIFY knowledgeChanged)
+    Q_PROPERTY(QVariantMap learningSuggestion READ learningSuggestion NOTIFY learningSuggestionChanged)
+    Q_PROPERTY(bool learningPrompts READ learningPrompts WRITE setLearningPrompts NOTIFY learningSuggestionChanged)
+    Q_PROPERTY(bool doNotDisturb READ doNotDisturb WRITE setDoNotDisturb NOTIFY quietModeChanged)
+    Q_PROPERTY(bool localKnowledgeOnly READ localKnowledgeOnly WRITE setLocalKnowledgeOnly NOTIFY knowledgeChanged)
+    Q_PROPERTY(QString embeddingModel READ embeddingModel NOTIFY knowledgeChanged)
+    Q_PROPERTY(QString embeddingStatus READ embeddingStatus NOTIFY knowledgeChanged)
 
 public:
     enum ReplyStage { NoReply, Thinking, Writing, Answered, Failed, Canceled };
@@ -200,6 +214,37 @@ public:
     Q_INVOKABLE QString backupChatDatabase();
     Q_INVOKABLE QString restoreChatDatabase();
     Q_INVOKABLE QString migratePersonalAssets();
+    Q_INVOKABLE QString learnDocumentFiles(const QVariantList &paths);
+    Q_INVOKABLE bool learnChatAttachments(const QVariantList &paths, const QString &request);
+    Q_INVOKABLE QString learnDocumentText(const QString &name, const QString &text);
+    Q_INVOKABLE QString askKnowledge(const QString &question);
+    Q_INVOKABLE QString resolveKnowledgeConflict(qint64 id, bool useNew);
+    Q_INVOKABLE QString startKnowledgeQuiz();
+    Q_INVOKABLE QString finishKnowledgeQuiz(const QString &answers);
+    Q_INVOKABLE QString rateKnowledgeQuiz(bool correct);
+    Q_INVOKABLE QString declineKnowledgeQuiz();
+    Q_INVOKABLE QString consolidateKnowledge();
+    Q_INVOKABLE QString configureLocalEmbeddings(const QString &model);
+    Q_INVOKABLE QString rememberRelationship(const QString &kind, const QString &content);
+    Q_INVOKABLE QString resolveRelationshipChange(qint64 id, bool accept);
+    Q_INVOKABLE void setLearningPageVisible(bool visible);
+    Q_INVOKABLE QString answerLearningSuggestion(bool accept);
+    bool knowledgeReady() const;
+    QVariantMap growthProfile() const;
+    QVariantList knowledgeConflicts() const;
+    QVariantList knowledgeEvidence() const;
+    QVariantList relationshipChanges() const;
+    QVariantList learningPatches() const;
+    QVariantMap learningSuggestion() const;
+    bool learningPrompts() const;
+    void setLearningPrompts(bool enabled);
+    bool doNotDisturb() const;
+    void setDoNotDisturb(bool enabled);
+    bool localKnowledgeOnly() const;
+    void setLocalKnowledgeOnly(bool enabled);
+    QString embeddingModel() const;
+    QString embeddingStatus() const;
+    bool mayInterrupt() const;
     Q_INVOKABLE void startVoiceInput();
     Q_INVOKABLE void stopVoiceInput();
     Q_INVOKABLE void speakText(const QString &text);
@@ -221,6 +266,10 @@ public:
     Q_INVOKABLE void requestReview();
 
 signals:
+    void knowledgeChanged();
+    void knowledgeAnswerReady(const QString &answer);
+    void learningSuggestionChanged();
+    void quietModeChanged();
     void settingsChanged();
     void modelConnectionChanged();
     void modelProvidersChanged();
@@ -253,6 +302,17 @@ signals:
     void resetPositionRequested();
 
 private:
+    void initializeKnowledge();
+    QVariantMap callLearningTool(const QString &name, const QVariantMap &arguments = {});
+    void refreshLearningSuggestion();
+    void observeLearningInteraction(const QString &input);
+    bool handleLearningMessage(const QString &input);
+    static bool isProjectMaintenanceRequest(const QString &input);
+    void indexMoreEmbeddings();
+    QString activeEmbeddingModel() const;
+    void cancelKnowledgeSearch();
+    void showLocalReply(const QString &input, const QString &answer);
+    QString knowledgeAnswer(const QString &question, const QList<KnowledgeBlock> &blocks);
     bool send(const QString &input, bool newBubble);
     void append(const QString &kind, const QString &text, const QString &reasoning = {});
     void setError(const QString &reason);
@@ -296,6 +356,23 @@ private:
     void refreshOfficialVoice();
 
     QSettings m_settings;
+    KnowledgeStore m_knowledge;
+    QNetworkAccessManager m_embeddingNetwork;
+    LocalEmbeddings m_bundledEmbeddings;
+    QPointer<QNetworkReply> m_knowledgeReply;
+    QString m_embeddingStatus;
+    bool m_embeddingIndexing = false;
+    bool m_knowledgeQueryPending = false;
+    quint64 m_knowledgeQuerySerial = 0;
+    bool m_lastKnowledgeReply = false;
+    QString m_lastKnowledgeQuestion;
+    QList<KnowledgeBlock> m_lastKnowledgeBlocks;
+    QList<KnowledgeBlock> m_quizBlocks;
+    QStringList m_quizAnswers;
+    bool m_quizRevealed = false;
+    bool m_learningPageVisible = false;
+    QVariantMap m_learningSuggestion;
+    QString m_lastOrdinaryQuestion;
     QSqlDatabase m_chatDatabase;
     QString m_chatDatabaseConnectionName;
     QString m_chatDatabaseFilePath;
@@ -326,6 +403,7 @@ private:
     QVariantList m_requestContext;
     QJsonArray m_history;
     QString m_pendingInput;
+    bool m_pendingUserInput = false;
     QString m_retryInput;
     QString m_chatError;
     ReplyStage m_replyStage = NoReply;

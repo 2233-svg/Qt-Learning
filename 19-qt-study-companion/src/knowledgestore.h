@@ -1,0 +1,77 @@
+#pragma once
+
+#include <QSqlDatabase>
+#include <QStringList>
+#include <QVariantList>
+#include <QVector>
+
+struct KnowledgeBlock {
+    qint64 id = 0;
+    QString document;
+    QString heading;
+    QString text;
+    QString summary;
+    QStringList keywords;
+    int firstLine = 0;
+    int lastLine = 0;
+    int confidence = 0;
+    double score = 0;
+};
+
+struct KnowledgeImport {
+    bool saved = false;
+    bool duplicate = false;
+    int blocks = 0;
+    int conflicts = 0;
+    QStringList topics;
+};
+
+enum class RelationshipResult { Unavailable, AlreadyKnown, Saved, NeedsConfirmation, Suppressed };
+
+class KnowledgeStore final
+{
+public:
+    ~KnowledgeStore();
+    bool open(const QString &path);
+    bool ready() const;
+    KnowledgeImport learn(const QString &name, const QString &text);
+    QList<KnowledgeBlock> search(const QString &question, int limit,
+                                 const QString &model = {}, const QVector<float> &embedding = {}) const;
+    QVariantList conflicts() const;
+    QList<KnowledgeBlock> recentBlocks(int limit) const;
+    QVariantMap correctionFor(const QString &question) const;
+    QVariantMap factFor(const QString &question) const;
+    bool recordAttention(const QString &topic);
+    bool resolveConflict(qint64 id, bool useNew);
+    RelationshipResult proposeRelationship(const QString &kind, const QString &content,
+                                           const QString &source, bool explicitPreference);
+    bool observeRelationship(const QString &signal, const QString &kind, const QString &candidate,
+                             const QString &context);
+    QVariantList relationshipChanges() const;
+    QVariantList memoryPatches(int limit = 20) const;
+    bool resolveRelationship(qint64 id, bool accept);
+    bool offerInteraction(const QString &kind, const QString &context, int cooldownHours);
+    bool recordInteractionFeedback(const QString &kind, bool accepted, int cooldownHours);
+    bool correct(const QString &question, const QString &answer, const QList<KnowledgeBlock> &blocks);
+    bool reinforce(const QList<KnowledgeBlock> &blocks, const QString &source);
+    bool remember(const QString &layer, const QString &type, const QString &text,
+                  const QString &source, int confidence);
+    QStringList memories(const QString &layer, const QString &type = {}, int limit = 6) const;
+    bool logEvent(const QString &kind, const QString &detail);
+    bool adjustConfidence(qint64 block, int delta, const QString &reason);
+    void markUsed(const QList<KnowledgeBlock> &blocks);
+    bool consolidate();
+    QVariantMap growth() const;
+    QString setting(const QString &key) const;
+    bool setSetting(const QString &key, const QString &value);
+    QList<KnowledgeBlock> needsEmbedding(const QString &model) const;
+    bool writeEmbedding(qint64 block, const QString &model, const QVector<float> &embedding);
+
+private:
+    void close();
+    bool addMemoryPatch(const QString &layer, const QString &type, const QString &before,
+                        const QString &after, const QString &reason);
+    QSqlDatabase m_db;
+    QString m_connection;
+    bool m_ready = false;
+};

@@ -13,6 +13,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QHostAddress>
+#include <QNetworkReply>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QScreen>
@@ -198,6 +200,7 @@ StudyCompanion::StudyCompanion(QObject *parent)
     m_chatDatabaseConnectionName = QStringLiteral("StudyCompanionChat_%1")
         .arg(QCoreApplication::applicationPid());
     initializeChatDatabase();
+    initializeKnowledge();
     const QString workspace = projectDirectory();
     if (!m_agentThreadId.isEmpty() && !workspace.isEmpty()
         && QDir::cleanPath(m_agentWorkspace) == QDir::cleanPath(workspace)
@@ -879,7 +882,7 @@ int StudyCompanion::outputTokens() const { return m_outputTokens; }
 int StudyCompanion::totalInputTokens() const { return m_totalInputTokens; }
 int StudyCompanion::totalOutputTokens() const { return m_totalOutputTokens; }
 bool StudyCompanion::usageEstimated() const { return m_usageEstimated; }
-bool StudyCompanion::busy() const { return m_client.busy() || m_agentBusy; }
+bool StudyCompanion::busy() const { return m_client.busy() || m_agentBusy || m_knowledgeQueryPending; }
 QString StudyCompanion::chatError() const { return m_chatError; }
 bool StudyCompanion::canRetry() const { return !m_retryInput.isEmpty(); }
 StudyCompanion::ReplyStage StudyCompanion::replyStage() const { return m_replyStage; }
@@ -1447,6 +1450,7 @@ void StudyCompanion::setGameCompanionMode(bool enabled)
     m_gameCompanionMode = enabled;
     m_settings.setValue(QStringLiteral("pet/gameCompanionMode"), enabled);
     emit gameCompanionModeChanged();
+    refreshLearningSuggestion();
 }
 
 void StudyCompanion::setAvatarSize(int percent)
@@ -1459,13 +1463,21 @@ void StudyCompanion::setAvatarSize(int percent)
     emit avatarSizeChanged();
 }
 
+bool StudyCompanion::isProjectMaintenanceRequest(const QString &input)
+{
+    static const QRegularExpression maintenanceTask(
+        QStringLiteral("^(?:请|麻烦)?(?:帮我)?(?:自我维护|维护项目|修改项目|新增功能|添加.{0,4}功能|加个功能|修复项目|改一下项目|改一下代码|帮我改|帮我实现|请实现|直接改代码)"));
+    return maintenanceTask.match(input).hasMatch();
+}
+
 bool StudyCompanion::sendMessage(const QString &text)
 {
     const QString input = text.trimmed();
     if (input.isEmpty() || busy())
         return false;
-    if (rememberPreference(input))
+    if (input.contains(u'\n') && handleLearningMessage(input))
         return true;
+    observeLearningInteraction(input);
 
     static const QRegularExpression voiceTask(
         QStringLiteral("(?:训练|学习|克隆|拟合).{0,8}(?:音色|声音)|(?:音色|声音).{0,8}(?:训练|学习|克隆|拟合)"));
@@ -1476,10 +1488,16 @@ bool StudyCompanion::sendMessage(const QString &text)
         return true;
     }
 
-    static const QRegularExpression maintenanceTask(
-        QStringLiteral("(?:自我维护|维护项目|修改项目|新增功能|添加.{0,4}功能|加个功能|修复项目|改一下项目|改一下代码|帮我改|帮我实现|请实现|直接改代码)"));
-    if (maintenanceTask.match(input).hasMatch())
+    if (isProjectMaintenanceRequest(input))
         return startSelfMaintenance(input, true);
+    if (handleLearningMessage(input) || rememberPreference(input))
+        return true;
+    m_lastKnowledgeReply = false;
+    if (!m_lastKnowledgeBlocks.isEmpty()) {
+        m_lastKnowledgeBlocks.clear();
+        emit knowledgeChanged();
+    }
+    m_lastKnowledgeQuestion.clear();
     return send(input, true);
 }
 
@@ -1487,6 +1505,8 @@ void StudyCompanion::cancelReply()
 {
     if (m_agentBusy)
         cancelAgentTask();
+    else if (m_knowledgeQueryPending)
+        cancelKnowledgeSearch();
     else
         m_client.cancel();
 }
@@ -1705,7 +1725,7 @@ bool StudyCompanion::rememberPreference(const QString &request)
 
 bool StudyCompanion::startSelfMaintenance(const QString &request, bool newBubble, bool resume)
 {
-    if (request.isEmpty() || m_client.busy() || m_agentBusy)
+    if (request.isEmpty() || busy())
         return false;
     if (resume && !canResumeAgent()) {
         setError(tr("上次 Agent 会话标识无效，请先开启一个新任务。"));
@@ -2197,6 +2217,8 @@ void StudyCompanion::finishAgentTask(int exitCode, QProcess::ExitStatus status)
         }
     } else if (exitCode == 0 && status == QProcess::NormalExit) {
         m_agentStatus = tr("本机 Agent 任务已完成。");
+        if (m_agentTaskMode == QStringLiteral("maintenance"))
+            m_knowledge.logEvent(QStringLiteral("project"), tr("完成了一项本机项目维护任务"));
         const QString result = m_agentMessage.isEmpty()
             ? m_agentStatus : sanitizeForDisplay(m_agentMessage);
         if (sameCharacter)
@@ -2274,7 +2296,7 @@ void StudyCompanion::exportChat()
     for (const auto &entry : m_chat) {
         const auto item = entry.toMap();
         const QString kind = item.value(QStringLiteral("kind")).toString();
-        const QString label = kind == QStringLiteral("user") ? tr("你")
+        const QString label = kind == QStringLiteral("user") || kind == QStringLiteral("local-user") ? tr("你")
             : kind == QStringLiteral("note") ? tr("记录") : characterName();
         stream << "## " << label << "\n\n";
         const QString reasoning = item.value(QStringLiteral("reasoning")).toString();
@@ -2312,11 +2334,21 @@ bool StudyCompanion::send(const QString &input, bool newBubble)
         "普通提问、开放问题、闲聊和无法可靠判断对错时用 neutral。纠错时说明哪一步需要改以及怎么改。");
     QJsonArray messages{message(QStringLiteral("system"), persona()),
                         message(QStringLiteral("system"), feedbackInstructions)};
-    const QStringList memories = m_settings.value(memoryKey(m_characterId)).toStringList();
-    if (!memories.isEmpty())
-        messages.append(message(QStringLiteral("system"),
-            tr("从以往交流中记住的用户偏好。仅在相关时遵循，不要复述这段记忆：\n- %1")
-                .arg(memories.join(QStringLiteral("\n- ")))));
+    QFile behavior(QStringLiteral(":/assets/companion-behavior.txt"));
+    if (behavior.open(QIODevice::ReadOnly))
+        messages.prepend(message(QStringLiteral("system"), QString::fromUtf8(behavior.readAll())));
+    const auto endpoint = ModelClient::endpointFor(m_baseUrl);
+    if (endpoint.host().compare(QStringLiteral("localhost"), Qt::CaseInsensitive) == 0
+        || QHostAddress(endpoint.host()).isLoopback()) {
+        QStringList localPreferences = m_settings.value(memoryKey(m_characterId)).toStringList();
+        for (const QString &kind : {QStringLiteral("name"), QStringLiteral("tone"), QStringLiteral("schedule"),
+                                    QStringLiteral("taboo"), QStringLiteral("reminder")})
+            localPreferences += m_knowledge.memories(QStringLiteral("relation"), kind, 1);
+        localPreferences += m_knowledge.memories(QStringLiteral("structured"), QStringLiteral("preference"));
+        if (!localPreferences.isEmpty())
+            messages.append(message(QStringLiteral("system"), tr("用户明确表达的互动偏好，仅在相关时使用：\n%1")
+                .arg(localPreferences.join(u'\n'))));
+    }
     for (const auto &entry : m_history)
         messages.append(entry);
     messages.append(message(QStringLiteral("user"), input));
@@ -2333,6 +2365,7 @@ bool StudyCompanion::send(const QString &input, bool newBubble)
     saveConversation(m_characterId);
 
     m_pendingInput = input;
+    m_pendingUserInput = newBubble;
     m_retryInput.clear();
     clearLiveReasoning();
     setError({});
@@ -2340,7 +2373,7 @@ bool StudyCompanion::send(const QString &input, bool newBubble)
         append(QStringLiteral("user"), input);
     m_publicPrefix.clear();
     setReplyFeedback(Thinking);
-    m_client.send(ModelClient::endpointFor(m_baseUrl), m_model, m_apiKey, messages, m_reasoningEffort);
+    m_client.send(endpoint, m_model, m_apiKey, messages, m_reasoningEffort);
     return true;
 }
 
@@ -2353,6 +2386,8 @@ void StudyCompanion::finishReply(const QString &text)
         failReply(tr("模型没有返回正文，请重试。"), false);
         return;
     }
+    if (m_pendingUserInput)
+        m_lastOrdinaryQuestion = m_pendingInput.left(400);
     answer = redactedText(answer, m_apiKey);
     QString reasoning = sanitizeForDisplay(m_liveReasoning);
     if (reasoning.size() >= MaxReasoningChars)
@@ -2445,6 +2480,7 @@ void StudyCompanion::startFocus(const QString &goal, int minutes)
     m_remainingSeconds = m_totalSeconds;
     m_focusDeadline = QDateTime::currentDateTimeUtc().addSecs(m_totalSeconds);
     m_focusTimer.start();
+    refreshLearningSuggestion();
     emit focusChanged();
     emit focusStarted();
 }
@@ -2455,6 +2491,7 @@ void StudyCompanion::stopFocus()
     m_focusDeadline = {};
     m_remainingSeconds = 0;
     m_totalSeconds = 0;
+    refreshLearningSuggestion();
     emit focusChanged();
 }
 
@@ -2472,13 +2509,20 @@ void StudyCompanion::tick()
 
     m_reviewGoal = m_focusGoal;
     m_reviewPending = true;
+    callLearningTool(QStringLiteral("log_event"), {{QStringLiteral("event_type"), QStringLiteral("focus")},
+        {QStringLiteral("content"), tr("完成了一轮专注")}});
+    const auto reminderPreference = m_knowledge.memories(QStringLiteral("relation"), QStringLiteral("reminder"), 1).value(0);
+    static const QRegularExpression noReminder(QStringLiteral("不希望|不接受|不要|别|减少"));
+    const bool notifyWhenFinished = !doNotDisturb() && !gameCompanionMode()
+        && !noReminder.match(reminderPreference).hasMatch();
     stopFocus();
     const QString reminder = m_reviewGoal.isEmpty()
         ? tr("专注时间到了，起来休息一下吧。")
         : tr("「%1」的专注时间到了，起来休息一下吧。").arg(m_reviewGoal);
     append(QStringLiteral("note"), reminder);
-    emit focusFinished();
-    if (configured() && !busy())
+    if (notifyWhenFinished && mayInterrupt())
+        emit focusFinished();
+    if (notifyWhenFinished && mayInterrupt() && configured() && !busy() && !localKnowledgeOnly())
         requestReview();
 }
 

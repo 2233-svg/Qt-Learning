@@ -1,0 +1,899 @@
+#include "knowledgestore.h"
+
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QRegularExpression>
+#include <QSet>
+#include <QSqlQuery>
+#include <QUuid>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace
+{
+QString now()
+{
+    return QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+}
+
+QString digest(const QString &text)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256).toHex());
+}
+
+bool exec(const QSqlDatabase &db, const QString &sql, const QVariantList &values = {})
+{
+    QSqlQuery query(db);
+    if (!query.prepare(sql))
+        return false;
+    for (const auto &value : values)
+        query.addBindValue(value);
+    return query.exec();
+}
+
+QHash<QString, int> terms(const QString &input)
+{
+    static const QRegularExpression token(QStringLiteral(R"([\p{Han}]+|[a-z0-9][a-z0-9_+.#-]*)"),
+                                          QRegularExpression::UseUnicodePropertiesOption);
+    static const QSet<QString> stop{QStringLiteral("请问"), QStringLiteral("什么"), QStringLiteral("怎么"),
+        QStringLiteral("如何"), QStringLiteral("知道"), QStringLiteral("文档"), QStringLiteral("一下"),
+        QStringLiteral("告诉"), QStringLiteral("哪些"), QStringLiteral("是不是"), QStringLiteral("的"),
+        QStringLiteral("吗"), QStringLiteral("呢"), QStringLiteral("请"), QStringLiteral("什么是"),
+        QStringLiteral("你"), QStringLiteral("我"), QStringLiteral("the"), QStringLiteral("what"),
+        QStringLiteral("this"), QStringLiteral("how"), QStringLiteral("and"), QStringLiteral("is"),
+        QStringLiteral("where"), QStringLiteral("when"), QStringLiteral("a"), QStringLiteral("of")};
+    QHash<QString, int> result;
+    auto matches = token.globalMatch(input.toLower());
+    while (matches.hasNext()) {
+        const QString word = matches.next().captured();
+        if (word.isEmpty())
+            continue;
+        const bool chinese = word.front().script() == QChar::Script_Han;
+        if (!chinese) {
+            if (!stop.contains(word))
+                ++result[word];
+            continue;
+        }
+        for (int length = 2; length >= 1; --length) {
+            for (qsizetype start = 0; start + length <= word.size(); ++start) {
+                const QString term = word.mid(start, length);
+                if (!stop.contains(term))
+                    ++result[term];
+            }
+        }
+    }
+    return result;
+}
+
+QStringList keywords(const QString &text)
+{
+    const auto frequencies = terms(text);
+    QStringList rank = frequencies.keys();
+    std::sort(rank.begin(), rank.end(), [&frequencies](const QString &a, const QString &b) {
+        const int scoreA = frequencies.value(a) * qMin(4, int(a.size()));
+        const int scoreB = frequencies.value(b) * qMin(4, int(b.size()));
+        return scoreA == scoreB ? a < b : scoreA > scoreB;
+    });
+    return rank.mid(0, 8);
+}
+
+QVector<float> localVector(const QHash<QString, int> &features)
+{
+    QVector<float> vector(256, 0.0f);
+    for (auto it = features.constBegin(); it != features.constEnd(); ++it) {
+        const auto hash = QCryptographicHash::hash(it.key().toUtf8(), QCryptographicHash::Sha256);
+        const auto slot = static_cast<unsigned char>(hash[0]);
+        const float weight = it.key().size() > 1 ? 1.0f : 0.22f;
+        vector[slot] += (hash[1] & 1 ? weight : -weight) * std::sqrt(float(it.value()));
+    }
+    return vector;
+}
+
+QByteArray vectorBytes(const QVector<float> &vector)
+{
+    return QByteArray(reinterpret_cast<const char *>(vector.constData()), vector.size() * sizeof(float));
+}
+
+double cosine(const QVector<float> &a, const QByteArray &blob)
+{
+    if (a.isEmpty() || blob.size() != a.size() * qsizetype(sizeof(float)))
+        return 0.0;
+    double dot = 0, aa = 0, bb = 0;
+    for (qsizetype i = 0; i < a.size(); ++i) {
+        float b;
+        std::memcpy(&b, blob.constData() + i * sizeof(float), sizeof(float));
+        if (!std::isfinite(b) || !std::isfinite(a[i]))
+            return 0.0;
+        dot += a[i] * b;
+        aa += a[i] * a[i];
+        bb += b * b;
+    }
+    return aa > 0 && bb > 0 ? dot / std::sqrt(aa * bb) : 0.0;
+}
+
+QString summary(const QString &text)
+{
+    const QString line = text.simplified();
+    static const QRegularExpression sentence(QStringLiteral(R"([。！？!?；;]|\.(?=\s|$))"));
+    const auto end = sentence.match(line);
+    if (end.hasMatch() && end.capturedEnd() <= 220)
+        return line.left(end.capturedEnd());
+    return line.size() <= 220 ? line : line.left(219) + u'…';
+}
+
+QList<KnowledgeBlock> splitDocument(const QString &name, QString source)
+{
+    source.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    source.replace(u'\r', u'\n');
+    const QStringList lines = source.split(u'\n');
+    static const QRegularExpression headingPattern(QStringLiteral(R"(^\s{0,3}#{1,6}\s+(.+)$)"));
+    static const QRegularExpression sentenceBoundary(QStringLiteral(R"((?<=[。！？!?])|(?<=\.)\s+)"));
+    QList<KnowledgeBlock> blocks;
+    QString heading = QFileInfo(name).completeBaseName();
+    QString pending;
+    int first = 1, last = 1;
+    const auto flush = [&] {
+        const QString text = pending.trimmed();
+        if (!text.isEmpty())
+            blocks.append({0, name, heading, text, summary(text), keywords(text), first, last});
+        pending.clear();
+    };
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        const auto match = headingPattern.match(lines[i]);
+        if (match.hasMatch()) {
+            flush();
+            heading = match.captured(1).trimmed();
+            continue;
+        }
+        if (lines[i].trimmed().isEmpty()) {
+            flush();
+            continue;
+        }
+        const auto sentences = lines[i].size() > 1400 ? lines[i].split(sentenceBoundary) : QStringList{lines[i]};
+        QStringList parts;
+        for (const auto &sentence : sentences) {
+            for (qsizetype start = 0; start < sentence.size();) {
+                qsizetype length = qMin(qsizetype(1400), sentence.size() - start);
+                if (sentence[start + length - 1].isHighSurrogate() && start + length < sentence.size())
+                    --length;
+                parts.append(sentence.mid(start, length));
+                start += length;
+            }
+        }
+        for (const QString &part : parts) {
+            if (!pending.isEmpty() && pending.size() + part.size() > 1400)
+                flush();
+            if (pending.isEmpty())
+                first = int(i) + 1;
+            else
+                pending += parts.size() == 1 ? u'\n' : u' ';
+            pending += part;
+            last = int(i) + 1;
+        }
+    }
+    flush();
+    return blocks;
+}
+
+bool possibleConflict(const QString &a, const QString &b)
+{
+    static const QRegularExpression number(QStringLiteral(R"(\d+(?:\.\d+)?\s*(?:GB|MB|ms|%|天|秒|分钟|小时|次|元|个|条)?)"));
+    static const QRegularExpression negative(QStringLiteral(R"(禁止|不允许|不能|不得|无需|不必|不支持|\bnot\b|\bnever\b)"),
+                                             QRegularExpression::CaseInsensitiveOption);
+    const auto numbers = [](const QString &value) {
+        QStringList result;
+        auto found = number.globalMatch(value);
+        while (found.hasNext())
+            result.append(found.next().captured().simplified());
+        return result;
+    };
+    const auto left = numbers(a);
+    const auto right = numbers(b);
+    return (!left.isEmpty() && left.size() == right.size() && left != right)
+        || negative.match(a).hasMatch() != negative.match(b).hasMatch();
+}
+
+KnowledgeBlock blockFromQuery(const QSqlQuery &query)
+{
+    return {query.value(0).toLongLong(), query.value(1).toString(), query.value(2).toString(),
+            query.value(3).toString(), query.value(4).toString(), query.value(5).toString().split(u'\n', Qt::SkipEmptyParts),
+            query.value(6).toInt(), query.value(7).toInt(), query.value(8).toInt()};
+}
+
+const QString selectBlocks = QStringLiteral("SELECT b.id,d.name,b.heading,b.excerpt,b.summary,b.keywords,"
+    "b.first_line,b.last_line,b.confidence,b.lexical,b.embedding,b.embedding_model,b.digest,"
+    "EXISTS(SELECT 1 FROM conflicts c WHERE c.preferred=b.id),"
+    "EXISTS(SELECT 1 FROM conflicts c WHERE c.preferred IS NOT NULL AND c.preferred!=b.id "
+    "AND (c.old_block=b.id OR c.new_block=b.id)) "
+    "FROM blocks b JOIN documents d ON b.document_id=d.id ");
+}
+
+KnowledgeStore::~KnowledgeStore() { close(); }
+
+void KnowledgeStore::close()
+{
+    m_ready = false;
+    if (m_connection.isEmpty())
+        return;
+    m_db.close();
+    m_db = QSqlDatabase();
+    QSqlDatabase::removeDatabase(m_connection);
+    m_connection.clear();
+}
+
+bool KnowledgeStore::open(const QString &path)
+{
+    close();
+    if (path.isEmpty() || !QDir().mkpath(QFileInfo(path).absolutePath()))
+        return false;
+    m_connection = QStringLiteral("knowledge-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connection);
+    m_db.setDatabaseName(path);
+    if (!m_db.open())
+        return false;
+    const QStringList schema{
+        QStringLiteral("PRAGMA journal_mode=WAL"), QStringLiteral("PRAGMA busy_timeout=5000"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS documents(id INTEGER PRIMARY KEY,name TEXT NOT NULL,"
+                       "digest TEXT NOT NULL,original TEXT NOT NULL,created TEXT NOT NULL,UNIQUE(name,digest))"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS blocks(id INTEGER PRIMARY KEY,document_id INTEGER REFERENCES documents,"
+                       "heading TEXT,excerpt TEXT NOT NULL,summary TEXT,keywords TEXT,first_line INTEGER,last_line INTEGER,"
+                       "digest TEXT,lexical BLOB,embedding BLOB,embedding_model TEXT,confidence INTEGER NOT NULL DEFAULT 0,"
+                       "created TEXT NOT NULL,last_used TEXT,active INTEGER NOT NULL DEFAULT 1)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS blocks_digest ON blocks(digest)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS blocks_topic ON blocks(heading)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS conflicts(id INTEGER PRIMARY KEY,old_block INTEGER,new_block INTEGER,"
+                       "preferred INTEGER,created TEXT,UNIQUE(old_block,new_block))"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY,layer TEXT,kind TEXT,"
+                       "content TEXT,source TEXT,confidence INTEGER,seen INTEGER DEFAULT 1,created TEXT,"
+                       "updated TEXT,active INTEGER DEFAULT 1,UNIQUE(layer,kind,content))"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS patches(id INTEGER PRIMARY KEY,block_id INTEGER,delta INTEGER,reason TEXT,created TEXT)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS memory_patches(id INTEGER PRIMARY KEY,layer TEXT NOT NULL,kind TEXT NOT NULL,"
+                       "previous TEXT NOT NULL,current TEXT NOT NULL,reason TEXT NOT NULL,created TEXT NOT NULL)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS relationship_changes(id INTEGER PRIMARY KEY,kind TEXT NOT NULL,"
+                       "previous TEXT NOT NULL,proposed TEXT NOT NULL,source TEXT NOT NULL,mode TEXT NOT NULL,"
+                       "created TEXT NOT NULL,resolved TEXT,accepted INTEGER)"),
+        QStringLiteral("CREATE UNIQUE INDEX IF NOT EXISTS active_relationship_proposal ON "
+                       "relationship_changes(kind,proposed) WHERE resolved IS NULL"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS behavior_observations(signal TEXT NOT NULL,context TEXT NOT NULL,"
+                       "created TEXT NOT NULL,PRIMARY KEY(signal,context))"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS interaction_policy(kind TEXT PRIMARY KEY,next_allowed TEXT NOT NULL,"
+                       "rejections INTEGER NOT NULL DEFAULT 0,last_context TEXT NOT NULL DEFAULT '')"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,kind TEXT,detail TEXT,created TEXT)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY,value TEXT)")};
+    for (const QString &sql : schema) {
+        if (!exec(m_db, sql))
+            return false;
+    }
+    m_ready = true;
+    return true;
+}
+
+bool KnowledgeStore::ready() const { return m_ready; }
+
+KnowledgeImport KnowledgeStore::learn(const QString &name, const QString &text)
+{
+    KnowledgeImport result;
+    const auto blocks = splitDocument(name, text);
+    if (!m_ready || blocks.isEmpty() || !m_db.transaction())
+        return result;
+    QSqlQuery document(m_db);
+    document.prepare(QStringLiteral("INSERT OR IGNORE INTO documents(name,digest,original,created) VALUES (?,?,?,?)"));
+    document.addBindValue(name);
+    document.addBindValue(digest(text));
+    document.addBindValue(text);
+    document.addBindValue(now());
+    if (!document.exec()) {
+        m_db.rollback();
+        return result;
+    }
+    if (!document.numRowsAffected()) {
+        m_db.rollback();
+        result.saved = result.duplicate = true;
+        return result;
+    }
+    const qint64 source = document.lastInsertId().toLongLong();
+    document.finish();
+    for (const auto &block : blocks) {
+        const QString fingerprint = digest(block.text.simplified().toLower());
+        QSqlQuery duplicate(m_db);
+        duplicate.prepare(QStringLiteral("SELECT id FROM blocks WHERE digest=? AND active=1 LIMIT 1"));
+        duplicate.addBindValue(fingerprint);
+        if (!duplicate.exec()) {
+            m_db.rollback();
+            return {};
+        }
+        bool alreadyCovered = duplicate.next();
+        duplicate.finish();
+        const auto vector = localVector(terms(block.text));
+        QSqlQuery similar(m_db);
+        similar.prepare(QStringLiteral("SELECT summary,lexical FROM blocks WHERE heading=? AND active=1 ORDER BY id DESC LIMIT 30"));
+        similar.addBindValue(block.heading);
+        if (!alreadyCovered && similar.exec()) {
+            while (similar.next()) {
+                if (cosine(vector, similar.value(1).toByteArray()) >= 0.96
+                    && !possibleConflict(similar.value(0).toString(), block.summary)) {
+                    alreadyCovered = true;
+                    break;
+                }
+            }
+        }
+        similar.finish();
+        QSqlQuery saved(m_db);
+        saved.prepare(QStringLiteral("INSERT INTO blocks(document_id,heading,excerpt,summary,keywords,first_line,"
+                                     "last_line,digest,lexical,created,active) VALUES (?,?,?,?,?,?,?,?,?,?,?)"));
+        for (const auto &value : QVariantList{source, block.heading, block.text, block.summary,
+            block.keywords.join(u'\n'), block.firstLine, block.lastLine, fingerprint,
+            vectorBytes(vector), now(), alreadyCovered ? 0 : 1})
+            saved.addBindValue(value);
+        if (!saved.exec()) {
+            m_db.rollback();
+            return {};
+        }
+        const auto blockId = saved.lastInsertId().toLongLong();
+        saved.finish();
+        if (!result.topics.contains(block.heading))
+            result.topics.append(block.heading);
+        if (alreadyCovered)
+            continue;
+        ++result.blocks;
+        QSqlQuery older(m_db);
+        older.prepare(QStringLiteral("SELECT id,summary,lexical,heading FROM blocks WHERE document_id!=? "
+                                     "AND active=1 ORDER BY (heading=?) DESC,id DESC LIMIT 120"));
+        older.addBindValue(source);
+        older.addBindValue(block.heading);
+        if (!older.exec()) {
+            m_db.rollback();
+            return {};
+        }
+        while (older.next()) {
+            const double threshold = block.heading == older.value(3).toString() ? 0.65 : 0.84;
+            if (cosine(vector, older.value(2).toByteArray()) < threshold
+                || !possibleConflict(older.value(1).toString(), block.summary))
+                continue;
+            const auto oldId = older.value(0).toLongLong();
+            if (!exec(m_db, QStringLiteral("INSERT INTO conflicts(old_block,new_block,created) VALUES (?,?,?)"),
+                      {oldId, blockId, now()}) || !adjustConfidence(oldId, -1, QStringLiteral("新文档中发现可能冲突"))) {
+                m_db.rollback();
+                return {};
+            }
+            ++result.conflicts;
+        }
+    }
+    if (!logEvent(QStringLiteral("learn"), name) || !m_db.commit()) {
+        m_db.rollback();
+        return {};
+    }
+    result.saved = true;
+    return result;
+}
+
+QList<KnowledgeBlock> KnowledgeStore::search(const QString &question, int limit,
+                                           const QString &model, const QVector<float> &embedding) const
+{
+    auto queryTerms = terms(question);
+    if (queryTerms.isEmpty() || !m_ready)
+        return {};
+    const auto vector = localVector(queryTerms);
+    const auto attention = memories(QStringLiteral("structured"), QStringLiteral("high_attention"), 40);
+    QSqlQuery query(m_db);
+    if (!query.exec(selectBlocks + QStringLiteral("WHERE b.active=1")))
+        return {};
+    QList<KnowledgeBlock> matches;
+    while (query.next()) {
+        auto block = blockFromQuery(query);
+        const QString field = (block.document + u' ' + block.heading + u' ' + block.text).toLower();
+        double found = 0, total = 0;
+        for (auto it = queryTerms.constBegin(); it != queryTerms.constEnd(); ++it) {
+            const double weight = it.key().size() > 1 ? qMin(5, int(it.key().size())) : 0.08;
+            total += weight;
+            if (field.contains(it.key()))
+                found += weight;
+        }
+        const double lexical = found / total;
+        const double semantic = !embedding.isEmpty() && query.value(11).toString() == model
+            ? cosine(embedding, query.value(10).toByteArray()) : 0.0;
+        if (found < 1.0 && semantic < 0.64)
+            continue;
+        block.score = lexical * 0.67 + qMax(0.0, cosine(vector, query.value(9).toByteArray())) * 0.22
+            + qMax(0.0, semantic) * 0.42 + block.confidence * 0.018
+            + (query.value(13).toBool() ? 0.14 : 0.0) - (query.value(14).toBool() ? 0.12 : 0.0);
+        if (attention.contains(block.heading))
+            block.score += 0.04;
+        if (block.score >= 0.13)
+            matches.append(block);
+    }
+    std::sort(matches.begin(), matches.end(), [](const auto &a, const auto &b) { return a.score > b.score; });
+    return matches.mid(0, qBound(1, limit, 20));
+}
+
+QVariantList KnowledgeStore::conflicts() const
+{
+    QSqlQuery query(m_db);
+    QVariantList rows;
+    if (m_ready && query.exec(QStringLiteral("SELECT c.id,old.name,a.summary,newer.name,b.summary,a.id,b.id "
+        "FROM conflicts c JOIN blocks a ON a.id=c.old_block JOIN blocks b ON b.id=c.new_block "
+        "JOIN documents old ON old.id=a.document_id JOIN documents newer ON newer.id=b.document_id "
+        "WHERE c.preferred IS NULL ORDER BY c.id DESC"))) {
+        while (query.next())
+            rows.append(QVariantMap{{QStringLiteral("id"), query.value(0)}, {QStringLiteral("oldDocument"), query.value(1)},
+                {QStringLiteral("oldText"), query.value(2)}, {QStringLiteral("newDocument"), query.value(3)},
+                {QStringLiteral("newText"), query.value(4)}, {QStringLiteral("oldId"), query.value(5)},
+                {QStringLiteral("newId"), query.value(6)}});
+    }
+    return rows;
+}
+
+QList<KnowledgeBlock> KnowledgeStore::recentBlocks(int limit) const
+{
+    QList<KnowledgeBlock> blocks;
+    if (!m_ready)
+        return blocks;
+    QSqlQuery query(m_db);
+    query.prepare(selectBlocks + QStringLiteral("WHERE b.active=1 ORDER BY b.id DESC LIMIT ?"));
+    query.addBindValue(limit);
+    if (query.exec()) {
+        while (query.next())
+            blocks.append(blockFromQuery(query));
+    }
+    return blocks;
+}
+
+QVariantMap KnowledgeStore::correctionFor(const QString &question) const
+{
+    if (!m_ready)
+        return {};
+    const auto features = terms(question);
+    if (features.isEmpty())
+        return {};
+    const auto vector = localVector(features);
+    QSqlQuery query(m_db);
+    if (!query.exec(QStringLiteral("SELECT content,source FROM memories WHERE layer='structured' "
+                                   "AND kind='correction' AND active=1 ORDER BY id DESC LIMIT 40")))
+        return {};
+    while (query.next()) {
+        const QString source = query.value(1).toString();
+        const QString previous = source.startsWith(QStringLiteral("用户纠正："))
+            ? source.mid(QStringLiteral("用户纠正：").size()) : QString();
+        if (!previous.isEmpty() && cosine(vector, vectorBytes(localVector(terms(previous)))) >= 0.79)
+            return {{QStringLiteral("content"), query.value(0)}, {QStringLiteral("source"), source}};
+    }
+    return {};
+}
+
+QVariantMap KnowledgeStore::factFor(const QString &question) const
+{
+    if (!m_ready)
+        return {};
+    QSqlQuery query(m_db);
+    if (!query.exec(QStringLiteral("SELECT content,source FROM memories WHERE layer='structured' AND kind='fact' "
+                                  "AND confidence>0 AND active=1 ORDER BY updated DESC LIMIT 100")))
+        return {};
+    const auto features = terms(question);
+    const auto vector = localVector(features);
+    QVariantMap best;
+    double threshold = 0.60;
+    while (query.next()) {
+        const auto text = query.value(0).toString();
+        const auto known = terms(text);
+        int matched = 0;
+        for (auto term = features.cbegin(); term != features.cend(); ++term) {
+            if (term.key().size() > 1 && known.contains(term.key()))
+                ++matched;
+        }
+        const double score = cosine(vector, vectorBytes(localVector(known)));
+        if (matched >= 3 && score > threshold) {
+            threshold = score;
+            best = {{QStringLiteral("content"), text}, {QStringLiteral("source"), query.value(1)}};
+        }
+    }
+    return best;
+}
+
+bool KnowledgeStore::recordAttention(const QString &topic)
+{
+    const QString content = topic.simplified().left(500);
+    if (!remember(QStringLiteral("reflection"), QStringLiteral("question_seen"), content,
+                  QStringLiteral("问答主题"), 0))
+        return false;
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("SELECT seen FROM memories WHERE layer='reflection' AND kind='question_seen' AND content=?"));
+    query.addBindValue(content);
+    if (!query.exec() || !query.next())
+        return false;
+    const int seen = query.value(0).toInt();
+    query.finish();
+    return seen < 3 || remember(QStringLiteral("structured"), QStringLiteral("high_attention"), content,
+                               QStringLiteral("用户反复追问"), 1);
+}
+
+bool KnowledgeStore::resolveConflict(qint64 id, bool useNew)
+{
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("SELECT old_block,new_block FROM conflicts WHERE id=? AND preferred IS NULL"));
+    query.addBindValue(id);
+    if (!query.exec() || !query.next())
+        return false;
+    const auto preferred = query.value(useNew ? 1 : 0).toLongLong();
+    const auto other = query.value(useNew ? 0 : 1).toLongLong();
+    query.finish();
+    if (!m_db.transaction())
+        return false;
+    const QString reason = QStringLiteral("用户确认采用该来源");
+    if (exec(m_db, QStringLiteral("UPDATE conflicts SET preferred=? WHERE id=?"), {preferred, id})
+        && adjustConfidence(preferred, 2, reason) && adjustConfidence(other, -1, reason)
+        && logEvent(QStringLiteral("correction"), reason) && m_db.commit())
+        return true;
+    m_db.rollback();
+    return false;
+}
+
+bool KnowledgeStore::remember(const QString &layer, const QString &type, const QString &text,
+                              const QString &source, int confidence)
+{
+    const QString content = text.simplified().left(500);
+    if (!m_ready || content.isEmpty() || !exec(m_db, QStringLiteral("SAVEPOINT remember_item")))
+        return false;
+    const QString before = memories(layer, type, 10).contains(content) ? content : QStringLiteral("");
+    const bool saved = exec(m_db, QStringLiteral(
+        "INSERT INTO memories(layer,kind,content,source,confidence,created,updated) VALUES (?,?,?,?,?,?,?) "
+        "ON CONFLICT(layer,kind,content) DO UPDATE SET seen=seen+1,updated=excluded.updated,"
+        "confidence=max(confidence,excluded.confidence),active=1"),
+        {layer, type, content, source, qBound(-2, confidence, 2), now(), now()})
+        && (type == QStringLiteral("question_seen") || addMemoryPatch(layer, type, before, content, source));
+    if (!saved)
+        exec(m_db, QStringLiteral("ROLLBACK TO remember_item"));
+    return exec(m_db, QStringLiteral("RELEASE remember_item")) && saved;
+}
+
+bool KnowledgeStore::addMemoryPatch(const QString &layer, const QString &type, const QString &before,
+                                    const QString &after, const QString &reason)
+{
+    return exec(m_db, QStringLiteral("INSERT INTO memory_patches(layer,kind,previous,current,reason,created) "
+                                     "VALUES(?,?,?,?,?,?)"),
+                {layer, type, before.isNull() ? QStringLiteral("") : before,
+                 after.isNull() ? QStringLiteral("") : after, reason, now()});
+}
+
+RelationshipResult KnowledgeStore::proposeRelationship(const QString &kind, const QString &content,
+                                                        const QString &source, bool explicitPreference)
+{
+    if (!m_ready || content.isEmpty())
+        return RelationshipResult::Unavailable;
+    const auto existing = memories(QStringLiteral("relation"), kind, 1);
+    if (existing.value(0).compare(content, Qt::CaseInsensitive) == 0)
+        return RelationshipResult::AlreadyKnown;
+    if (existing.isEmpty() && explicitPreference) {
+        return remember(QStringLiteral("relation"), kind, content, source, 2)
+            ? RelationshipResult::Saved : RelationshipResult::Unavailable;
+    }
+    QSqlQuery prior(m_db);
+    prior.prepare(QStringLiteral("SELECT resolved FROM relationship_changes WHERE kind=? AND proposed=? "
+                                 "AND (resolved IS NULL OR (?=0 AND accepted=0 AND resolved>?)) LIMIT 1"));
+    prior.addBindValue(kind);
+    prior.addBindValue(content);
+    prior.addBindValue(explicitPreference ? 1 : 0);
+    prior.addBindValue(QDateTime::currentDateTimeUtc().addDays(-30).toString(Qt::ISODateWithMs));
+    if (!prior.exec())
+        return RelationshipResult::Unavailable;
+    if (prior.next())
+        return prior.value(0).isNull() ? RelationshipResult::NeedsConfirmation : RelationshipResult::Suppressed;
+    prior.finish();
+    const QString previous = existing.isEmpty() ? QStringLiteral("") : existing.first();
+    const QString mode = explicitPreference ? QStringLiteral("conflict") : QStringLiteral("observed");
+    if (!exec(m_db, QStringLiteral("INSERT INTO relationship_changes(kind,previous,proposed,source,mode,created) "
+                                   "VALUES(?,?,?,?,?,?)"), {kind, previous, content, source, mode, now()}))
+        return RelationshipResult::Unavailable;
+    return RelationshipResult::NeedsConfirmation;
+}
+
+bool KnowledgeStore::observeRelationship(const QString &signal, const QString &kind,
+                                        const QString &candidate, const QString &context)
+{
+    if (!m_ready || context.isEmpty() || !exec(m_db, QStringLiteral(
+        "INSERT INTO behavior_observations(signal,context,created) VALUES(?,?,?) "
+        "ON CONFLICT(signal,context) DO UPDATE SET created=excluded.created"),
+        {signal, digest(context.simplified().toLower()), now()}))
+        return false;
+    QSqlQuery count(m_db);
+    count.prepare(QStringLiteral("SELECT count(*) FROM behavior_observations WHERE signal=? AND created>=?"));
+    count.addBindValue(signal);
+    count.addBindValue(QDateTime::currentDateTimeUtc().addDays(-30).toString(Qt::ISODateWithMs));
+    if (!count.exec() || !count.next() || count.value(0).toInt() < 3)
+        return false;
+    count.finish();
+    const auto result = proposeRelationship(kind, candidate, QStringLiteral("近 30 天内至少三次不同的明确表达"), false);
+    return result == RelationshipResult::NeedsConfirmation;
+}
+
+QVariantList KnowledgeStore::relationshipChanges() const
+{
+    QVariantList items;
+    if (!m_ready)
+        return items;
+    QSqlQuery query(m_db);
+    if (query.exec(QStringLiteral("SELECT id,kind,previous,proposed,source,mode FROM relationship_changes "
+                                  "WHERE resolved IS NULL ORDER BY id DESC"))) {
+        while (query.next())
+            items.append(QVariantMap{{QStringLiteral("id"), query.value(0)}, {QStringLiteral("kind"), query.value(1)},
+                {QStringLiteral("previous"), query.value(2)}, {QStringLiteral("proposed"), query.value(3)},
+                {QStringLiteral("source"), query.value(4)}, {QStringLiteral("mode"), query.value(5)}});
+    }
+    return items;
+}
+
+QVariantList KnowledgeStore::memoryPatches(int limit) const
+{
+    QVariantList items;
+    if (!m_ready)
+        return items;
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("SELECT previous,current,reason,created FROM ("
+        "SELECT id,previous,current,reason,created FROM memory_patches UNION ALL "
+        "SELECT p.id,'',d.name || ' · ' || b.heading || ' · 置信度 ' || printf('%+d',p.delta),p.reason,p.created "
+        "FROM patches p JOIN blocks b ON b.id=p.block_id JOIN documents d ON d.id=b.document_id) "
+        "ORDER BY created DESC,id DESC LIMIT ?"));
+    query.addBindValue(limit);
+    if (query.exec()) {
+        while (query.next())
+            items.append(QVariantMap{{QStringLiteral("before"), query.value(0)}, {QStringLiteral("after"), query.value(1)},
+                                      {QStringLiteral("reason"), query.value(2)}, {QStringLiteral("created"), query.value(3)}});
+    }
+    return items;
+}
+
+bool KnowledgeStore::resolveRelationship(qint64 id, bool accept)
+{
+    const auto rows = relationshipChanges();
+    const auto match = std::find_if(rows.cbegin(), rows.cend(), [id](const auto &row) {
+        return row.toMap().value(QStringLiteral("id")).toLongLong() == id;
+    });
+    if (match == rows.cend() || !m_db.transaction())
+        return false;
+    const auto row = match->toMap();
+    const auto kind = row.value(QStringLiteral("kind")).toString();
+    const auto proposed = row.value(QStringLiteral("proposed")).toString();
+    const bool review = row.value(QStringLiteral("mode")).toString() == QStringLiteral("review");
+    const auto previous = memories(QStringLiteral("relation"), kind, 1).value(0);
+    const QString after = accept ? proposed : review ? QStringLiteral("") : previous;
+    const QString reason = accept ? QStringLiteral("用户确认新的互动偏好") : QStringLiteral("用户拒绝该互动偏好候选");
+    bool ok = exec(m_db, QStringLiteral("UPDATE relationship_changes SET resolved=?,accepted=? WHERE id=? AND resolved IS NULL"),
+                   {now(), accept ? 1 : 0, id});
+    if (ok && (accept || review)) {
+        ok = exec(m_db, QStringLiteral("UPDATE memories SET active=0 WHERE layer='relation' AND kind=?"), {kind});
+        if (ok && accept)
+            ok = remember(QStringLiteral("relation"), kind, proposed, reason, 2);
+        if (ok)
+            ok = exec(m_db, QStringLiteral("UPDATE relationship_changes SET resolved=?,accepted=0 "
+                "WHERE kind=? AND resolved IS NULL"), {now(), kind});
+    }
+    if (ok && addMemoryPatch(QStringLiteral("relation"), kind, previous, after, reason)
+        && logEvent(accept ? QStringLiteral("preference") : QStringLiteral("decline"), reason) && m_db.commit())
+        return true;
+    m_db.rollback();
+    return false;
+}
+
+bool KnowledgeStore::offerInteraction(const QString &kind, const QString &context, int cooldownHours)
+{
+    if (!m_ready || context.isEmpty() || cooldownHours < 1)
+        return false;
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("INSERT INTO interaction_policy(kind,next_allowed,last_context) VALUES(?,?,?) "
+        "ON CONFLICT(kind) DO UPDATE SET next_allowed=datetime('now', '+' || (? * min(4, 1 + rejections)) || ' hours'), "
+        "last_context=excluded.last_context WHERE datetime(next_allowed)<=datetime('now') AND last_context!=excluded.last_context"));
+    query.addBindValue(kind);
+    query.addBindValue(QDateTime::currentDateTimeUtc().addSecs(cooldownHours * 3600).toString(Qt::ISODateWithMs));
+    query.addBindValue(digest(context));
+    query.addBindValue(cooldownHours);
+    return query.exec() && query.numRowsAffected() == 1;
+}
+
+bool KnowledgeStore::recordInteractionFeedback(const QString &kind, bool accepted, int cooldownHours)
+{
+    if (!m_ready || cooldownHours < 1 || !m_db.transaction())
+        return false;
+    const bool saved = accepted
+        ? exec(m_db, QStringLiteral("UPDATE interaction_policy SET rejections=0 WHERE kind=?"), {kind})
+        : exec(m_db, QStringLiteral("INSERT INTO interaction_policy(kind,next_allowed,rejections) VALUES(?,?,1) "
+               "ON CONFLICT(kind) DO UPDATE SET rejections=min(8,rejections+1), "
+               "next_allowed=datetime('now', '+' || (? * min(4, 2 + rejections)) || ' hours')"),
+               {kind, QDateTime::currentDateTimeUtc().addSecs(cooldownHours * 3600).toString(Qt::ISODateWithMs), cooldownHours});
+    if (saved && logEvent(accepted ? QStringLiteral("accept") : QStringLiteral("decline"), kind) && m_db.commit())
+        return true;
+    m_db.rollback();
+    return false;
+}
+
+bool KnowledgeStore::correct(const QString &question, const QString &answer, const QList<KnowledgeBlock> &blocks)
+{
+    if (!m_ready || !m_db.transaction())
+        return false;
+    const QString source = QStringLiteral("用户纠正：") + question.left(400);
+    bool ok = remember(QStringLiteral("structured"), QStringLiteral("correction"), answer, source, 2)
+        && remember(QStringLiteral("reflection"), QStringLiteral("correction"), answer, source, 1);
+    for (const auto &block : blocks) {
+        if (ok)
+            ok = adjustConfidence(block.id, -1, QStringLiteral("用户纠正这次回答"));
+    }
+    if (ok && logEvent(QStringLiteral("correction"), QStringLiteral("用户确认了一条纠正")) && m_db.commit())
+        return true;
+    m_db.rollback();
+    return false;
+}
+
+bool KnowledgeStore::reinforce(const QList<KnowledgeBlock> &blocks, const QString &source)
+{
+    if (!m_ready || blocks.isEmpty() || !m_db.transaction())
+        return false;
+    bool ok = true;
+    for (const auto &block : blocks) {
+        if (ok)
+            ok = adjustConfidence(block.id, 1, source);
+    }
+    if (ok && m_db.commit())
+        return true;
+    m_db.rollback();
+    return false;
+}
+
+QStringList KnowledgeStore::memories(const QString &layer, const QString &type, int limit) const
+{
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("SELECT content FROM memories WHERE layer=? AND (?='' OR kind=?) AND active=1 "
+                                 "ORDER BY updated DESC,id DESC LIMIT ?"));
+    query.addBindValue(layer);
+    query.addBindValue(type.isNull() ? QStringLiteral("") : type);
+    query.addBindValue(type.isNull() ? QStringLiteral("") : type);
+    query.addBindValue(limit);
+    QStringList result;
+    if (m_ready && query.exec()) {
+        while (query.next())
+            result.append(query.value(0).toString());
+    }
+    return result;
+}
+
+bool KnowledgeStore::logEvent(const QString &kind, const QString &detail)
+{
+    return m_ready && exec(m_db, QStringLiteral("INSERT INTO events(kind,detail,created) VALUES (?,?,?)"),
+                           {kind, detail.left(500), now()});
+}
+
+bool KnowledgeStore::adjustConfidence(qint64 block, int delta, const QString &reason)
+{
+    if (!m_ready || !exec(m_db, QStringLiteral("SAVEPOINT confidence_patch")))
+        return false;
+    const bool ok = exec(m_db, QStringLiteral("INSERT INTO patches(block_id,delta,reason,created) VALUES (?,?,?,?)"),
+        {block, delta, reason, now()}) && exec(m_db, QStringLiteral("UPDATE blocks SET confidence=max(-2,min(2,confidence+?)) WHERE id=?"),
+        {delta, block});
+    if (!ok)
+        exec(m_db, QStringLiteral("ROLLBACK TO confidence_patch"));
+    return exec(m_db, QStringLiteral("RELEASE confidence_patch")) && ok;
+}
+
+void KnowledgeStore::markUsed(const QList<KnowledgeBlock> &blocks)
+{
+    for (const auto &block : blocks)
+        exec(m_db, QStringLiteral("UPDATE blocks SET last_used=? WHERE id=?"), {now(), block.id});
+}
+
+bool KnowledgeStore::consolidate()
+{
+    if (!m_ready || !m_db.transaction())
+        return false;
+    struct MergeCandidate { qint64 id; QString kind; QString text; QVector<float> vector; };
+    QList<MergeCandidate> keep;
+    QList<MergeCandidate> merged;
+    QSqlQuery items(m_db);
+    const QString reviewBefore = QDateTime::currentDateTimeUtc().addDays(-90).toString(Qt::ISODateWithMs);
+    bool ok = items.exec(QStringLiteral("SELECT id,kind,content FROM memories WHERE layer='structured' AND active=1 "
+                                         "AND kind IN ('fact','preference') ORDER BY confidence DESC,updated DESC,id DESC LIMIT 200"));
+    while (ok && items.next()) {
+        MergeCandidate candidate{items.value(0).toLongLong(), items.value(1).toString(), items.value(2).toString(), {}};
+        candidate.vector = localVector(terms(candidate.text));
+        const auto equivalent = std::find_if(keep.cbegin(), keep.cend(), [&candidate](const auto &other) {
+            return other.kind == candidate.kind && cosine(candidate.vector, vectorBytes(other.vector)) >= 0.95
+                && !possibleConflict(candidate.text, other.text);
+        });
+        if (equivalent == keep.cend())
+            keep.append(candidate);
+        else {
+            merged.append(candidate);
+            ok = addMemoryPatch(QStringLiteral("structured"), candidate.kind, candidate.text, equivalent->text,
+                                QStringLiteral("巩固时合并高度相似的记忆，保留原始记录"));
+        }
+    }
+    items.finish();
+    for (const auto &entry : merged) {
+        if (ok)
+            ok = exec(m_db, QStringLiteral("UPDATE memories SET active=0 WHERE id=?"), {entry.id});
+    }
+    if (ok && exec(m_db, QStringLiteral("UPDATE memories SET active=0 WHERE confidence<0 AND seen=1 AND updated<?"),
+             {QDateTime::currentDateTimeUtc().addDays(-30).toString(Qt::ISODateWithMs)})
+        && exec(m_db, QStringLiteral("UPDATE blocks SET active=0 WHERE active=1 AND confidence=-2 AND last_used IS NULL "
+                                    "AND created<? AND id NOT IN (SELECT old_block FROM conflicts WHERE preferred IS NULL) "
+                                    "AND id NOT IN (SELECT new_block FROM conflicts WHERE preferred IS NULL)"),
+             {reviewBefore})
+        && exec(m_db, QStringLiteral("DELETE FROM behavior_observations WHERE created<?"), {reviewBefore})
+        && exec(m_db, QStringLiteral("INSERT OR IGNORE INTO relationship_changes(kind,previous,proposed,source,mode,created) "
+                "SELECT m.kind,m.content,m.content,'90 天未确认的作息或提醒偏好','review',? FROM memories m "
+                "WHERE m.layer='relation' AND m.active=1 AND m.kind IN ('schedule','reminder') AND m.updated<? "
+                "AND NOT EXISTS(SELECT 1 FROM relationship_changes r WHERE r.kind=m.kind AND r.created>=?)"),
+                {now(), reviewBefore, reviewBefore})
+        && setSetting(QStringLiteral("lastConsolidated"), now()) && m_db.commit())
+        return true;
+    m_db.rollback();
+    return false;
+}
+
+QVariantMap KnowledgeStore::growth() const
+{
+    QVariantMap data;
+    if (!m_ready)
+        return data;
+    QSqlQuery query(m_db);
+    if (query.exec(QStringLiteral("SELECT count(*) FROM documents")) && query.next())
+        data.insert(QStringLiteral("documents"), query.value(0));
+    if (query.exec(QStringLiteral("SELECT count(*) FROM blocks WHERE active=1")) && query.next())
+        data.insert(QStringLiteral("blocks"), query.value(0));
+    QStringList topics, recent, events;
+    if (query.exec(QStringLiteral("SELECT heading FROM blocks WHERE active=1 GROUP BY heading ORDER BY max(id) DESC LIMIT 12"))) {
+        while (query.next())
+            topics.append(query.value(0).toString());
+    }
+    if (query.exec(QStringLiteral("SELECT detail FROM events WHERE kind='learn' ORDER BY id DESC LIMIT 5"))) {
+        while (query.next())
+            recent.append(query.value(0).toString());
+    }
+    if (query.exec(QStringLiteral("SELECT detail FROM events WHERE kind IN ('project','quiz','correction','preference','focus') ORDER BY id DESC LIMIT 8"))) {
+        while (query.next())
+            events.append(query.value(0).toString());
+    }
+    data.insert(QStringLiteral("topics"), topics);
+    data.insert(QStringLiteral("recent"), recent);
+    data.insert(QStringLiteral("events"), events);
+    data.insert(QStringLiteral("attention"), memories(QStringLiteral("structured"), QStringLiteral("high_attention")));
+    data.insert(QStringLiteral("corrections"), memories(QStringLiteral("structured"), QStringLiteral("correction")));
+    data.insert(QStringLiteral("blindspots"), memories(QStringLiteral("structured"), QStringLiteral("blindspot")));
+    return data;
+}
+
+QString KnowledgeStore::setting(const QString &key) const
+{
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("SELECT value FROM state WHERE key=?"));
+    query.addBindValue(key);
+    return m_ready && query.exec() && query.next() ? query.value(0).toString() : QString();
+}
+
+bool KnowledgeStore::setSetting(const QString &key, const QString &value)
+{
+    return m_ready && exec(m_db, QStringLiteral("INSERT INTO state(key,value) VALUES(?,?) "
+        "ON CONFLICT(key) DO UPDATE SET value=excluded.value"), {key, value});
+}
+
+QList<KnowledgeBlock> KnowledgeStore::needsEmbedding(const QString &model) const
+{
+    QSqlQuery query(m_db);
+    QList<KnowledgeBlock> blocks;
+    query.prepare(selectBlocks + QStringLiteral("WHERE b.active=1 AND (b.embedding_model IS NULL OR b.embedding_model!=?) LIMIT 8"));
+    query.addBindValue(model);
+    if (m_ready && query.exec()) {
+        while (query.next())
+            blocks.append(blockFromQuery(query));
+    }
+    return blocks;
+}
+
+bool KnowledgeStore::writeEmbedding(qint64 block, const QString &model, const QVector<float> &embedding)
+{
+    return !embedding.isEmpty() && exec(m_db, QStringLiteral("UPDATE blocks SET embedding=?,embedding_model=? WHERE id=?"),
+                                        {vectorBytes(embedding), model, block});
+}

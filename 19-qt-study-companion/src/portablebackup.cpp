@@ -24,7 +24,8 @@ QStringList portableSettingKeys(const QJsonObject &profiles)
         QStringLiteral("pet/importedAvatar"), QStringLiteral("pet/alwaysOnTop"),
         QStringLiteral("pet/gameCompanionMode"), QStringLiteral("pet/sizePercent"),
         QStringLiteral("voice/autoSpeak"), QStringLiteral("voice/volume"),
-        QStringLiteral("focus/minutes"), QStringLiteral("agent/sandboxMode")};
+        QStringLiteral("focus/minutes"), QStringLiteral("agent/sandboxMode"),
+        QStringLiteral("learning/quiet"), QStringLiteral("learning/localOnly"), QStringLiteral("learning/prompts")};
     for (auto profile = profiles.constBegin(); profile != profiles.constEnd(); ++profile) {
         keys << QStringLiteral("characters/%1/persona").arg(profile.key())
              << QStringLiteral("agent/memory/") + profile.key();
@@ -72,7 +73,9 @@ QJsonValue portableSetting(const QString &key, const QJsonValue &value, const QS
         return memories;
     }
     if (key == QStringLiteral("model/showReasoning") || key == QStringLiteral("pet/alwaysOnTop")
-        || key == QStringLiteral("pet/gameCompanionMode") || key == QStringLiteral("voice/autoSpeak")) {
+        || key == QStringLiteral("pet/gameCompanionMode") || key == QStringLiteral("voice/autoSpeak")
+        || key == QStringLiteral("learning/quiet") || key == QStringLiteral("learning/localOnly")
+        || key == QStringLiteral("learning/prompts")) {
         if (value.isBool())
             return value;
         const QString text = value.toString().toLower();

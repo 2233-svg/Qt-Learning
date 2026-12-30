@@ -33,6 +33,10 @@ qt_add_executable(StudyCompanion WIN32
     src/modelclient.h
     src/portablebackup.cpp
     src/agentsession.cpp
+    src/knowledgestore.cpp
+    src/studylearning.cpp
+    src/studytools.cpp
+    src/localembeddings.cpp
     src/studycompanion.cpp
     src/studycompanion.h
 )
@@ -40,7 +44,7 @@ target_compile_features(StudyCompanion PRIVATE cxx_std_17)
 target_include_directories(StudyCompanion PRIVATE src)
 qt_add_resources(StudyCompanion character_profiles
     PREFIX "/"
-    FILES assets/character-profiles.json
+    FILES assets/character-profiles.json assets/companion-behavior.txt
 )
 target_link_libraries(StudyCompanion PRIVATE
     Qt6::Quick Qt6::Quick3D Qt6::QuickControls2 Qt6::Network Qt6::Sql Qt6::Widgets
@@ -84,6 +88,7 @@ qt_add_qml_module(StudyCompanion
         PaperField.qml
         Theme.qml
         ToolsPage.qml
+        LearningPage.qml
 )
 
 if(WIN32 AND TARGET Qt6::windeployqt)
@@ -103,6 +108,7 @@ endif()
 install(TARGETS StudyCompanion RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     include(tools/bundle_codex.cmake)
+    include(tools/bundle_embeddings.cmake)
 endif()
 if(MSVC)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
