@@ -1664,13 +1664,28 @@ bool StudyCompanion::startSelfMaintenance(const QString &request, bool newBubble
         return false;
     }
     const QString root = projectDirectory();
-    const QString appData = qEnvironmentVariable("APPDATA");
-    const QString codexScript = QStandardPaths::findExecutable(QStringLiteral("codex.ps1"),
-        appData.isEmpty() ? QStringList{} : QStringList{QDir(appData).filePath(QStringLiteral("npm"))});
-    if (root.isEmpty() || codexScript.isEmpty()) {
-        setError(root.isEmpty() ? tr("找不到桌宠项目目录。")
-                                : tr("找不到本机 Codex CLI，无法启动项目维护。"));
+    if (root.isEmpty()) {
+        setError(tr("找不到桌宠项目目录。请从源码目录内运行桌宠。"));
         return false;
+    }
+
+    const QDir appDirectory(QCoreApplication::applicationDirPath());
+    QString program = appDirectory.filePath(QStringLiteral("codex-runtime/bin/codex.exe"));
+    QStringList arguments;
+    if (!QFileInfo(program).isFile()) {
+        program = QStandardPaths::findExecutable(QStringLiteral("codex.exe"));
+        if (program.isEmpty()) {
+            const QString appData = qEnvironmentVariable("APPDATA");
+            const QString script = QStandardPaths::findExecutable(QStringLiteral("codex.ps1"),
+                appData.isEmpty() ? QStringList{} : QStringList{QDir(appData).filePath(QStringLiteral("npm"))});
+            program = QStandardPaths::findExecutable(QStringLiteral("powershell.exe"));
+            if (script.isEmpty() || program.isEmpty()) {
+                setError(tr("找不到 Codex CLI。请保留桌宠安装目录中的 codex-runtime 文件夹。"));
+                return false;
+            }
+            arguments << QStringLiteral("-NoProfile") << QStringLiteral("-ExecutionPolicy")
+                      << QStringLiteral("Bypass") << QStringLiteral("-File") << script;
+        }
     }
 
     const bool readOnly = m_agentSandboxMode == QStringLiteral("read-only");
@@ -1684,12 +1699,6 @@ bool StudyCompanion::startSelfMaintenance(const QString &request, bool newBubble
         "不要把它们写入源码、日志或 Git。不要推送代码，除非用户明确要求。"
         "任务完成后报告改动文件、运行过的验证和仍存在的风险。\n\n项目目录：%2\n用户任务：%3")
         .arg(permissionText, root, sanitizeForDisplay(request));
-    const QString powerShell = QStandardPaths::findExecutable(QStringLiteral("powershell.exe"));
-    if (powerShell.isEmpty()) {
-        setError(tr("找不到 Windows PowerShell，无法启动项目维护。"));
-        return false;
-    }
-
     if (newBubble)
         append(QStringLiteral("user"), request);
     if (!resume) {
@@ -1712,10 +1721,7 @@ bool StudyCompanion::startSelfMaintenance(const QString &request, bool newBubble
     m_agentStatus = resume ? tr("Codex 正在继续上次 Agent 会话…")
                            : tr("Codex 正在检查项目并执行本机任务…");
     m_agentProcess.setWorkingDirectory(root);
-    QStringList arguments{QStringLiteral("-NoProfile"),
-                          QStringLiteral("-ExecutionPolicy"), QStringLiteral("Bypass"),
-                          QStringLiteral("-File"), codexScript,
-                          QStringLiteral("exec")};
+    arguments << QStringLiteral("exec");
     if (resume) {
         arguments << QStringLiteral("resume") << QStringLiteral("--json")
                   << QStringLiteral("-c")
@@ -1729,7 +1735,7 @@ bool StudyCompanion::startSelfMaintenance(const QString &request, bool newBubble
                   << QStringLiteral("--skip-git-repo-check") << QStringLiteral("-");
     }
     m_agentPrompt = instructions;
-    m_agentProcess.start(powerShell, arguments);
+    m_agentProcess.start(program, arguments);
     saveConversation(m_characterId);
     emit chatChanged();
     emit agentChanged();

@@ -24,6 +24,15 @@ cmake --install out/build/package --config Release --prefix $installPath
 
 换电脑重新构建时，在 `qt-kit.txt` 写入该电脑上的 Qt Kit 路径，也可以通过 `-DCMAKE_PREFIX_PATH` 指定。
 
+同一份项目在不同电脑或不同盘符之间切换后，可在项目目录运行下面的脚本。它会识别当前安装的 Visual Studio，使用该实例自带的 CMake，并刷新本机的构建缓存。加上 `-Build` 可在配置完成后立即编译。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\reconfigure_cmake.ps1
+powershell -ExecutionPolicy Bypass -File .\tools\reconfigure_cmake.ps1 -Build -Configuration Release
+```
+
+若电脑装有多个 Visual Studio，脚本默认选 CMake 支持的最高已安装版本，也可用 `-Generator "Visual Studio 17 2022"` 指定生成器。Qt Kit 仍从本机 `qt-kit.txt` 读取。
+
 ## 3D 角色和 PMX 导入
 
 右键「预设角色」可以切换装好的角色和皮肤，程序会记住当前选择。右键「导入 3D 角色」可选本地 `.pmx`，请保留 PMX 原有的贴图目录。程序会把转换结果保存到本机应用数据目录。角色能使用哪些手势、眨眼和口型，取决于原模型提供的骨骼和表情。
@@ -91,7 +100,13 @@ Windows 版把界面填写的 Key 保存在当前 Windows 用户的本机凭据�
 
 在聊天中以「记住」或「以后请记得」开头的话会存成本机角色偏好，最多保留 24 条。后续对话会把相关偏好加入模型上下文，密钥、密码和访问令牌不会写入记忆。「工具 → 长期记忆」可以查看、手动添加、逐条删除或清空这些偏好。
 
-说「帮我新增功能」「修复项目」或「自我维护」，或在「工具 → 本机 Agent 工作台」输入任务，会调用本机 Codex CLI 的现有配置，在桌宠项目目录里检查、修改、构建和测试。工作台提供只读分析与工作区可写两种白名单权限，不开放完全绕过沙盒的模式；会显示命令、文件修改、推理步骤、MCP 工具调用、搜索结果、退出码与 token 用量时间线。任务完成后可以带着同一上下文「继续上次会话」，也可以清除会话或日志。
+说「帮我新增功能」「修复项目」或「自我维护」，或在「工具 → 本机 Agent 工作台」输入任务，会通过随程序附带的 Codex CLI 在桌宠项目目录里检查、修改、构建和测试。工作台提供只读分析与工作区可写两种权限，显示命令、文件修改、进度、工具调用、搜索查询、退出码和 token 用量。任务完成后可以继续上次会话，也可以清除会话或日志。
+
+Windows 64 位版在构建时下载并校验官方 Codex 运行包，并将 `codex-runtime` 放在 `StudyCompanion.exe` 旁边。换电脑时复制完整安装目录即可带上 CLI，无需另装 Node.js、npm 或 Codex。工作台要维护源码，请把安装目录放在项目内，例如 `out/install`。它会沿用当前 Windows 用户的 Codex 登录和配置。新电脑第一次登录时，在项目目录运行：
+
+```powershell
+& .\out\install\bin\codex-runtime\bin\codex.exe login
+```
 
 说「训练音色」，或在「工具 → 音色训练」点击「准备音色训练」，会把当前角色随包原声解码为 WAV，并生成 `dataset.list` 和 GPT-SoVITS 示例配置。点击「打开 GPT-SoVITS 训练器」会在程序目录旁准备官方 Windows 整合包，将角色数据复制到其项目目录并启动 WebUI，训练清单会预先填入。WebUI 的 `1-GPT-SoVITS-TTS` 页先运行 `1A` 的训练集格式化，再在 `1B` 依次执行 SoVITS 和 GPT 训练。整合包和训练结果保存在程序目录的 `gpt-sovits` 中，复制整个项目目录到另一台电脑即可继续使用。首次准备需要联网下载约 6.8 GB 整合包，目标磁盘需留出约 12 GB 空间。GPT-SoVITS v3 LoRA 官方建议至少 8 GB 显存，因此这台 4 GB 显存的 RTX 3050 Laptop 可准备数据和打开 WebUI，GPU 微调需在显存更大的电脑完成。六条包含铃/哲分支占位符的台词会从训练集排除，避免把未实际说出的文字当成标签。
 
