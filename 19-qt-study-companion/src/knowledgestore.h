@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVector>
+#include <optional>
 
 struct KnowledgeBlock {
     qint64 id = 0;
@@ -16,6 +17,7 @@ struct KnowledgeBlock {
     int lastLine = 0;
     int confidence = 0;
     double score = 0;
+    int page = 0;
 };
 
 struct KnowledgeImport {
@@ -34,7 +36,9 @@ public:
     ~KnowledgeStore();
     bool open(const QString &path);
     bool ready() const;
-    KnowledgeImport learn(const QString &name, const QString &text);
+    bool hasDocumentSource(const QString &name, const QString &sha256) const;
+    KnowledgeImport learn(const QString &name, const QString &text, int pages = 0,
+                          const QString &sourceHash = {});
     QList<KnowledgeBlock> search(const QString &question, int limit,
                                  const QString &model = {}, const QVector<float> &embedding = {}) const;
     QVariantList conflicts() const;
@@ -64,8 +68,9 @@ public:
     QVariantMap growth() const;
     QString setting(const QString &key) const;
     bool setSetting(const QString &key, const QString &value);
-    QList<KnowledgeBlock> needsEmbedding(const QString &model) const;
-    bool writeEmbedding(qint64 block, const QString &model, const QVector<float> &embedding);
+    std::optional<QList<KnowledgeBlock>> needsEmbedding(const QString &model) const;
+    bool writeEmbeddings(const QList<KnowledgeBlock> &blocks, const QString &model,
+                         const QList<QVector<float>> &vectors);
 
 private:
     void close();

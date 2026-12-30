@@ -19,7 +19,8 @@ ScrollView {
     property bool pasteVisible: false
     property bool evidenceVisible: false
     property bool patchesVisible: false
-    property bool importing: false
+    readonly property bool importing: companion.importingDocuments
+    readonly property var review: companion.documentReview
     contentWidth: availableWidth
     clip: true
     ScrollBar.vertical: PaperScrollBar {}
@@ -68,16 +69,17 @@ ScrollView {
         id: documentPicker
         title: "选择要学习的资料"
         fileMode: FileDialog.OpenFiles
-        nameFilters: ["文档 (*.txt *.md *.markdown *.docx *.csv *.json *.log *.rst *.yaml *.yml *.ini)"]
-        onAccepted: {
-            const files = Array.from(selectedFiles)
-            root.importing = true
-            root.learningNotice = "正在学习 " + files.length + " 份文档…"
-            Qt.callLater(function() {
-                root.learningNotice = root.companion.learnDocumentFiles(files)
-                root.importing = false
-            })
-        }
+        nameFilters: [
+            "资料 (*.pdf *.docx *.docm *.pptx *.pptm *.xlsx *.xlsm *.vsdx *.odt *.ods *.odp *.epub *.html *.htm *.txt *.text *.md *.markdown *.csv *.tsv *.json *.jsonl *.ndjson *.xml *.log *.rst *.yaml *.yml *.toml *.ini *.cfg *.conf *.tex *.sql *.srt *.vtt *.png *.jpg *.jpeg *.bmp *.gif *.tif *.tiff *.webp *.zip *.rar *.7z *.tar *.tar.gz *.tgz *.tar.xz *.txz *.tar.bz2 *.tbz2)",
+            "所有文件 (*)"
+        ]
+        onAccepted: root.companion.learnDocumentFiles(Array.from(selectedFiles))
+    }
+
+    FolderDialog {
+        id: folderPicker
+        title: "选择要学习的文件夹"
+        onAccepted: root.companion.learnDocumentFiles([selectedFolder])
     }
 
     component Card: Frame {
@@ -176,15 +178,46 @@ ScrollView {
                     PaperButton {
                         text: "导入文档"
                         primary: true
-                        enabled: root.companion.knowledgeReady && !root.importing
+                        enabled: root.companion.knowledgeReady && !root.companion.busy && !root.review.name
                         onClicked: documentPicker.open()
                     }
                     PaperButton {
+                        text: "导入文件夹"
+                        enabled: root.companion.knowledgeReady && !root.companion.busy && !root.review.name
+                        onClicked: folderPicker.open()
+                    }
+                    PaperButton {
                         text: root.pasteVisible ? "收起文本输入" : "粘贴文档"
-                        enabled: root.companion.knowledgeReady && !root.importing
+                        enabled: root.companion.knowledgeReady && !root.companion.busy
                         onClicked: root.pasteVisible = !root.pasteVisible
                     }
                     Item { Layout.fillWidth: true }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: root.importing
+                    PaperNotice {
+                        Layout.fillWidth: true
+                        text: root.companion.documentImportStatus
+                        stateName: "busy"
+                    }
+                    PaperButton {
+                        text: "取消导入"
+                        onClicked: root.companion.cancelDocumentImport()
+                    }
+                }
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(200, importResult.contentHeight + 2 * Theme.space12)
+                    visible: !root.importing && importResult.text.length > 0
+                    contentWidth: availableWidth
+                    ScrollBar.vertical: PaperScrollBar {}
+                    DocumentInput {
+                        id: importResult
+                        text: root.companion.documentImportStatus
+                        readOnly: true
+                        Accessible.name: "逐文件导入结果"
+                    }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -198,7 +231,7 @@ ScrollView {
                     }
                     PaperButton {
                         text: "开始学习"
-                        enabled: documentText.text.trim().length > 0 && !root.importing
+                        enabled: documentText.text.trim().length > 0 && !root.companion.busy
                         onClicked: {
                             root.learningNotice = root.companion.learnDocumentText(documentName.text, documentText.text)
                         }
@@ -209,6 +242,52 @@ ScrollView {
                     visible: text.length > 0
                     text: root.learningNotice
                     stateName: root.importing ? "busy" : "neutral"
+                }
+            }
+        }
+
+        Card {
+            visible: root.section === 0 && !!root.review.name
+            ColumnLayout {
+                width: parent.width
+                spacing: Theme.space8
+                CardTitle { text: "OCR 文字复核" }
+                Wrapped {
+                    text: root.review.name ? (root.review.page > 0
+                        ? "《" + root.review.name + "》第 " + root.review.page + " 页 · 还有 " + root.review.remaining + " 页待核对"
+                        : "《" + root.review.name + "》已核对，等待保存") : ""
+                }
+                Wrapped {
+                    visible: root.review.page > 0
+                    text: "对照原文件修正识别草稿。确认本文件全部识别页后才会入库。"
+                    color: Theme.muted
+                }
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 156
+                    contentWidth: availableWidth
+                    clip: true
+                    visible: root.review.page > 0
+                    ScrollBar.vertical: PaperScrollBar {}
+                    DocumentInput {
+                        id: reviewText
+                        text: root.review.text || ""
+                        Accessible.name: "待复核的 OCR 文字"
+                        readOnly: root.importing
+                    }
+                }
+                RowLayout {
+                    PaperButton {
+                        text: root.review.page > 0 ? "已核对本页" : "重试保存"
+                        primary: true
+                        enabled: !root.companion.busy && (root.review.page <= 0 || reviewText.text.trim().length > 0)
+                        onClicked: root.companion.confirmDocumentReview(reviewText.text)
+                    }
+                    PaperButton {
+                        text: "放弃此文件"
+                        enabled: !root.companion.busy
+                        onClicked: root.companion.discardDocumentReview()
+                    }
                 }
             }
         }

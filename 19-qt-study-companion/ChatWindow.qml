@@ -43,6 +43,7 @@ Window {
     property var selectedAttachments: []
     readonly property string currentStatus: companion.focusing ? "专注中"
         : companion.doNotDisturb ? "勿扰"
+        : companion.importingDocuments ? "正在导入资料"
         : companion.agentBusy ? "Agent 执行中"
         : companion.knowledgeQueryPending ? "正在检索"
         : companion.voiceListening ? "正在听写"

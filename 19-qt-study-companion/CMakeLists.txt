@@ -34,6 +34,10 @@ qt_add_executable(StudyCompanion WIN32
     src/portablebackup.cpp
     src/agentsession.cpp
     src/knowledgestore.cpp
+    src/documentimport.cpp
+    src/documentarchive.cpp
+    src/officedocument.cpp
+    src/documentocr.cpp
     src/studylearning.cpp
     src/studytools.cpp
     src/localembeddings.cpp
@@ -52,6 +56,10 @@ target_link_libraries(StudyCompanion PRIVATE
 )
 if(WIN32)
     target_link_libraries(StudyCompanion PRIVATE advapi32)
+    if(MSVC)
+        target_link_libraries(StudyCompanion PRIVATE windowsapp windowscodecs)
+        set_source_files_properties(src/documentocr.cpp PROPERTIES COMPILE_OPTIONS "/std:c++20")
+    endif()
 endif()
 if(MSVC)
     target_compile_options(StudyCompanion PRIVATE /utf-8)
@@ -124,6 +132,9 @@ install(TARGETS StudyCompanion RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     include(tools/bundle_codex.cmake)
     include(tools/bundle_embeddings.cmake)
+    if(NOT codexTarget MATCHES "^aarch64")
+        include(tools/bundle_pdf.cmake)
+    endif()
 endif()
 if(MSVC)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)

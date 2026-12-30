@@ -1,0 +1,522 @@
+#include "documentimport.h"
+#include "documentarchive.h"
+#include "documentocr.h"
+#include "knowledgestore.h"
+#include "officedocument.h"
+
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QProcess>
+#include <QProcessEnvironment>
+#include <QRegularExpression>
+#include <QSet>
+#include <QStandardPaths>
+#include <QStringDecoder>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QXmlStreamReader>
+#include <algorithm>
+#include <numeric>
+#include <optional>
+#include <utility>
+
+namespace
+{
+constexpr qint64 FileLimit = 512LL * 1024 * 1024;
+constexpr qint64 ArchiveBudget = 2LL * 1024 * 1024 * 1024;
+constexpr qsizetype ExtractLimit = 96 * 1024 * 1024;
+constexpr qsizetype MaxBatchFiles = 2048;
+
+QString tr(const char *message) { return QCoreApplication::translate("DocumentImport", message); }
+bool interrupted() { return QThread::currentThread()->isInterruptionRequested(); }
+
+struct Entry {
+    QFileInfo file;
+    QString label;
+    QString unavailable;
+};
+
+struct Parsed {
+    QString text;
+    QString hash;
+    QString error;
+    int pages = 0;
+    bool duplicate = false;
+    QList<int> reviewPages;
+};
+
+const QSet<QString> textFormats{QStringLiteral("txt"), QStringLiteral("text"), QStringLiteral("md"), QStringLiteral("markdown"),
+    QStringLiteral("csv"), QStringLiteral("tsv"), QStringLiteral("json"), QStringLiteral("jsonl"),
+    QStringLiteral("ndjson"), QStringLiteral("xml"), QStringLiteral("log"), QStringLiteral("rst"),
+    QStringLiteral("yaml"), QStringLiteral("yml"), QStringLiteral("toml"), QStringLiteral("ini"),
+    QStringLiteral("cfg"), QStringLiteral("conf"), QStringLiteral("tex"), QStringLiteral("sql"),
+    QStringLiteral("srt"), QStringLiteral("vtt")};
+const QSet<QString> officeFormats{QStringLiteral("docx"), QStringLiteral("docm"), QStringLiteral("pptx"),
+    QStringLiteral("pptm"), QStringLiteral("xlsx"), QStringLiteral("xlsm"), QStringLiteral("vsdx"),
+    QStringLiteral("odt"), QStringLiteral("ods"), QStringLiteral("odp"), QStringLiteral("epub")};
+const QSet<QString> imageFormats{QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"),
+    QStringLiteral("bmp"), QStringLiteral("webp"), QStringLiteral("tif"), QStringLiteral("tiff"), QStringLiteral("gif")};
+const QSet<QString> archiveFormats{QStringLiteral("zip"), QStringLiteral("rar"), QStringLiteral("7z"),
+    QStringLiteral("tar"), QStringLiteral("tar.gz"), QStringLiteral("tgz"), QStringLiteral("tar.xz"),
+    QStringLiteral("txz"), QStringLiteral("tar.bz2"), QStringLiteral("tbz2")};
+
+QString format(const QFileInfo &file)
+{
+    const QString name = file.fileName().toLower();
+    for (const auto &suffix : {QStringLiteral("tar.gz"), QStringLiteral("tar.xz"), QStringLiteral("tar.bz2")}) {
+        if (name.endsWith(u'.' + suffix))
+            return suffix;
+    }
+    return file.suffix().toLower();
+}
+
+bool supported(const QString &suffix)
+{
+    return textFormats.contains(suffix) || officeFormats.contains(suffix) || imageFormats.contains(suffix)
+        || archiveFormats.contains(suffix) || suffix == QStringLiteral("pdf")
+        || suffix == QStringLiteral("html") || suffix == QStringLiteral("htm");
+}
+
+bool expandArchive(const Entry &entry, const QDir &temporary, QList<Entry> &expanded,
+                   qint64 &unpacked, qsizetype &sequence, int depth = 0)
+{
+    if (!entry.unavailable.isEmpty() || !archiveFormats.contains(format(entry.file))
+        || entry.file.isDir() || entry.file.isSymLink() || entry.file.isJunction()) {
+        if (expanded.size() >= MaxBatchFiles)
+            return false;
+        expanded.append(entry);
+        return true;
+    }
+    const auto addFailure = [&](const QString &error) {
+        if (expanded.size() >= MaxBatchFiles)
+            return false;
+        expanded.append({entry.file, entry.label, error});
+        return true;
+    };
+    if (depth >= 3 || entry.file.size() < 1 || entry.file.size() > FileLimit)
+        return addFailure(tr("压缩包过大、为空或嵌套超过 3 层。"));
+    QList<Entry> staged;
+    const QString error = DocumentArchive::visit(entry.file.absoluteFilePath(), [&](const DocumentArchive::Member &member,
+                                                                                   const DocumentArchive::Read &next) {
+        if (staged.size() + expanded.size() >= MaxBatchFiles)
+            return false;
+        const QString label = entry.label + QStringLiteral("!/") + member.path;
+        const QString extension = format(QFileInfo(member.path));
+        if (!supported(extension)) {
+            staged.append({{}, label, tr("压缩包内的文件格式暂不支持。")});
+            return true;
+        }
+        if (member.size > FileLimit || member.size > ArchiveBudget - unpacked)
+            return false;
+        QFile file(temporary.filePath(QString::number(++sequence) + u'.' + extension));
+        if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+            return false;
+        QByteArray buffer(256 * 1024, Qt::Uninitialized);
+        qint64 count = 0, written = 0;
+        while ((count = next(buffer.data(), buffer.size())) > 0) {
+            if (count > FileLimit - written || count > ArchiveBudget - unpacked
+                || file.write(buffer.constData(), count) != count)
+                return false;
+            written += count;
+            unpacked += count;
+        }
+        if (count < 0 || (member.size >= 0 && written != member.size) || !file.flush())
+            return false;
+        file.close();
+        staged.append({QFileInfo(file.fileName()), label, {}});
+        return true;
+    });
+    if (!error.isEmpty())
+        return addFailure(error);
+    const QFileInfo afterReading(entry.file.absoluteFilePath());
+    if (afterReading.size() != entry.file.size() || afterReading.lastModified() != entry.file.lastModified())
+        return addFailure(tr("压缩包在读取期间发生变化，请重试。"));
+    if (staged.isEmpty())
+        return addFailure(tr("压缩包没有可读取的成员。"));
+    for (const auto &member : staged) {
+        if (!expandArchive(member, temporary, expanded, unpacked, sequence, depth + 1))
+            return false;
+    }
+    return true;
+}
+
+bool collect(const QFileInfo &file, const QString &label, QList<Entry> &entries,
+             QSet<QString> &seen, int depth = 0)
+{
+    if (interrupted() || entries.size() >= MaxBatchFiles || depth > 32)
+        return false;
+    if (file.isDir() && !file.isSymLink() && !file.isJunction() && file.isReadable()) {
+        const auto children = QDir(file.absoluteFilePath()).entryInfoList(
+            QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDir::DirsFirst | QDir::Name);
+        if (!children.isEmpty()) {
+            for (const auto &child : children) {
+                if (!collect(child, label + u'/' + child.fileName(), entries, seen, depth + 1))
+                    return false;
+            }
+            return true;
+        }
+    }
+    const QString path = file.canonicalFilePath();
+    if (file.isSymLink() || file.isJunction() || path.isEmpty() || !seen.contains(path)) {
+        if (!file.isSymLink() && !file.isJunction() && !path.isEmpty())
+            seen.insert(path);
+        entries.append({file, label});
+    }
+    return true;
+}
+
+QString pdfTool(const QString &tool)
+{
+    const QString bundled = QDir(QCoreApplication::applicationDirPath()).filePath(
+        QStringLiteral("pdf-runtime/bin/") + tool + QStringLiteral(".exe"));
+    return QFileInfo(bundled).isFile() ? bundled : QStandardPaths::findExecutable(tool);
+}
+
+struct CommandResult {
+    QByteArray output;
+    QString error;
+};
+
+CommandResult extract(const QString &tool, const QStringList &arguments, qsizetype limit, int timeout)
+{
+    if (tool.isEmpty())
+        return {{}, tr("缺少对应的本地解析工具。")};
+    QProcess process;
+    auto environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+    process.setProcessEnvironment(environment);
+    process.start(tool, arguments);
+    if (!process.waitForStarted(3000))
+        return {{}, tr("无法启动本地解析工具。")};
+    process.closeWriteChannel();
+    QByteArray output, diagnostics;
+    QElapsedTimer timer;
+    timer.start();
+    while (true) {
+        output.append(process.readAllStandardOutput());
+        diagnostics.append(process.readAllStandardError());
+        if (output.size() > limit || diagnostics.size() > 65536 || interrupted() || timer.elapsed() > timeout) {
+            if (process.state() != QProcess::NotRunning) {
+                process.kill();
+                process.waitForFinished(2000);
+            }
+            return {{}, interrupted() ? tr("已取消。") : tr("解析超时或输出超过安全上限。")};
+        }
+        if (process.state() == QProcess::NotRunning)
+            break;
+        process.waitForReadyRead(50);
+    }
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0 || !diagnostics.trimmed().isEmpty())
+        return {{}, tr("解析器报告错误或警告，请检查文件是否加密、损坏或缺少字体映射。")};
+    return {output, {}};
+}
+
+QString decode(const QByteArray &bytes)
+{
+    const auto encoding = QStringConverter::encodingForData(bytes).value_or(QStringConverter::Utf8);
+    QStringDecoder decoder(encoding, QStringConverter::Flag::Stateless);
+    const QString decoded = decoder.decode(bytes);
+    return !decoder.hasError() && !decoded.contains(QChar::Null) && !decoded.contains(QChar::ReplacementCharacter)
+        ? decoded : QString();
+}
+
+Parsed readPdf(const QString &path)
+{
+    const auto info = extract(pdfTool(QStringLiteral("pdfinfo")), {path}, 128 * 1024, 30000);
+    if (!info.error.isEmpty())
+        return {{}, {}, info.error};
+    const QString fields = QString::fromUtf8(info.output);
+    static const QRegularExpression pageCount(QStringLiteral(R"(^Pages:\s*([0-9]+))"),
+                                               QRegularExpression::MultilineOption);
+    static const QRegularExpression encrypted(QStringLiteral(R"(^Encrypted:\s*yes\b)"),
+                                               QRegularExpression::MultilineOption);
+    if (encrypted.match(fields).hasMatch())
+        return {{}, {}, tr("加密 PDF 需先在本地导出可读取的副本。")};
+    const int expected = pageCount.match(fields).captured(1).toInt();
+    if (expected < 1 || expected > 10000)
+        return {{}, {}, tr("无法确认 PDF 页数，或页数超过 10000。")};
+    const auto raw = extract(pdfTool(QStringLiteral("pdftotext")),
+        {QStringLiteral("-enc"), QStringLiteral("UTF-8"), QStringLiteral("-eol"),
+         QStringLiteral("unix"), path, QStringLiteral("-")}, ExtractLimit, 5 * 60 * 1000);
+    if (!raw.error.isEmpty())
+        return {{}, {}, raw.error};
+    QString text = decode(raw.output);
+    if (!text.endsWith(u'\f') || text.size() > DocumentImport::TextLimit)
+        return {{}, {}, tr("PDF 文字编码或页边界不可核对，或提取文字过长。")};
+    text.chop(1);
+    if (text.count(u'\f') + 1 != expected)
+        return {{}, {}, tr("提取页数与原文件不一致。")};
+    auto pages = text.split(u'\f');
+    QList<int> needsReview;
+    for (qsizetype index = 0; index < pages.size(); ++index) {
+        const auto &page = pages.at(index);
+        if (!std::any_of(page.cbegin(), page.cend(), [](QChar c) { return c.isLetterOrNumber() || c.isHighSurrogate(); }))
+            needsReview.append(int(index));
+    }
+    if (needsReview.isEmpty())
+        return {text, {}, {}, expected};
+
+    QTemporaryDir rasters;
+    if (!rasters.isValid())
+        return {{}, {}, tr("无法创建扫描页的本地识别目录。")};
+    const QString prefix = rasters.filePath(QStringLiteral("page"));
+    const int digits = QString::number(expected).size();
+    for (qsizetype start = 0; start < needsReview.size();) {
+        qsizetype end = start + 1;
+        while (end < needsReview.size() && end - start < 12 && needsReview[end] == needsReview[end - 1] + 1)
+            ++end;
+        const auto raster = extract(pdfTool(QStringLiteral("pdftoppm")),
+            {QStringLiteral("-f"), QString::number(needsReview[start] + 1), QStringLiteral("-l"),
+             QString::number(needsReview[end - 1] + 1), QStringLiteral("-gray"), QStringLiteral("-r"),
+             QStringLiteral("160"), QStringLiteral("-scale-to"), QStringLiteral("2500"),
+             QStringLiteral("-png"), path, prefix}, 64 * 1024, 120000);
+        if (!raster.error.isEmpty())
+            return {{}, {}, raster.error};
+        for (; start < end; ++start) {
+            const int page = needsReview.at(start);
+            const auto image = prefix + u'-' + QString::number(page + 1).rightJustified(digits, u'0') + QStringLiteral(".png");
+            const auto recognized = DocumentOcr::read(image);
+            QFile::remove(image);
+            if (!recognized.error.isEmpty()) {
+                return {{}, {}, tr("第 %1 页缺少可核对文字。%2 如为纯空白页，可先移除空白页后重试。")
+                    .arg(page + 1).arg(recognized.error)};
+            }
+            pages[page] = recognized.pages.first();
+        }
+    }
+    return {pages.join(u'\f'), {}, {}, expected, false, needsReview};
+}
+
+class StreamDecoder : public QStringDecoder
+{
+public:
+    using QStringDecoder::QStringDecoder;
+    bool complete() const { return !hasError() && state.remainingChars == 0; }
+};
+
+Parsed read(const Entry &entry, const KnowledgeStore &store)
+{
+    const auto &info = entry.file;
+    if (info.isSymLink() || info.isJunction())
+        return {{}, {}, tr("已跳过符号链接或联接。")};
+    if (info.isDir())
+        return {{}, {}, tr("文件夹为空或无法读取。")};
+    const QString suffix = format(info);
+    const bool pdf = suffix == QStringLiteral("pdf");
+    const bool office = officeFormats.contains(suffix);
+    const bool image = imageFormats.contains(suffix);
+    const bool html = suffix == QStringLiteral("html") || suffix == QStringLiteral("htm");
+    const bool needsSnapshot = pdf || office || image;
+    if (!needsSnapshot && !html && !textFormats.contains(suffix))
+        return {{}, {}, tr("不支持此文件格式。旧版 DOC、XLS、PPT 可先另存为新版 Office 格式。")};
+    if (!info.isFile() || !info.isReadable() || info.size() < 1 || info.size() > FileLimit)
+        return {{}, {}, tr("文件为空、不可读取或超过 512 MiB。")};
+
+    QFile input(info.absoluteFilePath());
+    if (!input.open(QIODevice::ReadOnly))
+        return {{}, {}, tr("无法打开文件。")};
+    QCryptographicHash digest(QCryptographicHash::Sha256);
+    std::optional<QTemporaryDir> scratch;
+    QFile snapshot;
+    QString text;
+    std::optional<StreamDecoder> decoder;
+    if (needsSnapshot) {
+        scratch.emplace();
+        if (!scratch->isValid())
+            return {{}, {}, tr("无法创建本地解析目录。")};
+        snapshot.setFileName(scratch->filePath(QStringLiteral("source.") + suffix));
+        if (!snapshot.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+            return {{}, {}, tr("无法创建本地解析副本。")};
+    }
+    qint64 copied = 0;
+    while (!input.atEnd() && !interrupted()) {
+        const auto buffer = input.read(1024 * 1024);
+        if (buffer.isEmpty() || input.error() != QFileDevice::NoError)
+            return {{}, {}, tr("读取中断，未能取得完整文件。")};
+        copied += buffer.size();
+        if (copied > FileLimit)
+            return {{}, {}, tr("读取量超过安全上限。")};
+        digest.addData(buffer);
+        if (needsSnapshot) {
+            if (snapshot.write(buffer) != buffer.size())
+                return {{}, {}, tr("无法完整写入临时解析副本。")};
+        } else {
+            if (!decoder) {
+                const auto encoding = (html ? QStringConverter::encodingForHtml(buffer) : QStringConverter::encodingForData(buffer))
+                    .value_or(QStringConverter::Utf8);
+                decoder.emplace(encoding);
+            }
+            text += decoder->decode(buffer);
+            if (decoder->hasError() || text.size() > DocumentImport::TextLimit)
+                return {{}, {}, tr("文字编码不可核对或提取文字超限。")};
+        }
+    }
+    if (interrupted())
+        return {{}, {}, tr("已取消。")};
+    const QFileInfo current(input.fileName());
+    if (input.error() != QFileDevice::NoError || copied != info.size() || current.size() != info.size()
+        || current.lastModified() != info.lastModified())
+        return {{}, {}, tr("源文件在读取期间发生变化，请重试。")};
+    if (snapshot.isOpen() && !snapshot.flush())
+        return {{}, {}, tr("无法完成临时解析副本。")};
+    snapshot.close();
+    const QString sha256 = QString::fromLatin1(digest.result().toHex());
+    if (store.hasDocumentSource(entry.label, sha256))
+        return {{}, sha256, {}, 0, true};
+    Parsed document;
+    if (pdf) {
+        document = readPdf(snapshot.fileName());
+    } else if (office) {
+        const auto converted = OfficeDocument::read(snapshot.fileName(), suffix);
+        document = {converted.text, {}, converted.error, converted.pages};
+    } else if (image) {
+        const auto recognized = DocumentOcr::read(snapshot.fileName());
+        const int count = int(recognized.pages.size());
+        QList<int> reviewPages(count);
+        std::iota(reviewPages.begin(), reviewPages.end(), 0);
+        document = {recognized.pages.join(u'\f'), {}, recognized.error, count, false, reviewPages};
+    } else if (!decoder || !decoder->complete() || text.contains(QChar::Null) || text.contains(QChar::ReplacementCharacter)) {
+        document.error = tr("文字编码不可核对，文件可能包含截断字节或乱码。");
+    } else if (html) {
+        document.text = OfficeDocument::htmlText(text);
+    } else {
+        document.text = text;
+    }
+    const QFileInfo afterParsing(info.absoluteFilePath());
+    if (document.error.isEmpty() && (afterParsing.size() != info.size() || afterParsing.lastModified() != info.lastModified()))
+        document.error = tr("源文件在解析期间发生变化，请重试。");
+    if (document.error.isEmpty() && (document.text.trimmed().isEmpty() || document.text.size() > DocumentImport::TextLimit))
+        document.error = tr("未找到有效文字、文字编码不可核对，或提取文字超限。");
+    document.hash = sha256;
+    return document;
+}
+}
+
+DocumentImport::Result DocumentImport::run(const QString &database, const QStringList &paths,
+                                          const std::function<void(const QString &)> &progress)
+{
+    Result result;
+    QList<Entry> entries;
+    QSet<QString> seen;
+    for (const auto &path : paths) {
+        const QFileInfo file(path);
+        if (!collect(file, file.fileName().isEmpty() ? path : file.fileName(), entries, seen)) {
+            result.canceled = interrupted();
+            result.report = result.canceled ? tr("扫描已取消，尚未开始入库。")
+                : tr("文件数或文件夹深度超过单批上限（2048 个文件，32 层），尚未开始入库。请分批。");
+            if (!result.canceled)
+                ++result.failed;
+            return result;
+        }
+    }
+    QTemporaryDir archiveScratch;
+    if (!archiveScratch.isValid()) {
+        result.failed = 1;
+        result.report = tr("无法创建批量导入临时目录，本批没有写入。");
+        return result;
+    }
+    QList<Entry> expanded;
+    qint64 unpacked = 0;
+    qsizetype sequence = 0;
+    for (const auto &entry : std::as_const(entries)) {
+        if (interrupted() || !expandArchive(entry, QDir(archiveScratch.path()), expanded, unpacked, sequence)) {
+            result.canceled = interrupted();
+            result.failed = result.canceled ? 0 : 1;
+            result.report = result.canceled ? tr("扫描已取消，尚未开始入库。") : tr("展开后的文件数超过单批上限，请分批。");
+            return result;
+        }
+    }
+    entries = std::move(expanded);
+    KnowledgeStore store;
+    if (!store.open(database)) {
+        result.report = tr("无法打开本地知识库，本批没有写入。");
+        ++result.failed;
+        return result;
+    }
+    QStringList details;
+    QElapsedTimer progressClock;
+    qsizetype reviewCharacters = 0;
+    for (qsizetype i = 0; i < entries.size() && !interrupted(); ++i) {
+        const auto &entry = entries.at(i);
+        if (!progressClock.isValid() || progressClock.elapsed() >= 75) {
+            progress(tr("%1 / %2 · 正在处理《%3》").arg(i + 1).arg(entries.size()).arg(entry.label));
+            progressClock.start();
+        }
+        const auto document = entry.unavailable.isEmpty() ? read(entry, store) : Parsed{{}, {}, entry.unavailable};
+        if (interrupted())
+            break;
+        if (!document.error.isEmpty()) {
+            details.append(tr("《%1》未入库 · %2").arg(entry.label, document.error));
+            ++result.failed;
+            continue;
+        }
+        if (document.duplicate) {
+            ++result.duplicates;
+            details.append(tr("《%1》已在库中。").arg(entry.label));
+            continue;
+        }
+        if (!document.reviewPages.isEmpty()) {
+            if (result.reviews.size() == 32 || document.text.size() > 8 * 1024 * 1024
+                || document.text.size() > DocumentImport::TextLimit - reviewCharacters) {
+                ++result.failed;
+                details.append(tr("《%1》未入库 · 待复核资料超过单批审核上限，请分批。").arg(entry.label));
+            } else {
+                reviewCharacters += document.text.size();
+                result.reviews.append({entry.label, document.hash, document.text.split(u'\f'),
+                                       document.reviewPages, document.pages});
+                details.append(tr("《%1》待复核 · 有 %2 页使用 OCR，未写入知识库。")
+                    .arg(entry.label).arg(document.reviewPages.size()));
+            }
+            continue;
+        }
+        const auto saved = store.learn(entry.label, document.text, document.pages, document.hash);
+        if (!saved.saved && interrupted())
+            break;
+        if (!saved.saved) {
+            ++result.failed;
+            details.append(tr("《%1》未入库 · 无法完成写入，已回滚本文件。").arg(entry.label));
+        } else if (saved.duplicate) {
+            ++result.duplicates;
+            details.append(tr("《%1》已在库中。").arg(entry.label));
+        } else {
+            ++result.imported;
+            details.append(tr("《%1》已入库 · %2 个知识块，%3 项待确认冲突%4。")
+                .arg(entry.label).arg(saved.blocks).arg(saved.conflicts)
+                .arg(document.pages ? tr("，%1 个页面、幻灯片或工作表可溯源").arg(document.pages) : QString()));
+        }
+    }
+    result.canceled = interrupted();
+    result.report = tr("已入库 %1，重复 %2，未入库 %3，共 %4 项。")
+        .arg(result.imported).arg(result.duplicates).arg(result.failed).arg(entries.size());
+    if (!result.reviews.isEmpty())
+        result.report += tr(" 待复核 %1。").arg(result.reviews.size());
+    if (result.canceled)
+        result.report += tr(" 已取消，已完成的文件保留，未完成事务回滚。");
+    if (!details.isEmpty())
+        result.report += QStringLiteral("\n\n") + details.join(u'\n');
+    return result;
+}
+
+DocumentImport::Result DocumentImport::commitReview(const QString &database, const Review &review)
+{
+    Result result;
+    KnowledgeStore store;
+    if (store.open(database)) {
+        const auto saved = store.learn(review.label, review.pages.join(u'\f'), review.pagesInSource, review.hash);
+        if (saved.saved) {
+            result.imported = saved.duplicate ? 0 : 1;
+            result.duplicates = saved.duplicate ? 1 : 0;
+            result.report = saved.duplicate ? tr("《%1》已在库中。").arg(review.label)
+                : tr("《%1》经人工复核后已入库 · %2 个知识块。").arg(review.label).arg(saved.blocks);
+            return result;
+        }
+    }
+    result.canceled = interrupted();
+    result.failed = result.canceled ? 0 : 1;
+    result.report = tr("未完成《%1》的复核入库，已保留审核内容。").arg(review.label);
+    return result;
+}

@@ -888,7 +888,7 @@ int StudyCompanion::outputTokens() const { return m_outputTokens; }
 int StudyCompanion::totalInputTokens() const { return m_totalInputTokens; }
 int StudyCompanion::totalOutputTokens() const { return m_totalOutputTokens; }
 bool StudyCompanion::usageEstimated() const { return m_usageEstimated; }
-bool StudyCompanion::busy() const { return m_client.busy() || m_agentBusy || m_knowledgeQueryPending; }
+bool StudyCompanion::busy() const { return m_client.busy() || m_agentBusy || m_knowledgeQueryPending || importingDocuments(); }
 QString StudyCompanion::chatError() const { return m_chatError; }
 bool StudyCompanion::canRetry() const { return !m_retryInput.isEmpty(); }
 StudyCompanion::ReplyStage StudyCompanion::replyStage() const { return m_replyStage; }
@@ -1509,7 +1509,9 @@ bool StudyCompanion::sendMessage(const QString &text)
 
 void StudyCompanion::cancelReply()
 {
-    if (m_agentBusy)
+    if (importingDocuments())
+        cancelDocumentImport();
+    else if (m_agentBusy)
         cancelAgentTask();
     else if (m_knowledgeQueryPending)
         cancelKnowledgeSearch();

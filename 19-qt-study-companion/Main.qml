@@ -348,6 +348,7 @@ Window {
                       : pet.companion.gameCompanionMode ? "游戏陪玩"
                       : pet.companion.agentBusy ? "Agent 执行中"
                       : pet.companion.knowledgeQueryPending ? "正在检索"
+                      : pet.companion.importingDocuments ? "正在导入资料"
                       : pet.companion.busy ? "正在回答"
                       : pet.pendingCount > 0 ? "有待确认项"
                       : pet.companion.reviewPending ? "待复盘"

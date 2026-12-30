@@ -11,6 +11,7 @@
 #include <QSqlDatabase>
 #include <QSettings>
 #include "knowledgestore.h"
+#include "documentimport.h"
 #include "localembeddings.h"
 #include <QStringList>
 #include <QTimer>
@@ -19,6 +20,8 @@
 #include <QWindow>
 #include <QImage>
 #include <QtQml/qqmlregistration.h>
+
+class QThread;
 
 class StudyCompanion : public QObject
 {
@@ -96,6 +99,9 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString chatDatabasePath READ chatDatabasePath CONSTANT)
     Q_PROPERTY(QVariantList memories READ memories NOTIFY memoriesChanged)
     Q_PROPERTY(bool knowledgeReady READ knowledgeReady NOTIFY knowledgeChanged)
+    Q_PROPERTY(bool importingDocuments READ importingDocuments NOTIFY documentImportChanged)
+    Q_PROPERTY(QString documentImportStatus READ documentImportStatus NOTIFY documentImportChanged)
+    Q_PROPERTY(QVariantMap documentReview READ documentReview NOTIFY documentImportChanged)
     Q_PROPERTY(bool knowledgeQueryPending READ knowledgeQueryPending NOTIFY busyChanged)
     Q_PROPERTY(QVariantMap growthProfile READ growthProfile NOTIFY knowledgeChanged)
     Q_PROPERTY(QVariantList knowledgeConflicts READ knowledgeConflicts NOTIFY knowledgeChanged)
@@ -114,6 +120,7 @@ public:
     Q_ENUM(ReplyStage)
 
     explicit StudyCompanion(QObject *parent = nullptr);
+    ~StudyCompanion() override;
 
     QString baseUrl() const;
     QString model() const;
@@ -220,7 +227,13 @@ public:
     Q_INVOKABLE QString backupChatDatabase();
     Q_INVOKABLE QString restoreChatDatabase();
     Q_INVOKABLE QString migratePersonalAssets();
-    Q_INVOKABLE QString learnDocumentFiles(const QVariantList &paths);
+    bool importingDocuments() const;
+    QString documentImportStatus() const;
+    QVariantMap documentReview() const;
+    Q_INVOKABLE void confirmDocumentReview(const QString &verifiedText);
+    Q_INVOKABLE void discardDocumentReview();
+    Q_INVOKABLE bool learnDocumentFiles(const QVariantList &paths);
+    Q_INVOKABLE void cancelDocumentImport();
     Q_INVOKABLE bool learnChatAttachments(const QVariantList &paths, const QString &request);
     Q_INVOKABLE QString learnDocumentText(const QString &name, const QString &text);
     Q_INVOKABLE QString askKnowledge(const QString &question);
@@ -273,6 +286,7 @@ public:
     Q_INVOKABLE void requestReview();
 
 signals:
+    void documentImportChanged();
     void knowledgeChanged();
     void knowledgeAnswerReady(const QString &answer);
     void localTaskFeedback(const QString &kind, const QString &outcome);
@@ -310,6 +324,9 @@ signals:
     void resetPositionRequested();
 
 private:
+    bool startDocumentImport(const QVariantList &paths, bool fromChat, const QString &followup = {});
+    void startDocumentTask(std::function<DocumentImport::Result(const QString &, const std::function<void(const QString &)> &)> work,
+                           bool fromChat, const QString &followup, bool reviewed = false);
     void initializeKnowledge();
     QVariantMap callLearningTool(const QString &name, const QVariantMap &arguments = {});
     void refreshLearningSuggestion();
@@ -365,6 +382,9 @@ private:
 
     QSettings m_settings;
     KnowledgeStore m_knowledge;
+    QThread *m_documentImportThread = nullptr;
+    QString m_documentImportStatus;
+    QList<DocumentImport::Review> m_documentReviews;
     QNetworkAccessManager m_embeddingNetwork;
     LocalEmbeddings m_bundledEmbeddings;
     QPointer<QNetworkReply> m_knowledgeReply;

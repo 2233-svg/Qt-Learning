@@ -1,0 +1,7 @@
+The standalone pdfinfo, pdftotext and pdftoppm programs are Poppler 26.09.0,
+distributed separately from StudyCompanion and invoked as child processes.
+
+Poppler is licensed under the GNU General Public License, version 2 or later.
+Upstream source and license: https://poppler.freedesktop.org/poppler-26.09.0.tar.xz
+Windows packaging and build sources: https://github.com/oschwartz10612/poppler-windows/tree/v26.09.0-0
+License text: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html

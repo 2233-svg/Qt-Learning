@@ -1,10 +1,9 @@
 #include "studycompanion.h"
 #include "projectdata.h"
+#include "documentimport.h"
 
 #include <QDateTime>
 #include <QDir>
-#include <QElapsedTimer>
-#include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QNetworkProxy>
@@ -12,11 +11,11 @@
 #include <QNetworkRequest>
 #include <QRegularExpression>
 #include <QSet>
-#include <QStringDecoder>
-#include <QXmlStreamReader>
+#include <QThread>
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -24,8 +23,6 @@
 
 namespace
 {
-constexpr qsizetype DocumentLimit = 8 * 1024 * 1024;
-
 bool containsPrivateCredential(const QString &text, const QString &currentKey)
 {
     static const QRegularExpression secret(QStringLiteral(
@@ -36,6 +33,19 @@ bool containsPrivateCredential(const QString &text, const QString &currentKey)
 
 QString sourceLabel(const KnowledgeBlock &block)
 {
+    const QString suffix = QFileInfo(block.document).suffix().toLower();
+    if (block.page > 0 && suffix.startsWith(QStringLiteral("xls")))
+        return QStringLiteral("《%1》 · 工作表 %2 · %3 · 提取文字第 %4–%5 行")
+            .arg(block.document).arg(block.page).arg(block.heading).arg(block.firstLine).arg(block.lastLine);
+    if (block.page > 0 && suffix.startsWith(QStringLiteral("ppt")))
+        return QStringLiteral("《%1》 · 第 %2 张幻灯片 · 提取文字第 %3–%4 行")
+            .arg(block.document).arg(block.page).arg(block.firstLine).arg(block.lastLine);
+    if (block.page > 0 && suffix == QStringLiteral("epub"))
+        return QStringLiteral("《%1》 · 阅读顺序第 %2 节 · 提取文字第 %3–%4 行")
+            .arg(block.document).arg(block.page).arg(block.firstLine).arg(block.lastLine);
+    if (block.page > 0)
+        return QStringLiteral("《%1》 · 第 %2 页 · 提取文字第 %3–%4 行")
+            .arg(block.document).arg(block.page).arg(block.firstLine).arg(block.lastLine);
     return QStringLiteral("《%1》 · %2 · 第 %3–%4 行").arg(block.document, block.heading)
         .arg(block.firstLine).arg(block.lastLine);
 }
@@ -64,66 +74,6 @@ QString extractAnswer(const KnowledgeBlock &block, const QString &question)
         }
     }
     return answer.size() <= 480 ? answer : answer.left(479) + u'…';
-}
-
-QString readDocx(const QString &path)
-{
-    const QString tar = QStandardPaths::findExecutable(QStringLiteral("tar"));
-    if (tar.isEmpty())
-        return {};
-    QProcess extractor;
-    extractor.start(tar, {QStringLiteral("-xOf"), path, QStringLiteral("word/document.xml")});
-    if (!extractor.waitForStarted(1000))
-        return {};
-    QByteArray bytes;
-    QElapsedTimer timer;
-    timer.start();
-    while (extractor.state() != QProcess::NotRunning) {
-        extractor.waitForReadyRead(200);
-        bytes.append(extractor.readAllStandardOutput());
-        if (bytes.size() > DocumentLimit || timer.elapsed() > 5000) {
-            extractor.kill();
-            extractor.waitForFinished(1000);
-            return {};
-        }
-    }
-    bytes.append(extractor.readAllStandardOutput());
-    if (extractor.exitCode() != 0 || bytes.size() > DocumentLimit)
-        return {};
-    QXmlStreamReader xml(bytes);
-    QString text;
-    while (!xml.atEnd()) {
-        xml.readNext();
-        if (xml.isStartElement() && xml.qualifiedName() == u"w:t")
-            text += xml.readElementText();
-        else if (xml.isEndElement() && xml.qualifiedName() == u"w:p")
-            text += u'\n';
-    }
-    return xml.hasError() ? QString() : text;
-}
-
-QString readDocument(const QString &path)
-{
-    const QFileInfo info(path);
-    if (!info.isFile() || !info.isReadable() || info.size() > DocumentLimit)
-        return {};
-    if (info.suffix().compare(QStringLiteral("docx"), Qt::CaseInsensitive) == 0)
-        return readDocx(info.absoluteFilePath());
-    const QStringList supported{QStringLiteral("txt"), QStringLiteral("md"), QStringLiteral("markdown"),
-        QStringLiteral("csv"), QStringLiteral("json"), QStringLiteral("log"), QStringLiteral("rst"),
-        QStringLiteral("yaml"), QStringLiteral("yml"), QStringLiteral("ini")};
-    if (!supported.contains(info.suffix().toLower()))
-        return {};
-    QFile file(info.absoluteFilePath());
-    if (!file.open(QIODevice::ReadOnly))
-        return {};
-    const QByteArray bytes = file.read(DocumentLimit + 1);
-    if (bytes.size() > DocumentLimit)
-        return {};
-    const auto encoding = QStringConverter::encodingForData(bytes).value_or(QStringConverter::Utf8);
-    QStringDecoder decoder(encoding);
-    const QString text = decoder.decode(bytes);
-    return decoder.hasError() || text.contains(QChar::Null) ? QString() : text;
 }
 
 QNetworkReply *requestVectors(QNetworkAccessManager &network, const QString &model, const QJsonArray &texts)
@@ -335,8 +285,11 @@ QString StudyCompanion::learnDocumentText(const QString &name, const QString &te
 {
     if (!m_knowledge.ready())
         return tr("本地知识库无法写入，资料没有入库。");
-    if (text.trimmed().isEmpty() || text.size() > DocumentLimit)
-        return tr("文档为空、格式不可读或超过 8 MiB。");
+    if (importingDocuments())
+        return tr("请等本批文件处理完再粘贴入库。");
+    if (text.trimmed().isEmpty() || text.size() > DocumentImport::TextLimit || text.contains(QChar::Null)
+        || text.contains(QChar::ReplacementCharacter))
+        return tr("文档为空、包含无法核对的字符或超过文字长度上限。");
     const QString title = name.trimmed().isEmpty() ? tr("粘贴的文档") : QFileInfo(name.trimmed()).fileName().left(160);
     const auto learned = m_knowledge.learn(title, text);
     if (!learned.saved)
@@ -366,22 +319,149 @@ QString StudyCompanion::learnDocumentText(const QString &name, const QString &te
     return report;
 }
 
-QString StudyCompanion::learnDocumentFiles(const QVariantList &paths)
+StudyCompanion::~StudyCompanion()
 {
-    if (paths.isEmpty())
-        return tr("请选择要学习的文档。");
-    QStringList results;
+    if (m_documentImportThread) {
+        m_documentImportThread->requestInterruption();
+        m_documentImportThread->wait();
+    }
+}
+
+bool StudyCompanion::importingDocuments() const { return m_documentImportThread != nullptr; }
+QString StudyCompanion::documentImportStatus() const { return m_documentImportStatus; }
+
+QVariantMap StudyCompanion::documentReview() const
+{
+    if (m_documentReviews.isEmpty())
+        return {};
+    const auto &review = m_documentReviews.first();
+    const int page = review.checks.isEmpty() ? -1 : review.checks.first();
+    return {{QStringLiteral("name"), review.label}, {QStringLiteral("page"), page + 1},
+        {QStringLiteral("text"), page < 0 ? QString() : review.pages.value(page)},
+        {QStringLiteral("remaining"), review.checks.size()}, {QStringLiteral("files"), m_documentReviews.size()}};
+}
+
+void StudyCompanion::confirmDocumentReview(const QString &verifiedText)
+{
+    if (busy() || m_documentReviews.isEmpty())
+        return;
+    auto &review = m_documentReviews.first();
+    if (!review.checks.isEmpty()) {
+        if (verifiedText.trimmed().isEmpty() || verifiedText.size() > DocumentImport::TextLimit
+            || verifiedText.contains(u'\f') || verifiedText.contains(QChar::Null)
+            || verifiedText.contains(QChar::ReplacementCharacter))
+            return;
+        auto pages = review.pages;
+        pages[review.checks.first()] = verifiedText;
+        qsizetype length = pages.size() - 1;
+        for (const auto &page : std::as_const(pages))
+            length += page.size();
+        if (length > DocumentImport::TextLimit)
+            return;
+        review.pages = std::move(pages);
+        review.checks.removeFirst();
+    }
+    if (!review.checks.isEmpty()) {
+        emit documentImportChanged();
+        return;
+    }
+    startDocumentTask([approved = review](const QString &database, const auto &) {
+        return DocumentImport::commitReview(database, approved);
+    }, false, {}, true);
+}
+
+void StudyCompanion::discardDocumentReview()
+{
+    if (busy() || m_documentReviews.isEmpty())
+        return;
+    m_documentImportStatus = tr("已放弃《%1》的 OCR 草稿。").arg(m_documentReviews.takeFirst().label);
+    emit documentImportChanged();
+}
+
+void StudyCompanion::cancelDocumentImport()
+{
+    if (m_documentImportThread) {
+        m_documentImportThread->requestInterruption();
+        m_documentImportStatus = tr("正在取消导入，等待当前文件回滚或完成…");
+        emit documentImportChanged();
+    }
+}
+
+bool StudyCompanion::learnDocumentFiles(const QVariantList &paths)
+{
+    return startDocumentImport(paths, false);
+}
+
+bool StudyCompanion::startDocumentImport(const QVariantList &paths, bool fromChat, const QString &followup)
+{
+    if (busy() || paths.isEmpty() || !m_documentReviews.isEmpty())
+        return false;
+    if (!m_knowledge.ready()) {
+        m_documentImportStatus = tr("本地知识库未就绪，本批没有写入。");
+        emit documentImportChanged();
+        if (fromChat)
+            showLocalReply(tr("学习所选文档"), m_documentImportStatus);
+        return fromChat;
+    }
+    QStringList files;
+    files.reserve(paths.size());
     for (const auto &value : paths) {
         const QUrl url = value.toUrl();
-        const QString path = url.isLocalFile() ? url.toLocalFile() : value.toString();
-        const QString text = readDocument(path);
-        if (text.trimmed().isEmpty())
-            results.append(tr("无法读取《%1》。请选择可读取的文本、Markdown 或 DOCX 文档，文件上限 8 MiB。")
-                               .arg(QFileInfo(path).fileName()));
-        else
-            results.append(learnDocumentText(QFileInfo(path).fileName(), text));
+        files.append(url.isLocalFile() ? url.toLocalFile() : value.toString());
     }
-    return results.join(QStringLiteral("\n\n"));
+    startDocumentTask([files](const QString &database, const auto &progress) {
+        return DocumentImport::run(database, files, progress);
+    }, fromChat, followup);
+    return true;
+}
+
+void StudyCompanion::startDocumentTask(
+    std::function<DocumentImport::Result(const QString &, const std::function<void(const QString &)> &)> work,
+    bool fromChat, const QString &followup, bool reviewed)
+{
+    const QString database = QDir(ProjectData::persistentDataDirectory()).filePath(QStringLiteral("knowledge.sqlite3"));
+    const QString character = m_characterId;
+    auto result = std::make_shared<DocumentImport::Result>();
+    auto *worker = QThread::create([this, database, work = std::move(work), result] {
+        *result = work(database, [this](const QString &status) {
+            QMetaObject::invokeMethod(this, [this, status] {
+                if (m_documentImportThread && !m_documentImportThread->isInterruptionRequested()) {
+                    m_documentImportStatus = status;
+                    emit documentImportChanged();
+                }
+            }, Qt::QueuedConnection);
+        });
+    });
+    worker->setParent(this);
+    m_documentImportThread = worker;
+    connect(worker, &QThread::finished, this, [this, worker, result, fromChat, character, followup, reviewed] {
+        m_documentImportThread = nullptr;
+        worker->deleteLater();
+        m_documentImportStatus = result->report;
+        if (reviewed && (result->imported || result->duplicates))
+            m_documentReviews.removeFirst();
+        m_documentReviews.append(result->reviews);
+        emit documentImportChanged();
+        emit busyChanged();
+        if (result->imported)
+            emit knowledgeChanged();
+        if (fromChat && character == m_characterId) {
+            QString report = result->report.section(QStringLiteral("\n\n"), 0, 0);
+            if (report != result->report)
+                report += tr("\n逐文件结果见「知识库 → 资料」。");
+            showLocalReply(tr("学习所选文档"), report);
+            if (!result->canceled && !result->failed && result->reviews.isEmpty()
+                && (result->imported || result->duplicates)
+                && (followup.endsWith(u'？') || followup.endsWith(u'?')))
+                askKnowledge(followup);
+        }
+        if (result->imported || !m_embeddingStatus.isEmpty())
+            indexMoreEmbeddings();
+    });
+    m_documentImportStatus = reviewed ? tr("正在保存复核后的文字…") : tr("正在扫描所选文档…");
+    emit documentImportChanged();
+    emit busyChanged();
+    worker->start();
 }
 
 bool StudyCompanion::learnChatAttachments(const QVariantList &paths, const QString &request)
@@ -395,10 +475,7 @@ bool StudyCompanion::learnChatAttachments(const QVariantList &paths, const QStri
             selected.append(file.toString());
         return startSelfMaintenance(input + tr("\n\n附件路径：\n- ") + selected.join(QStringLiteral("\n- ")), true);
     }
-    showLocalReply(tr("学习所选文档"), learnDocumentFiles(paths));
-    if (input.endsWith(u'？') || input.endsWith(u'?'))
-        askKnowledge(input);
-    return true;
+    return startDocumentImport(paths, true, input);
 }
 
 QString StudyCompanion::configureLocalEmbeddings(const QString &requested)
@@ -420,35 +497,41 @@ QString StudyCompanion::configureLocalEmbeddings(const QString &requested)
 void StudyCompanion::indexMoreEmbeddings()
 {
     const QString model = activeEmbeddingModel();
-    if (model.isEmpty() || m_embeddingIndexing || m_knowledgeQueryPending)
+    if (model.isEmpty() || m_embeddingIndexing || m_knowledgeQueryPending || importingDocuments())
         return;
-    const auto blocks = m_knowledge.needsEmbedding(model);
+    const auto updateStatus = [this](const QString &status) {
+        if (m_embeddingStatus != status) {
+            m_embeddingStatus = status;
+            emit knowledgeChanged();
+        }
+    };
+    const auto pending = m_knowledge.needsEmbedding(model);
+    if (!pending) {
+        updateStatus(tr("无法读取本机语义索引队列，仍可使用关键词和文本向量检索。"));
+        return;
+    }
+    const auto &blocks = *pending;
     if (blocks.isEmpty()) {
-        m_embeddingStatus = tr("本机语义索引就绪。");
-        emit knowledgeChanged();
+        updateStatus(tr("本机语义索引就绪。"));
         return;
     }
     QJsonArray texts;
     for (const auto &block : blocks)
         texts.append(block.heading + u'\n' + block.text.left(4000));
     m_embeddingIndexing = true;
-    m_embeddingStatus = tr("正在建立本机语义索引…");
-    emit knowledgeChanged();
-    const auto finished = [this, model, blocks](const LocalEmbeddings::Vectors &vectors) {
+    updateStatus(tr("正在建立本机语义索引…"));
+    const auto finished = [this, model, blocks, updateStatus](const LocalEmbeddings::Vectors &vectors) {
         m_embeddingIndexing = false;
+        if (importingDocuments())
+            return;
         if (model != activeEmbeddingModel()) {
             indexMoreEmbeddings();
             return;
         }
-        bool saved = vectors.size() == blocks.size();
-        for (qsizetype i = 0; saved && i < blocks.size(); ++i)
-            saved = m_knowledge.writeEmbedding(blocks[i].id, model, vectors[i]);
-        if (saved)
+        if (m_knowledge.writeEmbeddings(blocks, model, vectors))
             QTimer::singleShot(0, this, &StudyCompanion::indexMoreEmbeddings);
-        else {
-            m_embeddingStatus = tr("本机语义模型暂不可用，仍可使用关键词和文本向量检索。");
-            emit knowledgeChanged();
-        }
+        else
+            updateStatus(tr("本机语义模型暂不可用，仍可使用关键词和文本向量检索。"));
     };
     if (embeddingModel().isEmpty()) {
         m_bundledEmbeddings.submit(texts, false, finished);

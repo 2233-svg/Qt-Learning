@@ -10,6 +10,8 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QSqlQuery>
+#include <QSqlError>
+#include <QThread>
 #include <QUuid>
 
 #include <algorithm>
@@ -72,9 +74,8 @@ QHash<QString, int> terms(const QString &input)
     return result;
 }
 
-QStringList keywords(const QString &text)
+QStringList keywords(const QHash<QString, int> &frequencies)
 {
-    const auto frequencies = terms(text);
     QStringList rank = frequencies.keys();
     std::sort(rank.begin(), rank.end(), [&frequencies](const QString &a, const QString &b) {
         const int scoreA = frequencies.value(a) * qMin(4, int(a.size()));
@@ -128,54 +129,55 @@ QString summary(const QString &text)
     return line.size() <= 220 ? line : line.left(219) + u'…';
 }
 
-QList<KnowledgeBlock> splitDocument(const QString &name, QString source)
+QList<KnowledgeBlock> splitDocument(const QString &name, QString source, int page)
 {
     source.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     source.replace(u'\r', u'\n');
-    const QStringList lines = source.split(u'\n');
+    const auto lines = QStringView(source).split(u'\n');
     static const QRegularExpression headingPattern(QStringLiteral(R"(^\s{0,3}#{1,6}\s+(.+)$)"));
-    static const QRegularExpression sentenceBoundary(QStringLiteral(R"((?<=[。！？!?])|(?<=\.)\s+)"));
     QList<KnowledgeBlock> blocks;
     QString heading = QFileInfo(name).completeBaseName();
     QString pending;
     int first = 1, last = 1;
     const auto flush = [&] {
-        const QString text = pending.trimmed();
-        if (!text.isEmpty())
-            blocks.append({0, name, heading, text, summary(text), keywords(text), first, last});
+        if (!pending.trimmed().isEmpty())
+            blocks.append({0, name, heading, pending, summary(pending), {}, first, last, 0, 0.0, page});
         pending.clear();
     };
     for (qsizetype i = 0; i < lines.size(); ++i) {
-        const auto match = headingPattern.match(lines[i]);
-        if (match.hasMatch()) {
-            flush();
-            heading = match.captured(1).trimmed();
-            continue;
-        }
-        if (lines[i].trimmed().isEmpty()) {
+        const auto line = lines[i];
+        const auto visible = line.trimmed();
+        if (visible.isEmpty()) {
             flush();
             continue;
         }
-        const auto sentences = lines[i].size() > 1400 ? lines[i].split(sentenceBoundary) : QStringList{lines[i]};
-        QStringList parts;
-        for (const auto &sentence : sentences) {
-            for (qsizetype start = 0; start < sentence.size();) {
-                qsizetype length = qMin(qsizetype(1400), sentence.size() - start);
-                if (sentence[start + length - 1].isHighSurrogate() && start + length < sentence.size())
-                    --length;
-                parts.append(sentence.mid(start, length));
-                start += length;
+        if (visible.startsWith(u'#')) {
+            const auto match = headingPattern.match(line.toString());
+            if (match.hasMatch()) {
+                flush();
+                heading = match.captured(1).trimmed().left(160);
             }
         }
-        for (const QString &part : parts) {
-            if (!pending.isEmpty() && pending.size() + part.size() > 1400)
-                flush();
+        if (!pending.isEmpty() && pending.size() + 1 + line.size() > 1400)
+            flush();
+        for (qsizetype offset = 0; offset < line.size();) {
+            qsizetype length = qMin(qsizetype(1400), line.size() - offset);
+            if (length < line.size() - offset) {
+                const auto cut = line.sliced(offset, length).lastIndexOf(u' ');
+                if (cut > 1000)
+                    length = cut + 1;
+                if (line[offset + length - 1].isHighSurrogate())
+                    --length;
+            }
             if (pending.isEmpty())
                 first = int(i) + 1;
             else
-                pending += parts.size() == 1 ? u'\n' : u' ';
-            pending += part;
+                pending += u'\n';
+            pending += line.sliced(offset, length);
             last = int(i) + 1;
+            offset += length;
+            if (offset < line.size())
+                flush();
         }
     }
     flush();
@@ -204,14 +206,15 @@ KnowledgeBlock blockFromQuery(const QSqlQuery &query)
 {
     return {query.value(0).toLongLong(), query.value(1).toString(), query.value(2).toString(),
             query.value(3).toString(), query.value(4).toString(), query.value(5).toString().split(u'\n', Qt::SkipEmptyParts),
-            query.value(6).toInt(), query.value(7).toInt(), query.value(8).toInt()};
+            query.value(6).toInt(), query.value(7).toInt(), query.value(8).toInt(), 0.0, query.value(15).toInt()};
 }
 
 const QString selectBlocks = QStringLiteral("SELECT b.id,d.name,b.heading,b.excerpt,b.summary,b.keywords,"
     "b.first_line,b.last_line,b.confidence,b.lexical,b.embedding,b.embedding_model,b.digest,"
     "EXISTS(SELECT 1 FROM conflicts c WHERE c.preferred=b.id),"
     "EXISTS(SELECT 1 FROM conflicts c WHERE c.preferred IS NOT NULL AND c.preferred!=b.id "
-    "AND (c.old_block=b.id OR c.new_block=b.id)) "
+    "AND (c.old_block=b.id OR c.new_block=b.id)), "
+    "COALESCE((SELECT page FROM block_pages p WHERE p.block_id=b.id),0) "
     "FROM blocks b JOIN documents d ON b.document_id=d.id ");
 }
 
@@ -248,8 +251,16 @@ bool KnowledgeStore::open(const QString &path)
                        "created TEXT NOT NULL,last_used TEXT,active INTEGER NOT NULL DEFAULT 1)"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS blocks_digest ON blocks(digest)"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS blocks_topic ON blocks(heading)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS blocks_active_topic ON blocks(heading,id DESC) WHERE active=1"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS blocks_active_recent ON blocks(id DESC) WHERE active=1"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS document_sources(document_id INTEGER PRIMARY KEY REFERENCES documents,"
+                       "sha256 TEXT NOT NULL,pages INTEGER NOT NULL)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS block_pages(block_id INTEGER PRIMARY KEY REFERENCES blocks,"
+                       "page INTEGER NOT NULL)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS conflicts(id INTEGER PRIMARY KEY,old_block INTEGER,new_block INTEGER,"
                        "preferred INTEGER,created TEXT,UNIQUE(old_block,new_block))"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS conflicts_new_block ON conflicts(new_block)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS conflicts_preferred ON conflicts(preferred)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY,layer TEXT,kind TEXT,"
                        "content TEXT,source TEXT,confidence INTEGER,seen INTEGER DEFAULT 1,created TEXT,"
                        "updated TEXT,active INTEGER DEFAULT 1,UNIQUE(layer,kind,content))"),
@@ -277,99 +288,184 @@ bool KnowledgeStore::open(const QString &path)
 
 bool KnowledgeStore::ready() const { return m_ready; }
 
-KnowledgeImport KnowledgeStore::learn(const QString &name, const QString &text)
+bool KnowledgeStore::hasDocumentSource(const QString &name, const QString &sha256) const
 {
-    KnowledgeImport result;
-    const auto blocks = splitDocument(name, text);
-    if (!m_ready || blocks.isEmpty() || !m_db.transaction())
-        return result;
-    QSqlQuery document(m_db);
-    document.prepare(QStringLiteral("INSERT OR IGNORE INTO documents(name,digest,original,created) VALUES (?,?,?,?)"));
-    document.addBindValue(name);
-    document.addBindValue(digest(text));
-    document.addBindValue(text);
-    document.addBindValue(now());
-    if (!document.exec()) {
-        m_db.rollback();
-        return result;
+    QSqlQuery query(m_db);
+    if (!m_ready || !query.prepare(QStringLiteral("SELECT 1 FROM documents d JOIN document_sources s "
+            "ON s.document_id=d.id WHERE d.name=? AND s.sha256=? LIMIT 1")))
+        return false;
+    query.addBindValue(name);
+    query.addBindValue(sha256);
+    return query.exec() && query.next();
+}
+
+KnowledgeImport KnowledgeStore::learn(const QString &name, const QString &text, int pages,
+                                      const QString &sourceHash)
+{
+    if (!m_ready || QThread::currentThread()->isInterruptionRequested())
+        return {};
+    const QString fingerprint = pages > 0 ? QStringLiteral("paged:") + sourceHash : digest(text);
+    if (pages > 0 && (sourceHash.isEmpty() || text.count(u'\f') != pages - 1))
+        return {};
+    // Check a repeated file before chunking. The unique constraint is checked
+    // again on insert because another connection can learn the same file.
+    QSqlQuery existing(m_db);
+    existing.prepare(QStringLiteral("SELECT 1 FROM documents WHERE name=? AND digest=?"));
+    existing.addBindValue(name);
+    existing.addBindValue(fingerprint);
+    if (!existing.exec())
+        return {};
+    const bool duplicate = existing.next();
+    existing.finish();
+    if (duplicate)
+        return {true, true};
+
+    QList<KnowledgeBlock> blocks;
+    if (pages > 0) {
+        int page = 0;
+        for (const auto textOnPage : QStringView(text).split(u'\f')) {
+            if (QThread::currentThread()->isInterruptionRequested())
+                return {};
+            blocks.append(splitDocument(name, textOnPage.toString(), ++page));
+        }
+    } else {
+        blocks = splitDocument(name, text, 0);
     }
+    if (blocks.isEmpty())
+        return {};
+
+    QList<QByteArray> lexical;
+    QStringList digests;
+    lexical.reserve(blocks.size());
+    digests.reserve(blocks.size());
+    for (auto &block : blocks) {
+        if (QThread::currentThread()->isInterruptionRequested())
+            return {};
+        const auto frequencies = terms(block.text);
+        block.keywords = keywords(frequencies);
+        lexical.append(vectorBytes(localVector(frequencies)));
+        digests.append(digest(block.text));
+    }
+    if (!m_db.transaction())
+        return {};
+    const auto fail = [this]() -> KnowledgeImport { m_db.rollback(); return {}; };
+    const QString created = now();
+    QSqlQuery document(m_db);
+    if (!document.prepare(QStringLiteral("INSERT INTO documents(name,digest,original,created) VALUES (?,?,?,?) "
+                                         "ON CONFLICT(name,digest) DO NOTHING")))
+        return fail();
+    document.addBindValue(name);
+    document.addBindValue(fingerprint);
+    document.addBindValue(text);
+    document.addBindValue(created);
+    if (!document.exec())
+        return fail();
     if (!document.numRowsAffected()) {
         m_db.rollback();
-        result.saved = result.duplicate = true;
-        return result;
+        return {true, true};
     }
     const qint64 source = document.lastInsertId().toLongLong();
     document.finish();
-    for (const auto &block : blocks) {
-        const QString fingerprint = digest(block.text.simplified().toLower());
-        QSqlQuery duplicate(m_db);
-        duplicate.prepare(QStringLiteral("SELECT id FROM blocks WHERE digest=? AND active=1 LIMIT 1"));
-        duplicate.addBindValue(fingerprint);
-        if (!duplicate.exec()) {
-            m_db.rollback();
-            return {};
-        }
-        bool alreadyCovered = duplicate.next();
-        duplicate.finish();
-        const auto vector = localVector(terms(block.text));
-        QSqlQuery similar(m_db);
-        similar.prepare(QStringLiteral("SELECT summary,lexical FROM blocks WHERE heading=? AND active=1 ORDER BY id DESC LIMIT 30"));
-        similar.addBindValue(block.heading);
-        if (!alreadyCovered && similar.exec()) {
-            while (similar.next()) {
-                if (cosine(vector, similar.value(1).toByteArray()) >= 0.96
-                    && !possibleConflict(similar.value(0).toString(), block.summary)) {
-                    alreadyCovered = true;
-                    break;
-                }
-            }
-        }
-        similar.finish();
-        QSqlQuery saved(m_db);
-        saved.prepare(QStringLiteral("INSERT INTO blocks(document_id,heading,excerpt,summary,keywords,first_line,"
-                                     "last_line,digest,lexical,created,active) VALUES (?,?,?,?,?,?,?,?,?,?,?)"));
-        for (const auto &value : QVariantList{source, block.heading, block.text, block.summary,
-            block.keywords.join(u'\n'), block.firstLine, block.lastLine, fingerprint,
-            vectorBytes(vector), now(), alreadyCovered ? 0 : 1})
-            saved.addBindValue(value);
-        if (!saved.exec()) {
-            m_db.rollback();
-            return {};
-        }
+    if (!sourceHash.isEmpty() && !exec(m_db, QStringLiteral(
+            "INSERT INTO document_sources(document_id,sha256,pages) VALUES (?,?,?)"), {source, sourceHash, pages}))
+        return fail();
+
+    QSqlQuery saved(m_db), located(m_db), identical(m_db), sameTopic(m_db), otherTopic(m_db);
+    if (!saved.prepare(QStringLiteral("INSERT INTO blocks(document_id,heading,excerpt,summary,keywords,first_line,"
+            "last_line,digest,lexical,created) VALUES (?,?,?,?,?,?,?,?,?,?)"))
+        || !located.prepare(QStringLiteral("INSERT INTO block_pages(block_id,page) VALUES (?,?)"))
+        || !identical.prepare(QStringLiteral("SELECT 1 FROM blocks WHERE digest IN (?,?) AND excerpt=? "
+                                             "AND document_id!=? AND active=1 LIMIT 1"))
+        || !sameTopic.prepare(QStringLiteral("SELECT id,summary,lexical FROM blocks WHERE heading=? AND document_id!=? "
+                                            "AND active=1 ORDER BY id DESC LIMIT 120"))
+        || !otherTopic.prepare(QStringLiteral("SELECT id,summary,lexical FROM blocks WHERE (heading!=? OR heading IS NULL) "
+                                             "AND document_id!=? AND active=1 ORDER BY id DESC LIMIT ?")))
+        return fail();
+    struct Candidate { qint64 id; QString summary; QByteArray lexical; double threshold; };
+    QList<Candidate> candidates;
+    QString cachedHeading;
+    bool hasCachedHeading = false;
+    const auto readCandidates = [&candidates](QSqlQuery &query, double threshold) {
+        if (!query.exec())
+            return false;
+        while (query.next())
+            candidates.append({query.value(0).toLongLong(), query.value(1).toString(), query.value(2).toByteArray(), threshold});
+        const bool valid = !query.lastError().isValid();
+        query.finish();
+        return valid;
+    };
+    QSet<QString> seenTopics;
+    KnowledgeImport result;
+    for (qsizetype i = 0; i < blocks.size(); ++i) {
+        if (QThread::currentThread()->isInterruptionRequested())
+            return fail();
+        const auto &block = blocks.at(i);
+        const QVariantList values{source, block.heading, block.text, block.summary, block.keywords.join(u'\n'),
+            block.firstLine, block.lastLine, digests.at(i), lexical.at(i), created};
+        for (qsizetype column = 0; column < values.size(); ++column)
+            saved.bindValue(int(column), values.at(column));
+        if (!saved.exec())
+            return fail();
         const auto blockId = saved.lastInsertId().toLongLong();
         saved.finish();
-        if (!result.topics.contains(block.heading))
-            result.topics.append(block.heading);
-        if (alreadyCovered)
-            continue;
-        ++result.blocks;
-        QSqlQuery older(m_db);
-        older.prepare(QStringLiteral("SELECT id,summary,lexical,heading FROM blocks WHERE document_id!=? "
-                                     "AND active=1 ORDER BY (heading=?) DESC,id DESC LIMIT 120"));
-        older.addBindValue(source);
-        older.addBindValue(block.heading);
-        if (!older.exec()) {
-            m_db.rollback();
-            return {};
+        if (block.page > 0) {
+            located.bindValue(0, blockId);
+            located.bindValue(1, block.page);
+            if (!located.exec())
+                return fail();
+            located.finish();
         }
-        while (older.next()) {
-            const double threshold = block.heading == older.value(3).toString() ? 0.65 : 0.84;
-            if (cosine(vector, older.value(2).toByteArray()) < threshold
-                || !possibleConflict(older.value(1).toString(), block.summary))
-                continue;
-            const auto oldId = older.value(0).toLongLong();
-            if (!exec(m_db, QStringLiteral("INSERT INTO conflicts(old_block,new_block,created) VALUES (?,?,?)"),
-                      {oldId, blockId, now()}) || !adjustConfidence(oldId, -1, QStringLiteral("新文档中发现可能冲突"))) {
-                m_db.rollback();
-                return {};
+        if (!seenTopics.contains(block.heading)) {
+            seenTopics.insert(block.heading);
+            result.topics.append(block.heading);
+        }
+        ++result.blocks;
+        // Keep each source location, but do not generate conflicts for a passage
+        // already present verbatim. Older databases used a normalized digest.
+        identical.bindValue(0, digests.at(i));
+        identical.bindValue(1, digest(block.text.simplified().toLower()));
+        identical.bindValue(2, block.text);
+        identical.bindValue(3, source);
+        if (!identical.exec())
+            return fail();
+        const bool knownPassage = identical.next();
+        if (identical.lastError().isValid())
+            return fail();
+        identical.finish();
+        if (knownPassage)
+            continue;
+        if (!hasCachedHeading || cachedHeading != block.heading) {
+            sameTopic.bindValue(0, block.heading);
+            sameTopic.bindValue(1, source);
+            candidates.clear();
+            if (!readCandidates(sameTopic, 0.65))
+                return fail();
+            if (candidates.size() < 120) {
+                otherTopic.bindValue(0, block.heading);
+                otherTopic.bindValue(1, source);
+                otherTopic.bindValue(2, 120 - candidates.size());
+                if (!readCandidates(otherTopic, 0.84))
+                    return fail();
             }
+            cachedHeading = block.heading;
+            hasCachedHeading = true;
+        }
+        if (candidates.isEmpty())
+            continue;
+        QVector<float> vector(256);
+        std::memcpy(vector.data(), lexical.at(i).constData(), lexical.at(i).size());
+        for (const auto &candidate : candidates) {
+            if (cosine(vector, candidate.lexical) < candidate.threshold
+                || !possibleConflict(candidate.summary, block.summary))
+                continue;
+            if (!exec(m_db, QStringLiteral("INSERT INTO conflicts(old_block,new_block,created) VALUES (?,?,?)"),
+                      {candidate.id, blockId, created}) || !adjustConfidence(candidate.id, -1, QStringLiteral("新文档中发现可能冲突")))
+                return fail();
             ++result.conflicts;
         }
     }
-    if (!logEvent(QStringLiteral("learn"), name) || !m_db.commit()) {
-        m_db.rollback();
-        return {};
-    }
+    if (QThread::currentThread()->isInterruptionRequested() || !logEvent(QStringLiteral("learn"), name) || !m_db.commit())
+        return fail();
     result.saved = true;
     return result;
 }
@@ -377,7 +473,7 @@ KnowledgeImport KnowledgeStore::learn(const QString &name, const QString &text)
 QList<KnowledgeBlock> KnowledgeStore::search(const QString &question, int limit,
                                            const QString &model, const QVector<float> &embedding) const
 {
-    auto queryTerms = terms(question);
+    const auto queryTerms = terms(question);
     if (queryTerms.isEmpty() || !m_ready)
         return {};
     const auto vector = localVector(queryTerms);
@@ -385,16 +481,22 @@ QList<KnowledgeBlock> KnowledgeStore::search(const QString &question, int limit,
     QSqlQuery query(m_db);
     if (!query.exec(selectBlocks + QStringLiteral("WHERE b.active=1")))
         return {};
+    QHash<QString, double> weights;
+    double total = 0;
+    for (auto it = queryTerms.constBegin(); it != queryTerms.constEnd(); ++it) {
+        const double weight = it.key().size() > 1 ? qMin(5, int(it.key().size())) : 0.08;
+        weights.insert(it.key(), weight);
+        total += weight;
+    }
+    const int maxMatches = qBound(1, limit, 20);
     QList<KnowledgeBlock> matches;
     while (query.next()) {
         auto block = blockFromQuery(query);
         const QString field = (block.document + u' ' + block.heading + u' ' + block.text).toLower();
-        double found = 0, total = 0;
-        for (auto it = queryTerms.constBegin(); it != queryTerms.constEnd(); ++it) {
-            const double weight = it.key().size() > 1 ? qMin(5, int(it.key().size())) : 0.08;
-            total += weight;
+        double found = 0;
+        for (auto it = weights.constBegin(); it != weights.constEnd(); ++it) {
             if (field.contains(it.key()))
-                found += weight;
+                found += it.value();
         }
         const double lexical = found / total;
         const double semantic = !embedding.isEmpty() && query.value(11).toString() == model
@@ -406,11 +508,16 @@ QList<KnowledgeBlock> KnowledgeStore::search(const QString &question, int limit,
             + (query.value(13).toBool() ? 0.14 : 0.0) - (query.value(14).toBool() ? 0.12 : 0.0);
         if (attention.contains(block.heading))
             block.score += 0.04;
-        if (block.score >= 0.13)
-            matches.append(block);
+        if (block.score < 0.13 || (matches.size() == maxMatches && block.score <= matches.last().score))
+            continue;
+        const auto position = std::upper_bound(matches.cbegin(), matches.cend(), block.score,
+            [](double score, const KnowledgeBlock &entry) { return score > entry.score; });
+        const auto index = position - matches.cbegin();
+        matches.insert(index, block);
+        if (matches.size() > maxMatches)
+            matches.removeLast();
     }
-    std::sort(matches.begin(), matches.end(), [](const auto &a, const auto &b) { return a.score > b.score; });
-    return matches.mid(0, qBound(1, limit, 20));
+    return query.lastError().isValid() ? QList<KnowledgeBlock>{} : matches;
 }
 
 QVariantList KnowledgeStore::conflicts() const
@@ -879,21 +986,50 @@ bool KnowledgeStore::setSetting(const QString &key, const QString &value)
         "ON CONFLICT(key) DO UPDATE SET value=excluded.value"), {key, value});
 }
 
-QList<KnowledgeBlock> KnowledgeStore::needsEmbedding(const QString &model) const
+std::optional<QList<KnowledgeBlock>> KnowledgeStore::needsEmbedding(const QString &model) const
 {
+    if (!m_ready)
+        return std::nullopt;
     QSqlQuery query(m_db);
-    QList<KnowledgeBlock> blocks;
-    query.prepare(selectBlocks + QStringLiteral("WHERE b.active=1 AND (b.embedding_model IS NULL OR b.embedding_model!=?) LIMIT 8"));
+    if (!query.prepare(QStringLiteral("SELECT id,heading,excerpt FROM blocks WHERE active=1 "
+                                      "AND (embedding_model IS NULL OR embedding_model!=?) ORDER BY id LIMIT 8")))
+        return std::nullopt;
     query.addBindValue(model);
-    if (m_ready && query.exec()) {
-        while (query.next())
-            blocks.append(blockFromQuery(query));
+    if (!query.exec())
+        return std::nullopt;
+    QList<KnowledgeBlock> blocks;
+    while (query.next()) {
+        KnowledgeBlock block;
+        block.id = query.value(0).toLongLong();
+        block.heading = query.value(1).toString();
+        block.text = query.value(2).toString();
+        blocks.append(block);
     }
+    if (query.lastError().isValid())
+        return std::nullopt;
     return blocks;
 }
 
-bool KnowledgeStore::writeEmbedding(qint64 block, const QString &model, const QVector<float> &embedding)
+bool KnowledgeStore::writeEmbeddings(const QList<KnowledgeBlock> &blocks, const QString &model,
+                                     const QList<QVector<float>> &vectors)
 {
-    return !embedding.isEmpty() && exec(m_db, QStringLiteral("UPDATE blocks SET embedding=?,embedding_model=? WHERE id=?"),
-                                        {vectorBytes(embedding), model, block});
+    if (blocks.isEmpty() || blocks.size() != vectors.size() || !m_db.transaction())
+        return false;
+    QSqlQuery write(m_db);
+    bool ok = write.prepare(QStringLiteral("UPDATE blocks SET embedding=?,embedding_model=? WHERE id=? AND active=1"));
+    for (qsizetype index = 0; ok && index < blocks.size(); ++index) {
+        const auto &vector = vectors.at(index);
+        ok = !vector.isEmpty() && std::all_of(vector.cbegin(), vector.cend(), [](float value) { return std::isfinite(value); });
+        if (!ok)
+            break;
+        write.bindValue(0, vectorBytes(vector));
+        write.bindValue(1, model);
+        write.bindValue(2, blocks.at(index).id);
+        ok = write.exec();
+        write.finish();
+    }
+    if (ok && m_db.commit())
+        return true;
+    m_db.rollback();
+    return false;
 }
