@@ -87,6 +87,14 @@ qt_add_qml_module(StudyCompanion
         ModelSettings.qml
         PaperButton.qml
         PaperField.qml
+        PaperIcon.qml
+        PaperChoice.qml
+        PaperCheck.qml
+        PaperTabs.qml
+        PaperTab.qml
+        PaperScrollBar.qml
+        PaperDialog.qml
+        PaperNotice.qml
         Theme.qml
         ToolsPage.qml
         LearningPage.qml

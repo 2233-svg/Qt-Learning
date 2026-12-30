@@ -10,23 +10,22 @@ Flickable {
     property string backupStatus: ""
     required property string section
     property string attachmentSuffix: ""
-    signal clearChatRequested()
+    signal clearChatRequested(Item trigger)
     signal taskSubmitted()
     property string confirmationTitle: ""
     property var confirmedAction
 
-    function confirm(title, action) {
+    function confirm(title, trigger, action) {
         confirmationTitle = title
         confirmedAction = action
+        confirmation.returnFocus = trigger
         confirmation.open()
     }
 
-    Dialog {
+    PaperDialog {
         id: confirmation
-        anchors.centerIn: Overlay.overlay
-        modal: true
         title: root.confirmationTitle
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        destructive: true
         onAccepted: if (root.confirmedAction) root.confirmedAction()
         onClosed: root.confirmedAction = null
     }
@@ -36,7 +35,7 @@ Flickable {
     contentHeight: content.implicitHeight + 24
     clip: true
     boundsBehavior: Flickable.StopAtBounds
-    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+    ScrollBar.vertical: PaperScrollBar { policy: ScrollBar.AsNeeded }
 
     function statusLabel(status) {
         if (status === "completed")
@@ -48,12 +47,12 @@ Flickable {
         return status || "记录"
     }
 
-    function statusColor(status) {
+    function statusStyle(status) {
         if (status === "completed")
-            return "#56745E"
+            return "done"
         if (status === "failed")
-            return Theme.error
-        return "#8D6B3F"
+            return "error"
+        return status === "in_progress" ? "busy" : "neutral"
     }
 
     function visibleDetail(detail) {
@@ -86,13 +85,13 @@ Flickable {
         x: 12
         y: 12
         width: root.width - 24
-        spacing: 12
+        spacing: Theme.space12
 
         Rectangle {
             width: content.width
             height: agentCard.implicitHeight + 28
             visible: root.section === "agent"
-            radius: 12
+            radius: Theme.radiusCard
             color: Theme.white
             border.color: Theme.edge
 
@@ -101,12 +100,12 @@ Flickable {
                 x: 14
                 y: 14
                 width: parent.width - 28
-                spacing: 9
+                spacing: Theme.space8
 
                 Text {
                     text: "本机 Agent 工作台"
                     color: Theme.ink
-                    font.pixelSize: 17
+                    font.pixelSize: Theme.sectionSize
                     font.weight: Font.DemiBold
                 }
 
@@ -115,7 +114,7 @@ Flickable {
                     text: "工作目录：" + (root.companion.agentWorkspace || "未找到项目目录")
                     textFormat: Text.PlainText
                     color: Theme.muted
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.metaSize
                     wrapMode: Text.Wrap
                 }
 
@@ -125,7 +124,7 @@ Flickable {
                     text: "聊天数据库：" + (root.companion.chatDatabasePath || "未启用")
                     textFormat: Text.PlainText
                     color: Theme.muted
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.metaSize
                     wrapMode: Text.Wrap
                 }
 
@@ -138,13 +137,14 @@ Flickable {
                 Text {
                     text: "执行权限"
                     color: Theme.ink
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.metaSize
                     font.weight: Font.DemiBold
                 }
 
-                ComboBox {
+                PaperChoice {
                     id: agentSandboxSelector
                     objectName: "agentSandboxSelector"
+                    accessibleLabel: "执行权限"
                     width: parent.width
                     height: 38
                     enabled: !root.companion.agentBusy
@@ -159,16 +159,17 @@ Flickable {
                 Text {
                     text: "任务说明"
                     color: Theme.ink
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.metaSize
                     font.weight: Font.DemiBold
                 }
 
                 Rectangle {
                     width: parent.width
                     height: 92
-                    radius: 8
-                    color: Theme.paper
-                    border.color: agentTaskInput.activeFocus ? "#A77B35" : Theme.edge
+                    radius: Theme.radiusSmall
+                    color: agentTaskInput.enabled ? Theme.white : Theme.disabled
+                    border.width: agentTaskInput.activeFocus ? 2 : 1
+                    border.color: agentTaskInput.activeFocus ? Theme.focus : Theme.controlEdge
                     clip: true
 
                     TextArea {
@@ -176,11 +177,12 @@ Flickable {
                         objectName: "agentTaskInput"
                         anchors.fill: parent
                         Accessible.name: "输入本机 Agent 任务"
-                        padding: 10
+                        padding: Theme.space12
+                        font.pixelSize: Theme.bodySize
+                        placeholderTextColor: Theme.weak
                         background: null
                         color: Theme.ink
                         placeholderText: "例如：检查最近改动并运行测试；或只读分析项目结构"
-                        placeholderTextColor: Theme.muted
                         wrapMode: TextEdit.Wrap
                         textFormat: TextEdit.PlainText
                         selectByMouse: true
@@ -190,7 +192,7 @@ Flickable {
                 Row {
                     width: parent.width
                     height: 36
-                    spacing: 8
+                    spacing: Theme.space8
 
                     PaperButton {
                         width: (parent.width - parent.spacing) / 2
@@ -216,7 +218,7 @@ Flickable {
                 Row {
                     width: parent.width
                     height: 36
-                    spacing: 8
+                    spacing: Theme.space8
                     visible: root.companion.agentBusy || root.companion.canResumeAgent
 
                     PaperButton {
@@ -234,19 +236,18 @@ Flickable {
                         quiet: true
                         visible: root.companion.canResumeAgent
                         enabled: !root.companion.agentBusy
+                        id: clearSessionButton
                         text: "清除会话"
-                        onClicked: root.confirm("清除 Agent 会话关联？", function() { root.companion.clearAgentSession() })
+                        onClicked: root.confirm("清除 Agent 会话关联？", clearSessionButton,
+                                                function() { root.companion.clearAgentSession() })
                     }
                 }
 
-                Text {
+                PaperNotice {
                     width: parent.width
                     visible: root.companion.agentStatus.length > 0
                     text: root.companion.agentStatus
-                    textFormat: Text.PlainText
-                    color: root.companion.agentBusy ? "#8D6B3F" : Theme.muted
-                    font.pixelSize: 12
-                    wrapMode: Text.Wrap
+                    stateName: root.companion.agentBusy ? "busy" : "neutral"
                 }
 
                 Rectangle {
@@ -258,14 +259,14 @@ Flickable {
                 Row {
                     width: parent.width
                     height: Math.max(eventHeading.implicitHeight, clearLogButton.height)
-                    spacing: 8
+                    spacing: Theme.space8
 
                     Text {
                         id: eventHeading
                         width: parent.width - clearLogButton.width - parent.spacing
                         text: "执行过程"
                         color: Theme.ink
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.bodySize
                         font.weight: Font.DemiBold
                     }
 
@@ -276,7 +277,8 @@ Flickable {
                         visible: root.companion.agentEvents.length > 0
                         enabled: !root.companion.agentBusy
                         text: "清空记录"
-                        onClicked: root.confirm("清空当前执行记录？", function() { root.companion.clearAgentEvents() })
+                        onClicked: root.confirm("清空当前执行记录？", clearLogButton,
+                                                function() { root.companion.clearAgentEvents() })
                     }
                 }
 
@@ -286,7 +288,7 @@ Flickable {
                     text: "任务开始后，这里会显示命令、文件修改、思考步骤、工具调用和退出状态。"
                     textFormat: Text.PlainText
                     color: Theme.muted
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.metaSize
                     wrapMode: Text.Wrap
                 }
 
@@ -294,7 +296,7 @@ Flickable {
                     id: agentEventsColumn
                     objectName: "agentLogView"
                     width: parent.width
-                    spacing: 7
+                    spacing: Theme.space8
                     visible: root.companion.agentEvents.length > 0
 
                     Repeater {
@@ -306,21 +308,21 @@ Flickable {
                             property bool detailExpanded: false
 
                             width: agentEventsColumn.width
-                            height: eventContent.implicitHeight + 18
-                            radius: 8
-                            color: "#F8F4EB"
-                            border.color: "#EAE2D4"
+                            height: eventContent.implicitHeight + 2 * Theme.space12
+                            radius: Theme.radiusSmall
+                            color: Theme.paper
+                            border.color: Theme.edge
 
                             Column {
                                 id: eventContent
-                                x: 9
-                                y: 9
-                                width: parent.width - 18
-                                spacing: 5
+                                x: Theme.space12
+                                y: Theme.space12
+                                width: parent.width - 2 * Theme.space12
+                                spacing: Theme.space4
 
                                 Row {
                                     width: parent.width
-                                    spacing: 7
+                                    spacing: Theme.space8
 
                                     Text {
                                         width: Math.max(
@@ -330,47 +332,52 @@ Flickable {
                                         text: eventRow.modelData.title
                                             || eventRow.modelData.type
                                         color: Theme.ink
-                                        font.pixelSize: 12
+                                        font.pixelSize: Theme.metaSize
                                         font.weight: Font.DemiBold
                                         elide: Text.ElideRight
                                     }
 
-                                    Text {
+                                    StatusLabel {
                                         id: eventStatus
+                                        anchors.verticalCenter: parent.verticalCenter
                                         text: root.statusLabel(eventRow.modelData.status)
-                                        color: root.statusColor(eventRow.modelData.status)
-                                        font.pixelSize: 11
+                                        stateName: root.statusStyle(eventRow.modelData.status)
                                     }
 
                                     Text {
                                         id: eventTime
+                                        anchors.verticalCenter: parent.verticalCenter
                                         text: eventRow.modelData.time || ""
                                         color: Theme.muted
-                                        font.pixelSize: 10
+                                        font.pixelSize: Theme.metaSize
                                     }
                                 }
 
-                                Text {
+                                TextEdit {
                                     width: parent.width
                                     visible: String(eventRow.modelData.command || "").length > 0
                                     text: String(eventRow.modelData.command || "")
-                                    textFormat: Text.PlainText
-                                    wrapMode: Text.Wrap
-                                    color: "#4E5C76"
+                                    textFormat: TextEdit.PlainText
+                                    wrapMode: TextEdit.Wrap
+                                    readOnly: true
+                                    selectByMouse: true
+                                    color: Theme.ink
                                     font.family: "Consolas"
-                                    font.pixelSize: 11
+                                    font.pixelSize: Theme.metaSize
                                 }
 
-                                Text {
+                                TextEdit {
                                     width: parent.width
                                     visible: String(eventRow.modelData.detail || "").length > 0
                                     text: eventRow.detailExpanded
                                         ? String(eventRow.modelData.detail || "")
                                         : root.visibleDetail(eventRow.modelData.detail)
-                                    textFormat: Text.PlainText
-                                    wrapMode: Text.Wrap
+                                    textFormat: TextEdit.PlainText
+                                    wrapMode: TextEdit.Wrap
+                                    readOnly: true
+                                    selectByMouse: true
                                     color: Theme.muted
-                                    font.pixelSize: 11
+                                    font.pixelSize: Theme.metaSize
                                 }
 
                                 PaperButton {
@@ -378,6 +385,7 @@ Flickable {
                                     quiet: true
                                     visible: String(eventRow.modelData.detail || "").length > 1800
                                     text: eventRow.detailExpanded ? "收起日志" : "展开完整日志"
+                                    leadingGlyph: eventRow.detailExpanded ? "down" : "right"
                                     onClicked: eventRow.detailExpanded = !eventRow.detailExpanded
                                 }
 
@@ -386,8 +394,8 @@ Flickable {
                                         && eventRow.modelData.exitCode >= 0
                                     text: "退出码 " + eventRow.modelData.exitCode
                                     color: eventRow.modelData.exitCode === 0
-                                        ? "#56745E" : Theme.error
-                                    font.pixelSize: 10
+                                        ? Theme.success : Theme.error
+                                    font.pixelSize: Theme.metaSize
                                 }
                             }
                         }
@@ -400,7 +408,7 @@ Flickable {
             width: content.width
             height: memoryCard.implicitHeight + 28
             visible: root.section === "memory"
-            radius: 12
+            radius: Theme.radiusCard
             color: Theme.white
             border.color: Theme.edge
 
@@ -409,19 +417,19 @@ Flickable {
                 x: 14
                 y: 14
                 width: parent.width - 28
-                spacing: 8
+                spacing: Theme.space8
 
                 Row {
                     width: parent.width
                     height: Math.max(memoryHeading.implicitHeight, clearMemoryButton.height)
-                    spacing: 8
+                    spacing: Theme.space8
 
                     Text {
                         id: memoryHeading
                         width: parent.width - clearMemoryButton.width - parent.spacing
                         text: "角色对话偏好"
                         color: Theme.ink
-                        font.pixelSize: 17
+                        font.pixelSize: Theme.sectionSize
                         font.weight: Font.DemiBold
                     }
 
@@ -431,7 +439,8 @@ Flickable {
                         quiet: true
                         visible: root.companion.memories.length > 0
                         text: "全部清空"
-                        onClicked: root.confirm("清空当前角色的对话偏好？", function() { root.companion.clearMemories() })
+                        onClicked: root.confirm("清空当前角色的对话偏好？", clearMemoryButton,
+                                                function() { root.companion.clearMemories() })
                     }
                 }
 
@@ -440,14 +449,14 @@ Flickable {
                     text: "模型只会在相关对话中参考这些偏好；密钥、密码和令牌不会保存。"
                     textFormat: Text.PlainText
                     color: Theme.muted
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.metaSize
                     wrapMode: Text.Wrap
                 }
 
                 Row {
                     width: parent.width
                     height: 38
-                    spacing: 8
+                    spacing: Theme.space8
 
                     PaperField {
                         id: memoryInput
@@ -475,14 +484,14 @@ Flickable {
                     text: "还没有长期记忆。也可以在聊天里说“记住……”自动添加。"
                     textFormat: Text.PlainText
                     color: Theme.muted
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.metaSize
                     wrapMode: Text.Wrap
                 }
 
                 Column {
                     id: memoriesColumn
                     width: parent.width
-                    spacing: 6
+                    spacing: Theme.space8
                     visible: root.companion.memories.length > 0
 
                     Repeater {
@@ -495,9 +504,9 @@ Flickable {
 
                             width: memoriesColumn.width
                             height: memoryText.implicitHeight + 18
-                            radius: 7
-                            color: "#F8F4EB"
-                            border.color: "#EAE2D4"
+                            radius: Theme.radiusSmall
+                            color: Theme.paper
+                            border.color: Theme.edge
 
                             Text {
                                 id: memoryText
@@ -507,7 +516,7 @@ Flickable {
                                 text: String(memoryRow.modelData)
                                 textFormat: Text.PlainText
                                 color: Theme.ink
-                                font.pixelSize: 12
+                                font.pixelSize: Theme.metaSize
                                 wrapMode: Text.Wrap
                             }
 
@@ -533,7 +542,7 @@ Flickable {
             width: content.width
             height: voiceCard.implicitHeight + 28
             visible: root.section === "voice"
-            radius: 12
+            radius: Theme.radiusCard
             color: Theme.white
             border.color: Theme.edge
 
@@ -542,40 +551,41 @@ Flickable {
                 x: 14
                 y: 14
                 width: parent.width - 28
-                spacing: 8
+                spacing: Theme.space8
 
                 Text {
                     text: "语音与朗读"
                     color: Theme.ink
-                    font.pixelSize: 17
+                    font.pixelSize: Theme.sectionSize
                     font.weight: Font.DemiBold
                 }
 
-                Text {
+                PaperNotice {
                     width: parent.width
                     visible: root.companion.voiceStatus.length > 0
                     text: root.companion.voiceStatus
-                    textFormat: Text.PlainText
-                    color: root.companion.voiceRuntimeReady ? Theme.muted : "#8D6B3F"
-                    font.pixelSize: 12
-                    wrapMode: Text.Wrap
+                    stateName: root.companion.voiceBuildBusy || root.companion.officialVoiceBuildBusy
+                        || root.companion.voiceListening || root.companion.voiceSpeaking ? "busy"
+                        : root.companion.voiceRuntimeReady ? "neutral" : "pending"
                 }
 
                 Row {
                     width: parent.width
                     height: 34
-                    spacing: 10
+                    spacing: Theme.space8
 
                     Text {
                         width: 58
                         anchors.verticalCenter: parent.verticalCenter
                         text: "朗读音量"
                         color: Theme.muted
-                        font.pixelSize: 12
+                        font.pixelSize: Theme.metaSize
                     }
 
                     Slider {
                         id: voiceVolumeSlider
+                        Accessible.name: "朗读音量"
+                        focusPolicy: Qt.StrongFocus
                         width: parent.width - 58 - volumeLabel.width - 20
                         anchors.verticalCenter: parent.verticalCenter
                         from: 0
@@ -583,6 +593,40 @@ Flickable {
                         stepSize: 5
                         value: root.companion.voiceVolume
                         onMoved: root.companion.voiceVolume = Math.round(value)
+                        background: Rectangle {
+                            x: voiceVolumeSlider.leftPadding
+                            y: (voiceVolumeSlider.height - height) / 2
+                            width: voiceVolumeSlider.availableWidth
+                            height: 4
+                            radius: 2
+                            color: Theme.controlEdge
+                            Rectangle {
+                                width: parent.width * voiceVolumeSlider.position
+                                height: parent.height
+                                radius: parent.radius
+                                color: Theme.ink
+                            }
+                        }
+                        handle: Rectangle {
+                            x: voiceVolumeSlider.leftPadding + voiceVolumeSlider.visualPosition
+                                * (voiceVolumeSlider.availableWidth - width)
+                            y: (voiceVolumeSlider.height - height) / 2
+                            implicitWidth: 14
+                            implicitHeight: 14
+                            radius: width / 2
+                            color: voiceVolumeSlider.pressed ? Theme.focus : Theme.ink
+                            border.width: voiceVolumeSlider.visualFocus ? 2 : 1
+                            border.color: Theme.white
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.margins: -3
+                                visible: voiceVolumeSlider.visualFocus
+                                radius: width / 2
+                                color: "transparent"
+                                border.width: 2
+                                border.color: Theme.focus
+                            }
+                        }
                     }
 
                     Text {
@@ -591,7 +635,7 @@ Flickable {
                         anchors.verticalCenter: parent.verticalCenter
                         text: Math.round(voiceVolumeSlider.value) + "%"
                         color: Theme.muted
-                        font.pixelSize: 11
+                        font.pixelSize: Theme.metaSize
                         horizontalAlignment: Text.AlignRight
                     }
                 }
@@ -599,7 +643,7 @@ Flickable {
                 Row {
                     width: parent.width
                     height: 36
-                    spacing: 8
+                    spacing: Theme.space8
 
                     PaperButton {
                         width: (parent.width - parent.spacing) / 2
@@ -637,8 +681,8 @@ Flickable {
                     visible: root.companion.officialVoiceReady
                     text: "游戏原声已接入 · "
                         + root.companion.officialVoiceClipCount + " 条台词"
-                    color: "#56745E"
-                    font.pixelSize: 11
+                    color: Theme.success
+                    font.pixelSize: Theme.metaSize
                 }
             }
         }
@@ -647,7 +691,7 @@ Flickable {
             width: content.width
             height: trainingCard.implicitHeight + 28
             visible: root.section === "voice"
-            radius: 12
+            radius: Theme.radiusCard
             color: Theme.white
             border.color: Theme.edge
 
@@ -656,12 +700,12 @@ Flickable {
                 x: 14
                 y: 14
                 width: parent.width - 28
-                spacing: 8
+                spacing: Theme.space8
 
                 Text {
                     text: "音色训练"
                     color: Theme.ink
-                    font.pixelSize: 17
+                    font.pixelSize: Theme.sectionSize
                     font.weight: Font.DemiBold
                 }
 
@@ -670,24 +714,21 @@ Flickable {
                     text: "先准备 WAV 数据集，再交给本机 GPT-SoVITS。训练数据只留在当前电脑。"
                     textFormat: Text.PlainText
                     color: Theme.muted
-                    font.pixelSize: 11
+                    font.pixelSize: Theme.metaSize
                     wrapMode: Text.Wrap
                 }
 
-                Text {
+                PaperNotice {
                     width: parent.width
                     visible: root.companion.voiceTrainerStatus.length > 0
                     text: root.companion.voiceTrainerStatus
-                    textFormat: Text.PlainText
-                    color: root.companion.voiceTrainerBusy ? "#8D6B3F" : Theme.muted
-                    font.pixelSize: 12
-                    wrapMode: Text.Wrap
+                    stateName: root.companion.voiceTrainerBusy ? "busy" : "neutral"
                 }
 
                 Row {
                     width: parent.width
                     height: 36
-                    spacing: 8
+                    spacing: Theme.space8
 
                     PaperButton {
                         width: (parent.width - parent.spacing) / 2
@@ -715,7 +756,7 @@ Flickable {
             width: content.width
             height: backupCard.implicitHeight + 28
             visible: root.section === "data"
-            radius: 12
+            radius: Theme.radiusCard
             color: Theme.white
             border.color: Theme.edge
 
@@ -724,19 +765,19 @@ Flickable {
                 x: 14
                 y: 14
                 width: parent.width - 28
-                spacing: 8
+                spacing: Theme.space8
 
                 Text {
                     text: "备份与迁移"
                     color: Theme.ink
-                    font.pixelSize: 17
+                    font.pixelSize: Theme.sectionSize
                     font.weight: Font.DemiBold
                 }
 
                 Row {
                     width: parent.width
                     height: 36
-                    spacing: 8
+                    spacing: Theme.space8
 
                     PaperButton {
                         width: (parent.width - parent.spacing) / 2
@@ -756,7 +797,7 @@ Flickable {
                 Row {
                     width: parent.width
                     height: 36
-                    spacing: 8
+                    spacing: Theme.space8
 
                     PaperButton {
                         width: (parent.width - parent.spacing) / 2
@@ -768,8 +809,10 @@ Flickable {
                         width: (parent.width - parent.spacing) / 2
                         height: parent.height
                         text: "恢复聊天数据库"
+                        id: restoreChatButton
                         enabled: !root.companion.busy
-                        onClicked: root.confirm("恢复备份将替换当前聊天记录。继续？", function() { root.backupStatus = root.companion.restoreChatDatabase() })
+                        onClicked: root.confirm("恢复备份将替换当前聊天记录。继续？", restoreChatButton,
+                                                function() { root.backupStatus = root.companion.restoreChatDatabase() })
                     }
                 }
 
@@ -782,14 +825,10 @@ Flickable {
                     onClicked: root.backupStatus = root.companion.migratePersonalAssets()
                 }
 
-                Text {
+                PaperNotice {
                     width: parent.width
                     text: root.backupStatus
                     visible: text.length > 0
-                    textFormat: Text.PlainText
-                    color: Theme.muted
-                    font.pixelSize: 12
-                    wrapMode: Text.Wrap
                 }
             }
         }
@@ -798,7 +837,7 @@ Flickable {
             width: content.width
             height: sessionCard.implicitHeight + 28
             visible: root.section === "data"
-            radius: 12
+            radius: Theme.radiusCard
             color: Theme.white
             border.color: Theme.edge
 
@@ -807,19 +846,19 @@ Flickable {
                 x: 14
                 y: 14
                 width: parent.width - 28
-                spacing: 8
+                spacing: Theme.space8
 
                 Text {
                     text: "会话数据"
                     color: Theme.ink
-                    font.pixelSize: 17
+                    font.pixelSize: Theme.sectionSize
                     font.weight: Font.DemiBold
                 }
 
                 Text {
                     width: parent.width
                     color: Theme.muted
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.metaSize
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     text: root.companion.chatDatabasePath || "聊天数据库未启用"
@@ -829,14 +868,14 @@ Flickable {
                     width: parent.width
                     text: root.companion.chat.length + " 条当前角色记录"
                     color: Theme.muted
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.metaSize
                     wrapMode: Text.Wrap
                 }
 
                 Row {
                     width: parent.width
                     height: 36
-                    spacing: 8
+                    spacing: Theme.space8
 
                     PaperButton {
                         objectName: "exportChatButton"
@@ -851,8 +890,9 @@ Flickable {
                         width: (parent.width - parent.spacing) / 2
                         height: parent.height
                         text: "清空对话"
+                        id: clearDataButton
                         enabled: !root.companion.busy
-                        onClicked: root.clearChatRequested()
+                        onClicked: root.clearChatRequested(clearDataButton)
                     }
                 }
             }

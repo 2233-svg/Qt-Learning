@@ -15,13 +15,13 @@ Item {
     objectName: "focusWindow"
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 22
-        spacing: 10
+        anchors.margins: Theme.space24
+        spacing: Theme.space8
 
         Text {
             text: "专注时间"
             color: Theme.ink
-            font.pixelSize: 21
+            font.pixelSize: Theme.titleSize
             font.weight: Font.DemiBold
         }
 
@@ -29,12 +29,12 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: 100
             color: Theme.ink
-            radius: 12
+            radius: Theme.radiusPanel
 
             Column {
-                width: parent.width - 40
+                width: parent.width - 2 * Theme.space24
                 anchors.centerIn: parent
-                spacing: 8
+                spacing: Theme.space8
 
                 Text {
                     objectName: "countdown"
@@ -42,7 +42,7 @@ Item {
                     readonly property int minutes: Math.floor(focusWindow.displaySeconds / 60)
                     readonly property int seconds: focusWindow.displaySeconds % 60
                     text: String(minutes).padStart(2, "0") + ":" + String(seconds).padStart(2, "0")
-                    color: "#FFF5DF"
+                    color: Theme.lightText
                     font.pixelSize: 37
                     font.weight: Font.DemiBold
                     font.family: "Consolas"
@@ -51,7 +51,7 @@ Item {
                     width: parent.width
                     height: 4
                     radius: 2
-                    color: "#536077"
+                    color: Theme.controlEdge
                     Rectangle {
                         height: parent.height
                         width: focusWindow.activeSession
@@ -61,7 +61,7 @@ Item {
                         color: Theme.gold
                         Behavior on width {
                             enabled: !focusWindow.reducedMotion
-                            NumberAnimation { duration: 200 }
+                            NumberAnimation { duration: Theme.progressDuration; easing.type: Easing.OutCubic }
                         }
                     }
                 }
@@ -71,7 +71,7 @@ Item {
         Text {
             text: "学习目标"
             color: Theme.ink
-            font.pixelSize: 13
+            font.pixelSize: Theme.bodySize
         }
         PaperField {
             id: goal
@@ -85,7 +85,7 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-            Text { text: "分钟"; color: Theme.ink; font.pixelSize: 13 }
+            Text { text: "分钟"; color: Theme.ink; font.pixelSize: Theme.bodySize }
             SpinBox {
                 id: duration
                 objectName: "focusMinutes"
@@ -95,6 +95,28 @@ Item {
                 value: focusWindow.companion.focusMinutes
                 editable: true
                 enabled: !focusWindow.activeSession
+                implicitHeight: Theme.fieldHeight
+                font.pixelSize: Theme.bodySize
+                palette.base: Theme.white
+                palette.button: Theme.hover
+                palette.highlight: Theme.focus
+                background: Rectangle {
+                    implicitWidth: 144
+                    radius: Theme.radiusSmall
+                    color: duration.enabled ? Theme.white : Theme.disabled
+                    border.width: duration.activeFocus ? 2 : 1
+                    border.color: duration.activeFocus ? Theme.focus : Theme.controlEdge
+                }
+                up.indicator: StepIndicator {
+                    x: duration.width - width - 2
+                    name: "add"
+                    pressed: duration.up.pressed
+                }
+                down.indicator: StepIndicator {
+                    x: 2
+                    name: "canceled"
+                    pressed: duration.down.pressed
+                }
             }
             Item { Layout.fillWidth: true }
         }
@@ -121,5 +143,16 @@ Item {
                 }
             }
         }
+    }
+
+    component StepIndicator: Rectangle {
+        property string name
+        property bool pressed
+        y: 2
+        implicitWidth: 34
+        implicitHeight: Theme.fieldHeight - 4
+        radius: Theme.radiusSmall - 2
+        color: pressed ? Theme.pressed : enabled ? Theme.hover : Theme.disabled
+        PaperIcon { anchors.centerIn: parent; name: parent.name; color: parent.enabled ? Theme.ink : Theme.weak }
     }
 }

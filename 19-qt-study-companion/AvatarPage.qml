@@ -15,6 +15,7 @@ ScrollView {
     property string importError: ""
     contentWidth: availableWidth
     clip: true
+    ScrollBar.vertical: PaperScrollBar {}
 
     FileDialog {
         id: picker
@@ -27,12 +28,12 @@ ScrollView {
         x: 16
         y: 12
         width: Math.max(0, root.availableWidth - 32)
-        spacing: 12
+        spacing: Theme.space12
 
         Label {
             Layout.fillWidth: true
             text: root.companion.avatarName
-            font.pixelSize: 20
+            font.pixelSize: Theme.titleSize
             font.weight: Font.DemiBold
             color: Theme.ink
             Accessible.role: Accessible.Heading
@@ -42,13 +43,11 @@ ScrollView {
             stateName: root.companion.importingAvatar ? "busy" : "error"
             text: root.companion.importingAvatar ? "正在导入 3D 模型" : "当前图形后端不支持 3D"
         }
-        Label {
+        PaperNotice {
             Layout.fillWidth: true
             text: root.importError
             visible: text.length > 0
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-            color: Theme.error
+            stateName: "error"
         }
         RowLayout {
             Layout.fillWidth: true
@@ -70,25 +69,21 @@ ScrollView {
         RowLayout {
             Layout.fillWidth: true
             Label { text: "角色大小"; color: Theme.ink }
-            ComboBox {
+            PaperChoice {
                 id: sizeChoice
                 Accessible.name: "角色大小"
                 model: [70, 85, 100, 125, 150, 175]
                 currentIndex: model.indexOf(root.companion.avatarSize)
                 displayText: root.companion.avatarSize + "%"
+                optionSuffix: "%"
                 onActivated: root.resizeRequested(model[currentIndex])
-                delegate: ItemDelegate {
-                    required property int modelData
-                    text: modelData + "%"
-                    width: sizeChoice.width
-                }
             }
-            CheckBox {
+            PaperCheck {
                 text: "桌宠置顶"
                 checked: root.companion.alwaysOnTop
                 onToggled: root.companion.alwaysOnTop = checked
             }
-            CheckBox {
+            PaperCheck {
                 text: "游戏陪玩"
                 checked: root.companion.gameCompanionMode
                 onToggled: root.companion.gameCompanionMode = checked
@@ -96,7 +91,7 @@ ScrollView {
         }
         RowLayout {
             Layout.fillWidth: true
-            ComboBox {
+            PaperChoice {
                 id: motion
                 Layout.fillWidth: true
                 Accessible.name: "预览动作"
@@ -111,7 +106,7 @@ ScrollView {
         }
         Label {
             text: "预设角色"
-            font.pixelSize: 16
+            font.pixelSize: Theme.sectionSize
             font.weight: Font.DemiBold
             color: Theme.ink
             Accessible.role: Accessible.Heading

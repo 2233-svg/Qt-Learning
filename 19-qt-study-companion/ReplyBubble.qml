@@ -28,7 +28,7 @@ Window {
            | (companion.alwaysOnTop ? Qt.WindowStaysOnTopHint : 0)
     color: Theme.white
     width: 268
-    height: card.implicitHeight + 20
+    height: card.implicitHeight + 2 * Theme.space12
     x: {
         const centered = anchorWindow.x + (anchorWindow.width - width) / 2
         const right = anchorWindow.x + anchorWindow.width + 8
@@ -40,8 +40,8 @@ Window {
         : Math.max(workArea.y, Math.min(anchorWindow.y + 6, workArea.y + workArea.height - height))
 
     onSuspendedChanged: if (suspended) dismiss()
-    onHeightChanged: if (visible) companion.roundPopup(bubble, 12)
-    onVisibleChanged: if (visible) companion.roundPopup(bubble, 12)
+    onHeightChanged: if (visible) companion.roundPopup(bubble, Theme.radiusBubble)
+    onVisibleChanged: if (visible) companion.roundPopup(bubble, Theme.radiusBubble)
 
     function dismiss() {
         showing = false
@@ -129,19 +129,20 @@ Window {
         anchors.fill: parent
         color: Theme.white
         border.color: Theme.controlEdge
-        radius: 12
+        radius: Theme.radiusBubble
     }
     ColumnLayout {
         id: card
-        x: 10
-        y: 10
-        width: parent.width - 20
-        spacing: 5
+        x: Theme.space12
+        y: Theme.space12
+        width: parent.width - 2 * Theme.space12
+        spacing: Theme.space8
         StatusLabel {
             objectName: "replyHeadline"
             Layout.fillWidth: true
             text: bubble.headline
             stateName: bubble.status
+            maximumLineCount: 1
             elide: Text.ElideRight
         }
         Label {
@@ -151,11 +152,15 @@ Window {
             text: bubble.summary
             textFormat: Text.PlainText
             color: Theme.ink
+            font.pixelSize: Theme.bodySize
+            lineHeightMode: Text.FixedHeight
+            lineHeight: 22
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
         }
         RowLayout {
+            spacing: Theme.space8
             PaperButton {
                 compact: true
                 text: "打开主面板"

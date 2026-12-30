@@ -75,23 +75,23 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 18
-        spacing: 10
+        anchors.margins: Theme.space16
+        spacing: Theme.space12
 
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 2
+            spacing: Theme.space4
             Text {
                 text: "模型与推理设置"
                 color: Theme.ink
-                font.pixelSize: 21
+                font.pixelSize: Theme.sectionSize
                 font.weight: Font.DemiBold
             }
             Text {
                 Layout.fillWidth: true
                 text: "连接模型服务、调整思考强度，并设置当前角色的说话方式。"
                 color: Theme.muted
-                font.pixelSize: 12
+                font.pixelSize: Theme.metaSize
                 wrapMode: Text.Wrap
             }
         }
@@ -102,16 +102,17 @@ Item {
             Layout.fillHeight: true
             clip: true
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ScrollBar.vertical: PaperScrollBar {}
             contentWidth: availableWidth
 
             ColumnLayout {
                 width: settingsScroll.availableWidth - 8
-                spacing: 14
+                spacing: Theme.space12
 
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: connectionContent.implicitHeight + 30
-                    radius: 11
+                    radius: Theme.radiusCard
                     color: Theme.white
                     border.color: Theme.edge
 
@@ -119,34 +120,35 @@ Item {
                         id: connectionContent
                         anchors.fill: parent
                         anchors.margins: 15
-                        spacing: 7
+                        spacing: Theme.space8
 
                         Text {
                             text: "模型连接"
                             color: Theme.ink
-                            font.pixelSize: 16
+                            font.pixelSize: Theme.sectionSize
                             font.weight: Font.DemiBold
                         }
                         Text {
                             Layout.fillWidth: true
                             text: "供应商名称"
                             color: Theme.ink
-                            font.pixelSize: 13
+                            font.pixelSize: Theme.bodySize
                         }
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 6
+                            spacing: Theme.space8
                             PaperField {
                                 id: providerName
+                                Accessible.name: "供应商名称"
                                 Layout.fillWidth: true
                                 maximumLength: 80
                                 placeholderText: "例如 My Relay"
                             }
-                            ComboBox {
+                            PaperChoice {
                                 id: savedProviders
                                 Layout.preferredWidth: 176
                                 Layout.maximumWidth: 176
-                                implicitHeight: 36
+                                accessibleLabel: "已保存的供应商"
                                 textRole: "name"
                                 model: settingsWindow.companion.modelProviders
                                 displayText: currentIndex < 0 ? "已保存的供应商" : currentText
@@ -157,27 +159,29 @@ Item {
                             Layout.fillWidth: true
                             text: "接口地址"
                             color: Theme.ink
-                            font.pixelSize: 13
+                            font.pixelSize: Theme.bodySize
                         }
                         PaperField {
                             id: address
                             objectName: "modelAddress"
                             Accessible.name: "接口地址"
+                            invalid: error.text.startsWith("请输入有效的 HTTP") || error.text.startsWith("请填写有效的 HTTP")
                             Layout.fillWidth: true
                             maximumLength: 2048
                             placeholderText: "https://api.example.com/v1"
+                            onTextEdited: if (invalid) error.text = ""
                         }
                         Text {
                             Layout.fillWidth: true
                             text: "接口协议"
                             color: Theme.ink
-                            font.pixelSize: 13
+                            font.pixelSize: Theme.bodySize
                         }
-                        ComboBox {
+                        PaperChoice {
                             id: protocol
                             objectName: "modelProtocol"
                             Layout.fillWidth: true
-                            implicitHeight: 36
+                            accessibleLabel: "接口协议"
                             model: ["OpenAI 兼容 · Chat Completions", "OpenAI · Responses"]
                             currentIndex: 0
                             onActivated: function(index) {
@@ -191,24 +195,26 @@ Item {
                             text: "Chat Completions 适用于 OpenAI 兼容服务。Responses 请填写支持该接口的地址。"
                             wrapMode: Text.Wrap
                             color: Theme.muted
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.metaSize
                         }
                         Text {
                             Layout.topMargin: 3
                             text: "模型名称"
                             color: Theme.ink
-                            font.pixelSize: 13
+                            font.pixelSize: Theme.bodySize
                         }
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 6
+                            spacing: Theme.space8
                             PaperField {
                                 id: modelName
                                 objectName: "modelName"
                                 Accessible.name: "模型名称"
+                                invalid: error.text.startsWith("请填写模型名称")
                                 Layout.fillWidth: true
                                 maximumLength: 200
                                 placeholderText: "模型 ID，例如 gpt-4o-mini"
+                                onTextEdited: if (invalid) error.text = ""
                             }
                             PaperButton {
                                 compact: true
@@ -225,11 +231,10 @@ Item {
                                     address.text, modelName.text, apiKey.text)
                             }
                         }
-                        ComboBox {
+                        PaperChoice {
                             id: availableModels
                             Layout.fillWidth: true
                             visible: settingsWindow.companion.availableModels.length > 0
-                            implicitHeight: 34
                             model: settingsWindow.companion.availableModels
                             displayText: "选择服务返回的模型 ID"
                             onActivated: function(index) {
@@ -238,14 +243,12 @@ Item {
                                     modelName.text = models[index]
                             }
                         }
-                        Text {
+                        PaperNotice {
                             Layout.fillWidth: true
                             visible: settingsWindow.companion.modelOperationStatus.length > 0
                             text: settingsWindow.companion.modelOperationStatus
-                            color: text.startsWith("连接成功") || text.startsWith("已获取")
-                                ? Theme.muted : Theme.error
-                            font.pixelSize: 12
-                            wrapMode: Text.Wrap
+                            stateName: settingsWindow.companion.modelOperationBusy ? "busy"
+                                : text.startsWith("连接成功") || text.startsWith("已获取") ? "done" : "error"
                         }
                         RowLayout {
                             Layout.fillWidth: true
@@ -274,7 +277,7 @@ Item {
                             Layout.topMargin: 3
                             text: "API Key"
                             color: Theme.ink
-                            font.pixelSize: 13
+                            font.pixelSize: Theme.bodySize
                         }
                         PaperField {
                             id: apiKey
@@ -286,7 +289,7 @@ Item {
                             placeholderText: settingsWindow.hasKeyForAddress
                                 ? "当前地址已有 Key，留空保留" : "本地模型可以留空"
                         }
-                        CheckBox {
+                        PaperCheck {
                             id: discardKey
                             text: "移除此地址的 Key"
                             visible: settingsWindow.hasKeyForAddress && apiKey.text.length === 0
@@ -299,7 +302,7 @@ Item {
                                 + "专注结束后，学习目标会发给已配置的模型用于复盘。"
                             wrapMode: Text.Wrap
                             color: Theme.muted
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.metaSize
                             lineHeight: 1.15
                         }
                     }
@@ -308,7 +311,7 @@ Item {
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: reasoningContent.implicitHeight + 30
-                    radius: 11
+                    radius: Theme.radiusCard
                     color: Theme.white
                     border.color: Theme.edge
 
@@ -316,59 +319,27 @@ Item {
                         id: reasoningContent
                         anchors.fill: parent
                         anchors.margins: 15
-                        spacing: 8
+                        spacing: Theme.space8
 
                         Text {
                             text: "生成与推理"
                             color: Theme.ink
-                            font.pixelSize: 16
+                            font.pixelSize: Theme.sectionSize
                             font.weight: Font.DemiBold
                         }
                         Text {
                             Layout.fillWidth: true
                             text: "推理强度"
                             color: Theme.ink
-                            font.pixelSize: 13
+                            font.pixelSize: Theme.bodySize
                         }
-                        ComboBox {
+                        PaperChoice {
                             id: effortSelector
                             objectName: "reasoningEffortSelector"
                             Accessible.name: "推理强度"
                             Layout.fillWidth: true
-                            implicitHeight: 38
                             model: settingsWindow.effortLabels
                             currentIndex: 0
-                            font.pixelSize: 13
-                            background: Rectangle {
-                                radius: 7
-                                color: Theme.white
-                                border.color: effortSelector.activeFocus
-                                    ? "#A77B35" : Theme.edge
-                            }
-                            contentItem: Text {
-                                leftPadding: 10
-                                rightPadding: 34
-                                text: effortSelector.displayText
-                                color: Theme.ink
-                                font: effortSelector.font
-                                verticalAlignment: Text.AlignVCenter
-                                elide: Text.ElideRight
-                            }
-                            indicator: Text {
-                                x: effortSelector.width - width - 12
-                                y: (effortSelector.height - height) / 2
-                                text: "▾"
-                                color: Theme.muted
-                                font.pixelSize: 14
-                            }
-                            delegate: ItemDelegate {
-                                required property var modelData
-                                required property int index
-                                width: effortSelector.width
-                                highlighted: effortSelector.highlightedIndex === index
-                                text: modelData
-                                font.pixelSize: 13
-                            }
                         }
                         Text {
                             Layout.fillWidth: true
@@ -376,10 +347,10 @@ Item {
                                 + "选择“中 / 高 / 最高”才会显式开启并返回思考过程。"
                             wrapMode: Text.Wrap
                             color: Theme.muted
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.metaSize
                             lineHeight: 1.15
                         }
-                        CheckBox {
+                        PaperCheck {
                             id: showReasoning
                             objectName: "showReasoningToggle"
                             text: "显示思考过程"
@@ -392,7 +363,7 @@ Item {
                                 + "历史消息中的思考也会隐藏。"
                             wrapMode: Text.Wrap
                             color: Theme.muted
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.metaSize
                             lineHeight: 1.15
                         }
                     }
@@ -401,7 +372,7 @@ Item {
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: personaContent.implicitHeight + 30
-                    radius: 11
+                    radius: Theme.radiusCard
                     color: Theme.white
                     border.color: Theme.edge
 
@@ -409,19 +380,20 @@ Item {
                         id: personaContent
                         anchors.fill: parent
                         anchors.margins: 15
-                        spacing: 8
+                        spacing: Theme.space8
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 7
+                            spacing: Theme.space8
                             Text {
                                 text: "角色设定"
                                 color: Theme.ink
-                                font.pixelSize: 16
+                                font.pixelSize: Theme.sectionSize
                                 font.weight: Font.DemiBold
                             }
                             Item { Layout.fillWidth: true }
                             PaperButton {
+                                id: sourcesButton
                                 compact: true
                                 quiet: true
                                 text: "设定来源"
@@ -438,20 +410,22 @@ Item {
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.preferredHeight: 166
-                            radius: 8
-                            color: Theme.paper
-                            border.color: persona.activeFocus ? "#A77B35" : Theme.edge
+                            radius: Theme.radiusSmall
+                            color: Theme.white
+                            border.width: persona.activeFocus ? 2 : 1
+                            border.color: persona.activeFocus ? Theme.focus : Theme.controlEdge
                             ScrollView {
                                 anchors.fill: parent
                                 anchors.margins: 1
                                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                                ScrollBar.vertical: PaperScrollBar {}
                                 TextArea {
                                     id: persona
                                     objectName: "personaField"
                                     Accessible.name: "角色设定"
                                     color: Theme.ink
-                                    font.pixelSize: 13
-                                    padding: 9
+                                    font.pixelSize: Theme.bodySize
+                                    padding: Theme.space12
                                     wrapMode: TextEdit.Wrap
                                     textFormat: TextEdit.PlainText
                                     selectByMouse: true
@@ -464,20 +438,17 @@ Item {
             }
         }
 
-        Text {
+        PaperNotice {
             id: error
             Layout.fillWidth: true
             visible: text.length > 0
-            color: Theme.error
-            font.pixelSize: 12
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
+            stateName: "error"
         }
 
         RowLayout {
             Layout.fillWidth: true
             Item { Layout.fillWidth: true }
-            Label { text: settingsWindow.savedStatus; color: Theme.success; visible: text.length > 0 }
+            PaperNotice { text: settingsWindow.savedStatus; stateName: "done"; visible: text.length > 0 }
             PaperButton {
                 objectName: "saveModelButton"
                 text: "保存"
@@ -507,38 +478,37 @@ Item {
         id: sources
         anchors.centerIn: Overlay.overlay
         width: Math.min(settingsWindow.width - 36, 390)
-        padding: 14
+        padding: Theme.space24
         modal: true
+        focus: true
+        Overlay.modal: Rectangle { color: Theme.overlay }
+        onOpened: closeSources.forceActiveFocus(Qt.TabFocusReason)
+        onClosed: if (settingsWindow.shown && sourcesButton.visible) sourcesButton.forceActiveFocus(Qt.TabFocusReason)
         background: Rectangle {
-            radius: 8
-            color: Theme.paper
-            border.color: Theme.edge
+            radius: Theme.radiusCard
+            color: Theme.white
+            border.color: Theme.controlEdge
         }
         contentItem: ColumnLayout {
+            spacing: Theme.space8
             Text {
                 text: settingsWindow.companion.characterName
                 color: Theme.ink
-                font.pixelSize: 18
+                font.pixelSize: Theme.sectionSize
                 font.bold: true
             }
             Repeater {
                 model: settingsWindow.companion.characterSources
-                delegate: Button {
-                    id: sourceLink
+                delegate: PaperButton {
                     required property var modelData
                     Layout.fillWidth: true
                     text: modelData.title
-                    contentItem: Text {
-                        text: sourceLink.text
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        color: Theme.ink
-                        font.pixelSize: 13
-                    }
+                    link: true
+                    wrapLabel: true
                     onClicked: Qt.openUrlExternally(modelData.url)
                 }
             }
-            PaperButton { text: "关闭"; Layout.alignment: Qt.AlignRight; onClicked: sources.close() }
+            PaperButton { id: closeSources; text: "关闭"; Layout.alignment: Qt.AlignRight; onClicked: sources.close() }
         }
     }
 }

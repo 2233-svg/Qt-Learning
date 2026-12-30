@@ -22,6 +22,7 @@ ScrollView {
     property bool importing: false
     contentWidth: availableWidth
     clip: true
+    ScrollBar.vertical: PaperScrollBar {}
 
     function showEvidence(message, snapshot) {
         sectionTabs.currentIndex = 0
@@ -81,9 +82,9 @@ ScrollView {
 
     component Card: Frame {
         Layout.fillWidth: true
-        padding: 16
+        padding: Theme.space16
         background: Rectangle {
-            radius: 12
+            radius: Theme.radiusCard
             color: Theme.white
             border.color: Theme.edge
         }
@@ -92,8 +93,9 @@ ScrollView {
     component CardTitle: Label {
         Layout.fillWidth: true
         color: Theme.ink
-        font.pixelSize: 16
+        font.pixelSize: Theme.sectionSize
         font.weight: Font.DemiBold
+        Accessible.role: Accessible.Heading
     }
 
     component Wrapped: Label {
@@ -101,54 +103,74 @@ ScrollView {
         wrapMode: Text.Wrap
         textFormat: Text.PlainText
         color: Theme.ink
-        font.pixelSize: 13
+        font.pixelSize: Theme.bodySize
+        lineHeightMode: Text.FixedHeight
+        lineHeight: 22
+    }
+
+    component DocumentInput: TextArea {
+        id: input
+        color: Theme.ink
+        placeholderTextColor: Theme.weak
+        selectByMouse: true
+        textFormat: TextEdit.PlainText
+        wrapMode: TextEdit.Wrap
+        padding: Theme.space12
+        font.pixelSize: Theme.bodySize
+        background: Rectangle {
+            radius: Theme.radiusSmall
+            color: input.enabled ? Theme.white : Theme.disabled
+            border.width: input.activeFocus ? 2 : 1
+            border.color: input.activeFocus ? Theme.focus : Theme.controlEdge
+        }
     }
 
     ColumnLayout {
-        x: 16
-        width: Math.max(0, root.availableWidth - 32)
-        spacing: 12
+        x: Theme.space16
+        width: Math.max(0, root.availableWidth - 2 * Theme.space16)
+        spacing: Theme.space12
 
         Item { Layout.preferredHeight: 4 }
 
-        TabBar {
+        PaperTabs {
             id: sectionTabs
             Layout.fillWidth: true
             onCurrentIndexChanged: {
                 root.section = currentIndex
                 root.sectionNotice = ""
             }
-            TabButton { text: "资料" }
-            TabButton { text: "待确认" }
-            TabButton { text: "成长与测验" }
-            TabButton { text: "偏好与记忆" }
+            PaperTab { text: "资料" }
+            PaperTab { text: "待确认" }
+            PaperTab { text: "成长与测验" }
+            PaperTab { text: "偏好与记忆" }
         }
 
         Card {
             visible: root.section === 0
             ColumnLayout {
                 width: parent.width
-                spacing: 10
+                spacing: Theme.space8
                 RowLayout {
                     Layout.fillWidth: true
                     CardTitle { text: "本地知识库" }
-                    CheckBox {
+                    PaperCheck {
                         text: "勿扰"
                         checked: root.companion.doNotDisturb
                         onToggled: root.companion.doNotDisturb = checked
                     }
-                    CheckBox {
+                    PaperCheck {
                         text: "主动学习建议"
                         checked: root.companion.learningPrompts
                         onToggled: root.companion.learningPrompts = checked
                     }
                 }
-                Wrapped {
+                PaperNotice {
+                    Layout.fillWidth: true
                     text: root.companion.knowledgeReady
                         ? (root.companion.growthProfile.documents || 0) + " 份文档 · "
                             + (root.companion.growthProfile.blocks || 0) + " 个可检索知识块"
                         : "本地知识库暂不可用。请检查项目数据目录。"
-                    color: root.companion.knowledgeReady ? Theme.muted : Theme.error
+                    stateName: root.companion.knowledgeReady ? "neutral" : "error"
                 }
                 RowLayout {
                     PaperButton {
@@ -167,11 +189,12 @@ ScrollView {
                 ColumnLayout {
                     Layout.fillWidth: true
                     visible: root.pasteVisible
-                    TextField { id: documentName; Layout.fillWidth: true; placeholderText: "文档名" }
+                    PaperField { id: documentName; Layout.fillWidth: true; placeholderText: "文档名" }
                     ScrollView {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 96
-                        TextArea { id: documentText; placeholderText: "粘贴文档内容"; wrapMode: TextEdit.Wrap }
+                        ScrollBar.vertical: PaperScrollBar {}
+                        DocumentInput { id: documentText; placeholderText: "粘贴文档内容"; Accessible.name: placeholderText }
                     }
                     PaperButton {
                         text: "开始学习"
@@ -181,7 +204,12 @@ ScrollView {
                         }
                     }
                 }
-                Wrapped { visible: text.length > 0; text: root.learningNotice }
+                PaperNotice {
+                    Layout.fillWidth: true
+                    visible: text.length > 0
+                    text: root.learningNotice
+                    stateName: root.importing ? "busy" : "neutral"
+                }
             }
         }
 
@@ -189,7 +217,7 @@ ScrollView {
             visible: root.section === 0 && root.companion.learningSuggestion.text !== undefined
             ColumnLayout {
                 width: parent.width
-                spacing: 8
+                spacing: Theme.space8
                 CardTitle { text: "学习建议" }
                 Wrapped { text: root.companion.learningSuggestion.text || "" }
                 RowLayout {
@@ -210,12 +238,13 @@ ScrollView {
             visible: root.section === 0
             ColumnLayout {
                 width: parent.width
-                spacing: 10
+                spacing: Theme.space8
                 CardTitle { text: "检索已学资料" }
                 RowLayout {
                     Layout.fillWidth: true
-                    TextField {
+                    PaperField {
                         id: searchField
+                        Accessible.name: "检索已学资料"
                         Layout.fillWidth: true
                         placeholderText: "用文档里的依据找答案"
                         onAccepted: root.search()
@@ -227,10 +256,16 @@ ScrollView {
                         onClicked: root.search()
                     }
                 }
-                Wrapped { visible: text.length > 0; text: root.answer }
+                PaperNotice {
+                    Layout.fillWidth: true
+                    visible: text.length > 0
+                    text: root.answer
+                    stateName: root.companion.knowledgeQueryPending ? "busy" : "neutral"
+                }
                 PaperButton {
                     visible: root.evidence.length > 0
                     text: root.evidenceVisible ? "收起文档片段" : "查看文档片段"
+                    leadingGlyph: root.evidenceVisible ? "down" : "right"
                     onClicked: root.evidenceVisible = !root.evidenceVisible
                 }
                 Repeater {
@@ -238,21 +273,45 @@ ScrollView {
                     delegate: ColumnLayout {
                         required property var modelData
                         Layout.fillWidth: true
-                        Wrapped {
-                            color: Theme.muted
-                            text: modelData.source + " · 置信度" + modelData.confidence
+                        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.edge }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: Theme.space8
+                            TextEdit {
+                                width: Math.min(implicitWidth, parent.width)
+                                text: modelData.source
+                                textFormat: TextEdit.PlainText
+                                color: Theme.muted
+                                font.pixelSize: Theme.metaSize
+                                readOnly: true
+                                selectByMouse: true
+                                wrapMode: TextEdit.Wrap
+                            }
+                            StatusLabel {
+                                text: "置信度" + modelData.confidence
+                                stateName: modelData.confidence === "低" ? "pending" : "neutral"
+                            }
                         }
-                        Wrapped { text: modelData.excerpt }
+                        TextEdit {
+                            Layout.fillWidth: true
+                            text: modelData.excerpt
+                            textFormat: TextEdit.PlainText
+                            color: Theme.ink
+                            font.pixelSize: Theme.bodySize
+                            readOnly: true
+                            selectByMouse: true
+                            wrapMode: TextEdit.Wrap
+                        }
                     }
                 }
-                CheckBox {
+                PaperCheck {
                     text: "聊天里的知识问题也优先交给本地知识库"
                     checked: root.companion.localKnowledgeOnly
                     onToggled: root.companion.localKnowledgeOnly = checked
                 }
                 RowLayout {
                     Layout.fillWidth: true
-                    TextField {
+                    PaperField {
                         id: modelField
                         Layout.fillWidth: true
                         placeholderText: "本机 Ollama 语义模型，例如 qwen3-embedding:0.6b"
@@ -274,16 +333,18 @@ ScrollView {
             visible: root.section === 1 && root.companion.knowledgeConflicts.length > 0
             ColumnLayout {
                 width: parent.width
-                spacing: 12
+                spacing: Theme.space12
                 CardTitle { text: "待确认的资料冲突" }
                 Repeater {
                     model: root.companion.knowledgeConflicts
                     delegate: ColumnLayout {
                         required property var modelData
                         Layout.fillWidth: true
-                        spacing: 5
-                        Wrapped { text: "旧 · 《" + modelData.oldDocument + "》 " + modelData.oldText }
-                        Wrapped { text: "新 · 《" + modelData.newDocument + "》 " + modelData.newText }
+                        spacing: Theme.space4
+                        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.edge }
+                        StatusLabel { text: "待确认"; stateName: "pending" }
+                        Wrapped { text: "旧 · 《" + modelData.oldDocument + "》\n" + modelData.oldText }
+                        Wrapped { text: "新 · 《" + modelData.newDocument + "》\n" + modelData.newText }
                         RowLayout {
                             PaperButton {
                                 text: "采用旧资料"
@@ -303,7 +364,7 @@ ScrollView {
             visible: root.section === 1
             ColumnLayout {
                 width: parent.width
-                spacing: 10
+                spacing: Theme.space8
                 CardTitle { text: "待确认的互动偏好" }
                 Wrapped {
                     visible: root.companion.relationshipChanges.length === 0
@@ -315,7 +376,7 @@ ScrollView {
                     delegate: ColumnLayout {
                         required property var modelData
                         Layout.fillWidth: true
-                        spacing: 5
+                        spacing: Theme.space4
                         Wrapped { text: modelData.source; color: Theme.muted }
                         Wrapped { visible: modelData.previous.length > 0; text: "当前偏好  " + modelData.previous }
                         Wrapped { text: (modelData.mode === "review" ? "待复核  " : "待确认  ") + modelData.proposed }
@@ -338,7 +399,7 @@ ScrollView {
             visible: root.section === 2
             ColumnLayout {
                 width: parent.width
-                spacing: 9
+                spacing: Theme.space8
                 CardTitle { text: "成长档案" }
                 Wrapped {
                     text: "已学主题  " + ((root.companion.growthProfile.topics || []).join("、") || "暂无")
@@ -387,7 +448,8 @@ ScrollView {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 86
                     visible: root.quiz.startsWith("1.")
-                    TextArea { id: quizAnswer; placeholderText: "每行写一题的答案"; wrapMode: TextEdit.Wrap }
+                    ScrollBar.vertical: PaperScrollBar {}
+                    DocumentInput { id: quizAnswer; placeholderText: "每行写一题的答案"; Accessible.name: placeholderText }
                 }
                 RowLayout {
                     visible: root.quiz.startsWith("1.")
@@ -416,15 +478,15 @@ ScrollView {
             visible: root.section === 3
             ColumnLayout {
                 width: parent.width
-                spacing: 10
+                spacing: Theme.space8
                 CardTitle { text: "互动偏好" }
                 RowLayout {
                     Layout.fillWidth: true
-                    ComboBox {
+                    PaperChoice {
                         id: preference
                         model: ["称呼", "语气", "作息", "不想聊的话题", "提醒"]
                     }
-                    TextField {
+                    PaperField {
                         id: preferenceText
                         Layout.fillWidth: true
                         placeholderText: "写下你希望桌宠记住的偏好"
@@ -449,12 +511,13 @@ ScrollView {
             visible: root.section === 3
             ColumnLayout {
                 width: parent.width
-                spacing: 8
+                spacing: Theme.space8
                 RowLayout {
                     Layout.fillWidth: true
                     CardTitle { text: "记忆补丁" }
                     PaperButton {
                         text: root.patchesVisible ? "收起" : "查看修改记录"
+                        leadingGlyph: root.patchesVisible ? "down" : "right"
                         onClicked: root.patchesVisible = !root.patchesVisible
                     }
                 }
@@ -463,7 +526,7 @@ ScrollView {
                     delegate: ColumnLayout {
                         required property var modelData
                         Layout.fillWidth: true
-                        spacing: 3
+                        spacing: Theme.space4
                         Wrapped { color: Theme.muted; text: modelData.reason + " · " + modelData.created }
                         Wrapped { visible: modelData.before.length > 0; text: "原记忆  " + modelData.before }
                         Wrapped { visible: modelData.after.length > 0; text: "本次记录  " + modelData.after }
@@ -486,10 +549,10 @@ ScrollView {
             section: "memory"
         }
 
-        Wrapped {
+        PaperNotice {
+            Layout.fillWidth: true
             visible: text.length > 0
             text: root.sectionNotice
-            color: Theme.muted
         }
         Item { Layout.preferredHeight: 12 }
     }

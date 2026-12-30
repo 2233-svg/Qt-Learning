@@ -53,14 +53,55 @@ Window {
         : companion.reviewPending ? "待复盘"
         : companion.knowledgeConflicts.length + companion.relationshipChanges.length > 0 ? "有待确认项"
         : "就绪"
+    readonly property string currentStatusStyle: companion.focusing ? "busy"
+        : companion.doNotDisturb ? "quiet"
+        : companion.busy || companion.voiceListening || companion.voiceSpeaking
+            || companion.importingAvatar || companion.voiceTrainerBusy ? "busy"
+        : companion.replyStage === StudyCompanion.Failed ? "error"
+        : companion.reviewPending || companion.knowledgeConflicts.length + companion.relationshipChanges.length > 0 ? "pending"
+        : "neutral"
+
+    palette.window: Theme.paper
+    palette.windowText: Theme.ink
+    palette.text: Theme.ink
+    palette.base: Theme.white
+    palette.button: Theme.white
+    palette.buttonText: Theme.ink
+    palette.highlight: Theme.ink
+    palette.highlightedText: Theme.lightText
 
     onCurrentPageChanged: updateLearningActivity()
     onVisibleChanged: updateLearningActivity()
     onActiveChanged: updateLearningActivity()
+    onActiveFocusItemChanged: Qt.callLater(revealKeyboardFocus)
 
     function updateLearningActivity() {
         if (companion)
             companion.setLearningPageVisible(visible && active && currentPage === 1)
+    }
+
+    function revealKeyboardFocus() {
+        const focused = activeFocusItem
+        if (!visible || !focused || focused.height <= 0)
+            return
+        let control = focused
+        while (control && !("focusReason" in control))
+            control = control.parent
+        if (!control || (control.focusReason !== Qt.TabFocusReason
+                        && control.focusReason !== Qt.BacktabFocusReason))
+            return
+        for (let view = focused.parent; view; view = view.parent) {
+            if (!(view instanceof Flickable) || view.contentHeight <= view.height)
+                continue
+            const top = focused.mapToItem(view.contentItem, 0, 0).y
+            const bottom = top + focused.height
+            let target = view.contentY
+            if (top < target + Theme.space4)
+                target = top - Theme.space4
+            else if (bottom > target + view.height - Theme.space4)
+                target = bottom - view.height + Theme.space4
+            view.contentY = Math.max(view.originY, Math.min(target, view.originY + view.contentHeight - view.height))
+        }
     }
 
     function present(page, section) {
@@ -106,7 +147,7 @@ Window {
     }
 
     function contentInset() {
-        return 16
+        return Theme.space16
     }
 
     Shortcut {
@@ -163,13 +204,29 @@ Window {
 
     Menu {
         id: attachmentMenu
-        MenuItem {
+        padding: Theme.space4
+        background: Rectangle { color: Theme.white; radius: Theme.radiusSmall; border.color: Theme.controlEdge }
+        PaperMenuItem {
             text: "添加文件"
             onTriggered: attachmentFileDialog.open()
         }
-        MenuItem {
+        PaperMenuItem {
             text: "添加文件夹"
             onTriggered: attachmentFolderDialog.open()
+        }
+    }
+    component PaperMenuItem: MenuItem {
+        id: entry
+        implicitHeight: 34
+        leftPadding: Theme.space12
+        rightPadding: Theme.space12
+        font.pixelSize: Theme.bodySize
+        background: Rectangle {
+            implicitWidth: 160
+            radius: Theme.radiusSmall
+            color: entry.down ? Theme.pressed : entry.highlighted ? Theme.hover : Theme.white
+            border.width: entry.highlighted ? 2 : 0
+            border.color: Theme.focus
         }
     }
 
@@ -191,27 +248,19 @@ Window {
         }
     }
 
-    Dialog {
+    PaperDialog {
         id: clearConversation
         title: "清空当前角色的对话"
-        modal: true
-        anchors.centerIn: Overlay.overlay
         width: Math.min(chatWindow.width - 32, 380)
-        standardButtons: Dialog.Cancel
+        destructive: true
+        acceptLabel: "确认清空"
         contentItem: Label {
             text: "将清空当前角色的聊天记录和对话上下文。"
+            color: Theme.ink
+            font.pixelSize: Theme.bodySize
             wrapMode: Text.Wrap
         }
-        footer: DialogButtonBox {
-            standardButtons: DialogButtonBox.Cancel
-            PaperButton {
-                text: "确认清空"
-                primary: true
-                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-            }
-        }
         onAccepted: if (!chatWindow.companion.busy) chatWindow.companion.clearChat()
-        onClosed: if (chatWindow.currentPage === 0) clearChatButton.forceActiveFocus()
     }
 
     RowLayout {
@@ -226,12 +275,13 @@ Window {
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: chatWindow.compactNav ? 6 : 12
-                spacing: 8
+                anchors.margins: chatWindow.compactNav ? Theme.space4 : Theme.space12
+                spacing: Theme.space8
 
                 PaperButton {
                     Layout.fillWidth: true
                     text: chatWindow.compactNav ? "☰" : "收拢导航"
+                    glyph: chatWindow.compactNav ? "menu" : ""
                     accessibleLabel: chatWindow.compactNav ? "展开导航" : "收拢导航"
                     quiet: true
                     onClicked: chatWindow.collapsed = !chatWindow.collapsed
@@ -276,7 +326,7 @@ Window {
                     anchors.fill: parent
                     anchors.leftMargin: 16
                     anchors.rightMargin: 12
-                    spacing: 8
+                    spacing: Theme.space8
 
                     ColumnLayout {
                         Layout.fillWidth: true
@@ -287,7 +337,7 @@ Window {
                             Layout.fillWidth: true
                             text: chatWindow.pages[chatWindow.currentPage].name
                             color: Theme.ink
-                            font.pixelSize: 20
+                            font.pixelSize: Theme.titleSize
                             font.weight: Font.DemiBold
                             elide: Text.ElideRight
                             Accessible.role: Accessible.Heading
@@ -297,7 +347,7 @@ Window {
                             Layout.fillWidth: true
                             text: chatWindow.companion.avatarName
                             color: Theme.muted
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.metaSize
                             elide: Text.ElideRight
                         }
                     }
@@ -305,9 +355,7 @@ Window {
                     StatusLabel {
                         visible: chatWindow.width >= 650
                         text: chatWindow.currentStatus
-                        stateName: chatWindow.companion.busy ? "busy"
-                            : chatWindow.companion.replyStage === StudyCompanion.Failed ? "error"
-                            : chatWindow.companion.reviewPending ? "pending" : "neutral"
+                        stateName: chatWindow.currentStatusStyle
                     }
                     PaperButton {
                         id: detailToggle
@@ -357,11 +405,11 @@ Window {
                     Layout.rightMargin: chatWindow.contentInset()
                     Layout.topMargin: 16
                     Layout.bottomMargin: 12
-                    spacing: 10
+                    spacing: Theme.space8
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     model: chatWindow.companion.chat
-                    ScrollBar.vertical: ScrollBar {}
+                    ScrollBar.vertical: PaperScrollBar {}
                     onContentHeightChanged: {
                         if (atYEnd)
                             Qt.callLater(positionViewAtEnd)
@@ -391,62 +439,61 @@ Window {
                                     ? Math.min(680, Math.max(150, row.width * 0.72))
                                     : Math.min(820, row.width - 12)
                             height: contentColumn.implicitHeight + 20
-                            radius: 11
+                            radius: Theme.radiusCard
                             color: row.note ? "transparent" : row.own ? Theme.goldPale : Theme.white
                             border.width: row.note ? 0 : 1
-                            border.color: row.own ? "#E9D8B3" : Theme.edge
+                            border.color: Theme.edge
 
                             ColumnLayout {
                                 id: contentColumn
                                 anchors.fill: parent
                                 anchors.margins: 10
-                                spacing: 6
+                                spacing: Theme.space8
 
-                                Button {
+                                PaperButton {
                                     objectName: "reasoningToggle"
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: 30
+                                    compact: true
+                                    link: true
                                     visible: !row.own && !row.note
                                         && chatWindow.companion.showReasoning
                                         && row.reasoning.length > 0
-                                    padding: 0
-                                    background: null
-                                    Accessible.name: row.reasoningOpen ? "收起思考过程" : "展开思考过程"
-                                    contentItem: Text {
-                                        text: (row.reasoningOpen ? "▾ " : "▸ ")
-                                            + "思考过程 · " + row.reasoning.length + " 字"
-                                        color: "#8D6B3F"
-                                        font.pixelSize: 12
-                                        font.weight: Font.DemiBold
-                                        verticalAlignment: Text.AlignVCenter
-                                    }
+                                    accessibleLabel: row.reasoningOpen ? "收起思考过程" : "展开思考过程"
+                                    leadingGlyph: row.reasoningOpen ? "down" : "right"
+                                    text: "思考过程 · " + row.reasoning.length + " 字"
                                     onClicked: chatWindow.toggleReasoning(row.reasoningKey)
                                 }
 
                                 Rectangle {
                                     objectName: "reasoningPanel"
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: Math.min(190, reasoningText.contentHeight + 20)
+                                    Layout.preferredHeight: Math.min(190, reasoningText.contentHeight + 2 * Theme.space8)
                                     visible: !row.own && !row.note
                                         && chatWindow.companion.showReasoning
                                         && row.reasoning.length > 0 && row.reasoningOpen
-                                    radius: 7
-                                    color: "#F3EAD8"
-                                    border.color: "#E5D8BE"
+                                    radius: Theme.radiusSmall
+                                    color: Theme.paper
+                                    border.color: Theme.edge
 
-                                    TextEdit {
-                                        id: reasoningText
+                                    ScrollView {
                                         anchors.fill: parent
-                                        anchors.margins: 9
+                                        anchors.margins: Theme.space8
                                         clip: true
-                                        text: row.reasoning
-                                        textFormat: TextEdit.MarkdownText
-                                        readOnly: true
-                                        selectByMouse: true
-                                        wrapMode: TextEdit.Wrap
-                                        color: "#655A48"
-                                        font.pixelSize: 12
-                                        font.family: "Microsoft YaHei UI"
+                                        contentWidth: availableWidth
+                                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                                        ScrollBar.vertical: PaperScrollBar {}
+                                        TextArea {
+                                            id: reasoningText
+                                            text: row.reasoning
+                                            textFormat: TextEdit.MarkdownText
+                                            readOnly: true
+                                            selectByMouse: true
+                                            wrapMode: TextEdit.Wrap
+                                            color: Theme.ink
+                                            font.pixelSize: Theme.metaSize
+                                            padding: 0
+                                            background: null
+                                        }
                                     }
                                 }
 
@@ -459,7 +506,7 @@ Window {
                                     selectByMouse: true
                                     wrapMode: TextEdit.Wrap
                                     color: row.note ? Theme.muted : Theme.ink
-                                    font.pixelSize: row.note ? 12 : 14
+                                    font.pixelSize: row.note ? Theme.metaSize : Theme.bodySize
                                     font.family: "Microsoft YaHei UI"
                                     Layout.preferredHeight: Math.max(20, contentHeight)
                                 }
@@ -471,13 +518,13 @@ Window {
                                         Layout.fillWidth: true
                                         text: row.own ? "你" : chatWindow.companion.characterName
                                         color: Theme.muted
-                                        font.pixelSize: 10
+                                        font.pixelSize: Theme.metaSize
                                         elide: Text.ElideRight
                                     }
                                     Text {
                                         text: row.modelData.time || ""
                                         color: Theme.muted
-                                        font.pixelSize: 10
+                                        font.pixelSize: Theme.metaSize
                                     }
                                     PaperButton {
                                         compact: true
@@ -513,7 +560,7 @@ Window {
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
                         color: Theme.muted
-                        font.pixelSize: 13
+                        font.pixelSize: Theme.bodySize
                     }
                 }
 
@@ -523,42 +570,48 @@ Window {
                     Layout.rightMargin: chatWindow.contentInset()
                     Layout.bottomMargin: 8
                     Layout.preferredHeight: chatWindow.liveDetailsOpen
-                        ? Math.min(160, liveReasoningText.contentHeight + 46) : 38
+                        ? Math.min(160, liveReasoningText.contentHeight + 50) : 46
                     visible: chatWindow.companion.showReasoning
                         && (chatWindow.companion.reasoningAvailable
                             || (chatWindow.companion.busy
                                 && chatWindow.companion.replyStage === StudyCompanion.Thinking))
-                    radius: 9
-                    color: "#F3EAD8"
-                    border.color: "#E2D0AA"
+                    radius: Theme.radiusSmall
+                    color: Theme.paper
+                    border.color: Theme.edge
 
                     ColumnLayout {
                         anchors.fill: parent
-                        anchors.margins: 10
-                        spacing: 5
+                        anchors.margins: Theme.space8
+                        spacing: Theme.space4
                         PaperButton {
                             text: chatWindow.liveDetailsOpen ? "收起实时思考" : "展开实时思考"
+                            leadingGlyph: chatWindow.liveDetailsOpen ? "down" : "right"
                             compact: true
                             quiet: true
                             onClicked: chatWindow.liveDetailsOpen = !chatWindow.liveDetailsOpen
                         }
-                        TextEdit {
-                            id: liveReasoningText
+                        ScrollView {
                             visible: chatWindow.liveDetailsOpen
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             clip: true
-                            text: chatWindow.companion.liveReasoning.length > 0
-                                ? chatWindow.companion.liveReasoning
-                                : "等待模型返回思考过程…"
-                            textFormat: TextEdit.MarkdownText
-                            readOnly: true
-                            selectByMouse: true
-                            wrapMode: TextEdit.Wrap
-                            color: chatWindow.companion.liveReasoning.length > 0
-                                ? "#655A48" : Theme.muted
-                            font.pixelSize: 12
-                            font.family: "Microsoft YaHei UI"
+                            contentWidth: availableWidth
+                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                            ScrollBar.vertical: PaperScrollBar {}
+                            TextArea {
+                                id: liveReasoningText
+                                text: chatWindow.companion.liveReasoning.length > 0
+                                    ? chatWindow.companion.liveReasoning
+                                    : "等待模型返回思考过程…"
+                                textFormat: TextEdit.MarkdownText
+                                readOnly: true
+                                selectByMouse: true
+                                wrapMode: TextEdit.Wrap
+                                color: chatWindow.companion.liveReasoning.length > 0 ? Theme.ink : Theme.muted
+                                font.pixelSize: Theme.metaSize
+                                padding: 0
+                                background: null
+                            }
                         }
                     }
                 }
@@ -568,22 +621,19 @@ Window {
                     Layout.leftMargin: chatWindow.contentInset()
                     Layout.rightMargin: chatWindow.contentInset()
                     Layout.bottomMargin: 13
-                    spacing: 8
+                    spacing: Theme.space8
 
-                    Text {
+                    PaperNotice {
                         Layout.fillWidth: true
                         visible: chatWindow.companion.chatError.length > 0
                         text: chatWindow.companion.chatError
-                        textFormat: Text.PlainText
-                        color: Theme.error
-                        wrapMode: Text.Wrap
-                        font.pixelSize: 12
+                        stateName: "error"
                     }
 
                     Flow {
                         Layout.fillWidth: true
                         visible: chatWindow.selectedAttachments.length > 0
-                        spacing: 6
+                        spacing: Theme.space8
 
                         Repeater {
                             model: chatWindow.selectedAttachments
@@ -592,31 +642,40 @@ Window {
                                 id: attachmentRow
                                 required property int index
                                 required property var modelData
-                                width: Math.min(260, attachmentLabel.implicitWidth + 42)
-                                height: 28
-                                radius: 14
-                                color: modelData.kind === "folder" ? "#E9F0E8" : "#E9EEF7"
-                                border.color: modelData.kind === "folder" ? "#BFD2BF" : "#C5D1E8"
+                                width: Math.min(260, attachmentLabel.implicitWidth + 2 * Theme.space8
+                                                + Theme.iconSize + Theme.space4 + Theme.compactHeight)
+                                height: Theme.compactHeight
+                                radius: height / 2
+                                color: modelData.kind === "folder" ? Theme.successSurface : Theme.busySurface
+                                border.color: Theme.edge
 
+                                PaperIcon {
+                                    id: attachmentIcon
+                                    x: Theme.space8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: attachmentRow.modelData.kind === "folder" ? "folder" : "file"
+                                }
                                 Text {
                                     id: attachmentLabel
-                                    x: 10
+                                    x: attachmentIcon.x + attachmentIcon.width + Theme.space4
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width - 34
-                                    text: (modelData.kind === "folder" ? "▣ " : "□ ")
-                                        + String(modelData.path || "").split("/").pop()
+                                    width: parent.width - x - Theme.compactHeight
+                                    text: String(modelData.path || "").split("/").pop()
                                     color: Theme.ink
-                                    font.pixelSize: 11
+                                    font.pixelSize: Theme.metaSize
                                     elide: Text.ElideMiddle
                                 }
 
-                                ToolButton {
+                                PaperButton {
                                     anchors.right: parent.right
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 26
-                                    height: 26
+                                    compact: true
+                                    quiet: true
+                                    width: Theme.compactHeight
+                                    height: Theme.compactHeight
                                     text: "×"
-                                    padding: 0
+                                    glyph: "remove"
+                                    accessibleLabel: "移除附件 " + String(attachmentRow.modelData.path).split("/").pop()
                                     onClicked: {
                                         const next = chatWindow.selectedAttachments.slice()
                                         next.splice(attachmentRow.index, 1)
@@ -630,7 +689,7 @@ Window {
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 78
-                        radius: 10
+                        radius: Theme.radiusSmall
                         color: Theme.white
                         border.width: composer.activeFocus ? 2 : 1
                         border.color: composer.activeFocus ? Theme.focus : Theme.controlEdge
@@ -639,12 +698,13 @@ Window {
                             anchors.fill: parent
                             anchors.margins: 1
                             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                            ScrollBar.vertical: PaperScrollBar {}
                             TextArea {
                                 id: composer
                                 objectName: "messageComposer"
                                 Accessible.name: "输入消息"
-                                padding: 11
-                                font.pixelSize: 14
+                                padding: Theme.space12
+                                font.pixelSize: Theme.bodySize
                                 color: Theme.ink
                                 placeholderText: "和" + chatWindow.companion.characterName + "聊聊…"
                                 placeholderTextColor: Theme.muted
@@ -670,11 +730,12 @@ Window {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 7
+                        spacing: Theme.space8
                         PaperButton {
                             compact: true
                             quiet: true
                             text: "＋"
+                            glyph: "add"
                             accessibleLabel: "添加文件或文件夹"
                             onClicked: attachmentMenu.open()
                         }
@@ -704,7 +765,10 @@ Window {
                             quiet: true
                             text: "清空对话"
                             enabled: !chatWindow.companion.busy && chatWindow.companion.chat.length > 0
-                            onClicked: clearConversation.open()
+                            onClicked: {
+                                clearConversation.returnFocus = clearChatButton
+                                clearConversation.open()
+                            }
                         }
                         PaperButton {
                             compact: true
@@ -724,10 +788,12 @@ Window {
                         }
                         Item { Layout.fillWidth: true }
                         Text {
+                            Layout.maximumWidth: chatWindow.narrow ? 100 : 180
                             text: chatWindow.companion.busy && chatWindow.narrow ? chatWindow.currentStatus : ""
                             visible: text.length > 0
                             color: Theme.muted
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.metaSize
+                            elide: Text.ElideRight
                         }
                         PaperButton {
                             objectName: "sendButton"
@@ -794,13 +860,13 @@ Window {
 
             ColumnLayout {
                 spacing: 0
-                TabBar {
+                PaperTabs {
                     id: settingsTabs
                     Layout.fillWidth: true
-                    TabButton { text: "模型" }
-                    TabButton { text: "角色" }
-                    TabButton { text: "语音" }
-                    TabButton { text: "备份与迁移" }
+                    PaperTab { text: "模型" }
+                    PaperTab { text: "角色" }
+                    PaperTab { text: "语音" }
+                    PaperTab { text: "备份与迁移" }
                 }
                 StackLayout {
                     Layout.fillWidth: true
@@ -826,7 +892,10 @@ Window {
                     ToolsPage {
                         companion: chatWindow.companion
                         section: "data"
-                        onClearChatRequested: clearConversation.open()
+                        onClearChatRequested: trigger => {
+                            clearConversation.returnFocus = trigger
+                            clearConversation.open()
+                        }
                     }
                 }
             }
