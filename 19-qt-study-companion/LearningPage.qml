@@ -19,6 +19,10 @@ ScrollView {
     property bool pasteVisible: false
     property bool evidenceVisible: false
     property bool patchesVisible: false
+    property bool keywordsVisible: false
+    property string keywordFilter: ""
+    property var keywordSources: []
+    readonly property var keywordResult: companion.keywordExtraction
     readonly property bool importing: companion.importingDocuments
     readonly property int importPercent: companion.documentImportPercent
     readonly property var review: companion.documentReview
@@ -53,6 +57,22 @@ ScrollView {
         }
     }
 
+    function refreshKeywordSources() {
+        if (!keywordsVisible)
+            return
+        const selected = keywordSource.currentValue
+        keywordSources = companion.keywordDocuments(keywordFilter)
+        const found = keywordSource.indexOfValue(selected)
+        if (found >= 0)
+            keywordSource.currentIndex = found
+    }
+
+    Timer {
+        id: keywordFilterTimer
+        interval: 200
+        onTriggered: root.refreshKeywordSources()
+    }
+
     Connections {
         target: root.companion
         function onCharacterChanged() {
@@ -64,6 +84,7 @@ ScrollView {
             root.answer = answer
             root.evidence = answer === "检索已取消。" ? [] : Array.from(root.companion.knowledgeEvidence)
         }
+        function onKnowledgeChanged() { root.refreshKeywordSources() }
     }
 
     FileDialog {
@@ -333,6 +354,120 @@ ScrollView {
                     PaperButton {
                         text: "暂时不要"
                         onClicked: root.sectionNotice = root.companion.answerLearningSuggestion(false)
+                    }
+                }
+            }
+        }
+
+        Card {
+            visible: root.section === 0
+            ColumnLayout {
+                width: parent.width
+                spacing: Theme.space8
+                PaperButton {
+                    text: root.keywordsVisible ? "收起关键词提炼" : "关键词提炼"
+                    leadingGlyph: root.keywordsVisible ? "down" : "right"
+                    onClicked: {
+                        root.keywordsVisible = !root.keywordsVisible
+                        root.refreshKeywordSources()
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: root.keywordsVisible
+                    PaperTabs {
+                        id: keywordMode
+                        Layout.fillWidth: true
+                        PaperTab { text: "已入库资料" }
+                        PaperTab { text: "粘贴文本" }
+                    }
+                    PaperField {
+                        Layout.fillWidth: true
+                        visible: keywordMode.currentIndex === 0
+                        placeholderText: "按文档名查找"
+                        Accessible.name: placeholderText
+                        onTextEdited: {
+                            root.keywordFilter = text
+                            keywordFilterTimer.restart()
+                        }
+                    }
+                    PaperChoice {
+                        id: keywordSource
+                        Layout.fillWidth: true
+                        visible: keywordMode.currentIndex === 0
+                        model: root.keywordSources
+                        textRole: "label"
+                        valueRole: "id"
+                        accessibleLabel: "选择要提炼的资料"
+                    }
+                    Wrapped {
+                        visible: keywordMode.currentIndex === 0 && keywordSource.count === 0
+                        text: "暂无匹配的资料。可清除筛选，或切换到粘贴文本。"
+                        color: Theme.muted
+                    }
+                    ScrollView {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 112
+                        visible: keywordMode.currentIndex === 1
+                        contentWidth: availableWidth
+                        clip: true
+                        ScrollBar.vertical: PaperScrollBar {}
+                        DocumentInput {
+                            id: keywordText
+                            placeholderText: "粘贴要提炼的正文"
+                            Accessible.name: placeholderText
+                        }
+                    }
+                    RowLayout {
+                        PaperButton {
+                            text: "提炼关键词"
+                            primary: true
+                            enabled: !root.companion.busy && (keywordMode.currentIndex === 0
+                                ? keywordSource.currentIndex >= 0 && !keywordFilterTimer.running
+                                : keywordText.text.trim().length > 0)
+                            onClicked: root.companion.extractKeywords(keywordMode.currentIndex === 0
+                                ? String(keywordSource.currentValue) : "", keywordMode.currentIndex === 1 ? keywordText.text : "")
+                        }
+                        PaperButton {
+                            text: "取消提炼"
+                            visible: root.companion.extractingKeywords
+                            onClicked: root.companion.cancelKeywordExtraction()
+                        }
+                    }
+                    PaperNotice {
+                        Layout.fillWidth: true
+                        text: root.keywordResult.message || ""
+                        visible: text.length > 0
+                        stateName: root.keywordResult.error ? "error" : root.companion.extractingKeywords ? "busy" : "neutral"
+                    }
+                    CardTitle {
+                        visible: !!root.keywordResult.keywords && root.keywordResult.keywords.length > 0
+                        text: root.keywordResult.name || ""
+                        textFormat: Text.PlainText
+                    }
+                    Repeater {
+                        model: root.keywordsVisible ? (root.keywordResult.keywords || []) : []
+                        delegate: ColumnLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: Theme.space4
+                            Wrapped {
+                                text: modelData.word + " · " + modelData.count + " 次 · 首见于 "
+                                    + (modelData.page > 0 ? "第 " + modelData.page + " 页 · " : "")
+                                    + "第 " + modelData.line + " 行"
+                                font.weight: Font.DemiBold
+                            }
+                            TextEdit {
+                                Layout.fillWidth: true
+                                text: modelData.excerpt
+                                textFormat: TextEdit.PlainText
+                                color: Theme.muted
+                                font.pixelSize: Theme.metaSize
+                                readOnly: true
+                                selectByMouse: true
+                                wrapMode: TextEdit.Wrap
+                            }
+                        }
                     }
                 }
             }

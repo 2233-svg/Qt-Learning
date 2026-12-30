@@ -120,6 +120,8 @@ class StudyCompanion : public QObject
     Q_PROPERTY(bool localKnowledgeOnly READ localKnowledgeOnly WRITE setLocalKnowledgeOnly NOTIFY knowledgeChanged)
     Q_PROPERTY(QString embeddingModel READ embeddingModel NOTIFY knowledgeChanged)
     Q_PROPERTY(QString embeddingStatus READ embeddingStatus NOTIFY knowledgeChanged)
+    Q_PROPERTY(bool extractingKeywords READ extractingKeywords NOTIFY keywordExtractionChanged)
+    Q_PROPERTY(QVariantMap keywordExtraction READ keywordExtraction NOTIFY keywordExtractionChanged)
 
 public:
     enum ReplyStage { NoReply, Thinking, Writing, Answered, Failed, Canceled };
@@ -281,6 +283,11 @@ public:
     void setLocalKnowledgeOnly(bool enabled);
     QString embeddingModel() const;
     QString embeddingStatus() const;
+    bool extractingKeywords() const;
+    QVariantMap keywordExtraction() const;
+    Q_INVOKABLE QVariantList keywordDocuments(const QString &filter) const;
+    Q_INVOKABLE void extractKeywords(const QString &documentId, const QString &text);
+    Q_INVOKABLE void cancelKeywordExtraction();
     Q_INVOKABLE bool mayInterrupt() const;
     Q_INVOKABLE void startVoiceInput();
     Q_INVOKABLE void stopVoiceInput();
@@ -331,6 +338,7 @@ signals:
     void replyFeedbackChanged();
     void chatErrorChanged();
     void dataMigrationChanged();
+    void keywordExtractionChanged();
     void alwaysOnTopChanged();
     void gameCompanionModeChanged();
     void avatarSizeChanged();
@@ -405,6 +413,9 @@ private:
     LocalEmbeddings m_bundledEmbeddings;
     QPointer<QNetworkReply> m_knowledgeReply;
     QThread *m_knowledgeSearchThread = nullptr;
+    QThread *m_keywordExtractionThread = nullptr;
+    bool m_keywordCancellationRequested = false;
+    QVariantMap m_keywordExtraction;
     QString m_embeddingStatus;
     bool m_embeddingIndexing = false;
     bool m_knowledgeQueryPending = false;

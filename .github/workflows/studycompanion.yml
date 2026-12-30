@@ -37,5 +37,5 @@ jobs:
         if: failure()
         run: |
           Get-ChildItem build/studycompanion-tests -Filter '*_*.txt' -ErrorAction SilentlyContinue |
-              Where-Object Name -in 'model_client.txt','chat_backup.txt','knowledge_store.txt' |
+              Where-Object Name -in 'model_client.txt','chat_backup.txt','knowledge_store.txt','keyword_extractor.txt' |
               ForEach-Object { Get-Content -LiteralPath $_.FullName }

@@ -46,6 +46,7 @@ Window {
         : companion.importingDocuments ? "正在导入资料"
         : companion.agentBusy ? "Agent 执行中"
         : companion.knowledgeQueryPending ? "正在检索"
+        : companion.extractingKeywords ? "正在提炼关键词"
         : companion.voiceListening ? "正在听写"
         : companion.voiceSpeaking ? "正在朗读"
         : companion.importingAvatar ? "正在导入模型"

@@ -128,6 +128,16 @@ void KnowledgeStoreTest::searchFindsShortTermsAndSemanticMatches()
     QVERIFY(store.learn(QStringLiteral("服务指南.pdf"), QStringLiteral("先运行 PREFIXFIX42。\f完成备份后恢复数据库。"),
                         2, QString(64, u'a'), true).saved);
     QVERIFY(store.learn(QStringLiteral("迁移手册.txt"), QStringLiteral("准备新的环境和访问凭据。")).saved);
+    QCOMPARE(store.keywordDocuments({}).size(), 2);
+    const auto documents = store.keywordDocuments(QStringLiteral("服务指南"));
+    QCOMPARE(documents.size(), 1);
+    const qint64 documentId = documents.first().toMap().value(QStringLiteral("id")).toLongLong();
+    QVERIFY(documentId > 0);
+    const auto document = store.keywordDocument(documentId);
+    QVERIFY(document.value(QStringLiteral("paged")).toBool());
+    QCOMPARE(document.value(QStringLiteral("text")).toString(), QStringLiteral("先运行 PREFIXFIX42。\f完成备份后恢复数据库。"));
+    QCOMPARE(store.documentLength(documentId).value_or(-1), document.value(QStringLiteral("text")).toString().size());
+    QVERIFY(store.keywordDocuments(QStringLiteral("不存在的标题")).isEmpty());
 
     auto results = store.search(QStringLiteral("数据库"), 4);
     QVERIFY(!results.isEmpty());

@@ -302,6 +302,49 @@ bool KnowledgeStore::open(const QString &path, bool readOnly)
 
 bool KnowledgeStore::ready() const { return m_ready; }
 
+QVariantList KnowledgeStore::keywordDocuments(const QString &filter) const
+{
+    QSqlQuery query(m_db);
+    QVariantList documents;
+    if (!m_ready || !query.prepare(QStringLiteral("SELECT d.id,d.name,d.created FROM documents d "
+            "WHERE instr(lower(d.name),lower(?))>0 ORDER BY d.id DESC LIMIT 50")))
+        return documents;
+    query.addBindValue(filter.isEmpty() ? QStringLiteral("") : filter);
+    if (query.exec()) {
+        while (query.next()) {
+            const auto id = query.value(0).toString();
+            const auto name = query.value(1).toString();
+            const auto created = QDateTime::fromString(query.value(2).toString(), Qt::ISODateWithMs);
+            const auto label = created.isValid() ? name + QStringLiteral(" · ")
+                + created.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : name;
+            documents.append(QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("label"), label}});
+        }
+    }
+    return documents;
+}
+
+std::optional<qsizetype> KnowledgeStore::documentLength(qint64 id) const
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || !query.prepare(QStringLiteral("SELECT length(original) FROM documents WHERE id=?")))
+        return std::nullopt;
+    query.addBindValue(id);
+    return query.exec() && query.next() ? std::optional<qsizetype>(query.value(0).toLongLong()) : std::nullopt;
+}
+
+QVariantMap KnowledgeStore::keywordDocument(qint64 id) const
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || !query.prepare(QStringLiteral("SELECT d.name,d.original,coalesce(s.pages,0) FROM documents d "
+            "LEFT JOIN document_sources s ON s.document_id=d.id WHERE d.id=?")))
+        return {};
+    query.addBindValue(id);
+    if (!query.exec() || !query.next())
+        return {};
+    return {{QStringLiteral("name"), query.value(0)}, {QStringLiteral("text"), query.value(1)},
+            {QStringLiteral("paged"), query.value(2).toInt() > 0}};
+}
+
 bool KnowledgeStore::hasDocumentSource(const QString &name, const QString &sha256, bool pdfImagesChecked) const
 {
     QSqlQuery query(m_db);

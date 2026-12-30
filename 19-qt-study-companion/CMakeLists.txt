@@ -57,6 +57,9 @@ qt_add_resources(StudyCompanion character_profiles
 target_link_libraries(StudyCompanion PRIVATE
     Qt6::Quick Qt6::Quick3D Qt6::QuickControls2 Qt6::Network Qt6::Sql Qt6::Widgets
 )
+include(tools/bundle_keywords.cmake)
+study_companion_deploy_keywords(StudyCompanion)
+install(DIRECTORY "${keywordRuntime}/" DESTINATION "${CMAKE_INSTALL_BINDIR}/keyword-runtime")
 if(WIN32)
     target_link_libraries(StudyCompanion PRIVATE advapi32)
     if(MSVC)

@@ -38,6 +38,9 @@ public:
     ~KnowledgeStore();
     bool open(const QString &path, bool readOnly = false);
     bool ready() const;
+    QVariantList keywordDocuments(const QString &filter) const;
+    std::optional<qsizetype> documentLength(qint64 id) const;
+    QVariantMap keywordDocument(qint64 id) const;
     bool hasDocumentSource(const QString &name, const QString &sha256, bool pdfImagesChecked = false) const;
     std::optional<QList<DocumentImport::Review>> documentReviews() const;
     bool addDocumentReview(const DocumentImport::Review &review);

@@ -1,4 +1,5 @@
 #include "studycompanion.h"
+#include "keywordextractor.h"
 #include "projectdata.h"
 #include "documentimport.h"
 
@@ -327,6 +328,10 @@ QString StudyCompanion::learnDocumentText(const QString &name, const QString &te
 
 StudyCompanion::~StudyCompanion()
 {
+    if (m_keywordExtractionThread) {
+        m_keywordExtractionThread->requestInterruption();
+        m_keywordExtractionThread->wait();
+    }
     if (m_dataMigrationThread) {
         m_dataMigrationThread->requestInterruption();
         m_dataMigrationThread->wait();
@@ -346,6 +351,78 @@ StudyCompanion::~StudyCompanion()
 }
 
 bool StudyCompanion::importingDocuments() const { return m_documentImportThread != nullptr; }
+
+bool StudyCompanion::extractingKeywords() const { return m_keywordExtractionThread != nullptr; }
+QVariantMap StudyCompanion::keywordExtraction() const { return m_keywordExtraction; }
+
+QVariantList StudyCompanion::keywordDocuments(const QString &filter) const
+{
+    return m_knowledge.keywordDocuments(filter.trimmed().left(256));
+}
+
+void StudyCompanion::extractKeywords(const QString &documentId, const QString &text)
+{
+    if (busy())
+        return;
+    bool valid = false;
+    const qint64 id = documentId.toLongLong(&valid);
+    if (!documentId.isEmpty() && (!valid || id <= 0 || !m_knowledge.ready())) {
+        m_keywordExtraction = {{QStringLiteral("message"), tr("无法读取所选资料，请重新选择。")},
+                               {QStringLiteral("error"), true}};
+        emit keywordExtractionChanged();
+        return;
+    }
+    const QString database = QDir(ProjectData::persistentDataDirectory()).filePath(QStringLiteral("knowledge.sqlite3"));
+    const auto result = std::make_shared<KeywordExtractor::Result>();
+    const auto name = std::make_shared<QString>();
+    auto *worker = QThread::create([id, text, database, result, name] {
+        if (!id) {
+            *name = tr("粘贴的文本");
+            *result = KeywordExtractor::extract(text);
+            return;
+        }
+        KnowledgeStore store;
+        const auto length = store.open(database, true) ? store.documentLength(id) : std::nullopt;
+        if (!length) {
+            *result = {{}, tr("无法读取所选资料，请重新选择。"), true};
+        } else if (*length > KeywordExtractor::TextLimit) {
+            *result = {{}, tr("资料超过 2,097,152 个字符。可粘贴需要分析的章节。"), true};
+        } else {
+            const auto document = store.keywordDocument(id);
+            *name = document.value(QStringLiteral("name")).toString();
+            *result = KeywordExtractor::extract(document.value(QStringLiteral("text")).toString(),
+                                                document.value(QStringLiteral("paged")).toBool());
+        }
+    });
+    worker->setParent(this);
+    m_keywordExtractionThread = worker;
+    m_keywordCancellationRequested = false;
+    m_keywordExtraction = {{QStringLiteral("message"), tr("正在本机提炼关键词…")}};
+    connect(worker, &QThread::finished, this, [this, worker, result, name] {
+        const bool canceled = m_keywordCancellationRequested;
+        m_keywordExtractionThread = nullptr;
+        worker->deleteLater();
+        m_keywordExtraction = canceled
+            ? QVariantMap{{QStringLiteral("message"), tr("关键词提炼已取消。")}}
+            : QVariantMap{{QStringLiteral("name"), *name}, {QStringLiteral("keywords"), result->keywords},
+                          {QStringLiteral("message"), result->message}, {QStringLiteral("error"), result->error}};
+        emit keywordExtractionChanged();
+        emit busyChanged();
+    });
+    emit keywordExtractionChanged();
+    emit busyChanged();
+    worker->start();
+}
+
+void StudyCompanion::cancelKeywordExtraction()
+{
+    if (!m_keywordExtractionThread)
+        return;
+    m_keywordCancellationRequested = true;
+    m_keywordExtractionThread->requestInterruption();
+    m_keywordExtraction = {{QStringLiteral("message"), tr("正在取消关键词提炼…")}};
+    emit keywordExtractionChanged();
+}
 QString StudyCompanion::documentImportStatus() const { return m_documentImportStatus; }
 int StudyCompanion::documentImportPercent() const { return m_documentImportPercent; }
 

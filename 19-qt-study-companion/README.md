@@ -126,6 +126,8 @@ Agent 任务结束后，工作台会将最近的会话标识和该任务的会�
 
 「知识库 → 资料」会显示当前处理阶段和批次预计进度。文件夹扫描和压缩包展开时先显示状态，识别页仍需在批次结束后复核。
 
+「知识库 → 资料 → 关键词提炼」可按文档名查找已入库资料，也可以临时粘贴正文。结果最多 12 项，显示出现次数、首次出现的页码或行号及可选择的原文片段。提炼在本机后台执行，不修改知识库；每次最多处理约 209 万个字符。中文分词和 TF‑IDF 直接使用 [cppjieba v5.6.7](https://github.com/yanyiwu/cppjieba/releases/tag/v5.6.7)，构建固定版本并校验下载，安装包附带词典。
+
 Windows x64 构建附带本地 Poppler。图片、包含位图的 PDF 页面和缺少可提取文字的 PDF 页面使用系统本机 OCR，多页 TIFF 按页识别。混合 PDF 页面复核时同时显示原文字层和整页 OCR 草稿。图片解码取决于本机 Windows 图像编解码器，WebP 在缺少解码器时会提示失败。OCR 草稿需在「OCR 文字复核」逐页确认后才会入库。无法识别的页面、加密或损坏文件会报告错误。压缩包解析依赖系统归档组件，拒绝不安全的成员路径和链接。语义索引在文档提交后后台建立。
 
 先前已用旧版导入的混合 PDF，可按原文件名和导入来源重新选择。确认复核后，检索会采用修正后的文字，数据库保留先前记录。
@@ -176,7 +178,7 @@ Windows 64 位版在构建时下载并校验官方 Codex 运行包，并将 `cod
 
 ## 回归测试
 
-GitHub Actions 会运行模型流式协议、聊天备份、OCR 复核持久化和知识库检索测试。测试使用本机模拟服务、临时数据库和合成内容。在项目目录用本机 Qt Kit 运行同一套测试：
+GitHub Actions 会运行模型流式协议、聊天备份、OCR 复核持久化、知识库检索和关键词提炼测试。测试使用本机模拟服务、临时数据库和合成内容。在项目目录用本机 Qt Kit 运行同一套测试：
 
 ```powershell
 $qtKit = Get-Content qt-kit.txt -TotalCount 1
@@ -186,4 +188,4 @@ cmake --build out/tests --config Release
 ctest --test-dir out/tests -C Release --output-on-failure
 ```
 
-用例日志位于 `out/tests/model_client.txt`、`out/tests/chat_backup.txt` 和 `out/tests/knowledge_store.txt`。流式完成判定参考 [OpenAI Python SDK](https://github.com/openai/openai-python/blob/main/src/openai/lib/streaming/responses/_responses.py)，恢复失败测试参考 [SQLite 备份回归用例](https://github.com/sqlite/sqlite/blob/master/test/backup.test)。
+用例日志位于 `out/tests/model_client.txt`、`out/tests/chat_backup.txt`、`out/tests/knowledge_store.txt` 和 `out/tests/keyword_extractor.txt`。流式完成判定参考 [OpenAI Python SDK](https://github.com/openai/openai-python/blob/main/src/openai/lib/streaming/responses/_responses.py)，恢复失败测试参考 [SQLite 备份回归用例](https://github.com/sqlite/sqlite/blob/master/test/backup.test)。

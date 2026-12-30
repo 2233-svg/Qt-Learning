@@ -873,7 +873,7 @@ bool StudyCompanion::usageEstimated() const { return m_usageEstimated; }
 bool StudyCompanion::busy() const
 {
     return m_client.busy() || m_agentBusy || m_knowledgeQueryPending || m_knowledgeSearchThread
-        || importingDocuments() || m_dataMigrationThread || m_dataRestorePending;
+        || importingDocuments() || extractingKeywords() || m_dataMigrationThread || m_dataRestorePending;
 }
 QString StudyCompanion::chatError() const { return m_chatError; }
 bool StudyCompanion::canRetry() const { return !m_retryInput.isEmpty(); }
@@ -1504,6 +1504,8 @@ void StudyCompanion::cancelReply()
 {
     if (m_dataMigrationThread)
         m_dataMigrationThread->requestInterruption();
+    else if (extractingKeywords())
+        cancelKeywordExtraction();
     else if (importingDocuments())
         cancelDocumentImport();
     else if (m_agentBusy)
