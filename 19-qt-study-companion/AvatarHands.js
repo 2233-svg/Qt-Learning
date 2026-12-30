@@ -91,11 +91,18 @@ function bend(joint, amount, spread = 0) {
     rotate(joint.node, amount, joint.hinge)
 }
 
-function move(hand, deviation, extension, palmTurn, curlAmount, peace, ripple, point) {
+function move(hand, elbowHelper, deviation, extension, palmTurn, curlAmount, peace, ripple, point) {
     const twist = clamp(palmTurn, -75, 75)
-    rotate(hand.forearm, twist * 0.33, hand.forearmTwist)
+    // Forearm pronation carries the palm through a turn. The wrist follows
+    // with the remaining roll plus its own bend and side-to-side motion.
+    const forearmRoll = twist * 0.44
+    rotate(hand.forearm, forearmRoll, hand.forearmTwist)
+    if (elbowHelper && Math.abs(forearmRoll) > 0.01) {
+        const axis = hand.forearm.mapDirectionToScene(hand.forearmTwist).normalized()
+        elbowHelper.rotate(forearmRoll * 0.24, axis, Quick3D.Node.SceneSpace)
+    }
     hand.wrist.rotation = hand.rotation
-    rotate(hand.wrist, twist * 0.67, hand.wristTwist)
+    rotate(hand.wrist, twist - forearmRoll, hand.wristTwist)
     rotate(hand.wrist, clamp(deviation, -23, 23), hand.deviation)
     rotate(hand.wrist, -clamp(extension, -34, 34), hand.bend)
 

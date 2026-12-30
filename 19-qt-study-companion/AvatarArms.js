@@ -9,7 +9,13 @@ function below(node, ancestor) {
     return false
 }
 
+function helper(actor, name, side, joint) {
+    const node = actor["rig_" + name + "_" + side]
+    return node && node !== joint && !below(node, joint) && !below(joint, node) ? node : null
+}
+
 function bindArm(actor, side) {
+    const clavicle = actor["rig_clavicle_" + side]
     const shoulder = actor["rig_upper_arm_" + side]
     const elbow = actor["rig_forearm_" + side]
     const wrist = actor["rig_wrist_" + side]
@@ -28,7 +34,11 @@ function bindArm(actor, side) {
     const sign = side === "l" ? 1 : -1
     const palm = forward && index && outer && index !== outer
         ? outer.scenePosition.minus(index.scenePosition).crossProduct(forward).normalized().times(sign) : null
+    const shoulderHelper = helper(actor, "shoulder_helper", side, shoulder)
     return { shoulder: shoulder, elbow: elbow, wrist: wrist, upper: upper, lower: lower,
+        clavicleCarriesArm: !!clavicle && below(shoulder, clavicle),
+        clavicleCarriesHelper: !!clavicle && !!shoulderHelper && below(shoulderHelper, clavicle),
+        shoulderHelper: shoulderHelper, elbowHelper: helper(actor, "elbow_helper", side, elbow),
         hand: forward ? fingers.length() : lower * 0.24,
         forward: forward ? wrist.mapDirectionFromScene(forward).normalized() : null,
         palm: palm && palm.length() > 0.5 ? wrist.mapDirectionFromScene(palm).normalized() : null,
@@ -39,14 +49,56 @@ function bind(actor) {
     return { left: bindArm(actor, "l"), right: bindArm(actor, "r"), head: actor.rig_head }
 }
 
-function aim(node, from, to, weight = 1) {
+function project(vector, normal) {
+    return vector.minus(normal.times(vector.dotProduct(normal)))
+}
+
+function perpendicular(vector) {
+    const reference = Math.abs(vector.y) < 0.9 ? Qt.vector3d(0, 1, 0) : Qt.vector3d(1, 0, 0)
+    return vector.crossProduct(reference).normalized()
+}
+
+function aim(node, from, to, weight, helper = null, share = 0) {
     const a = from.normalized()
     const b = to.normalized()
-    const axis = a.crossProduct(b)
-    const length = axis.length()
-    if (length > 0.0001)
-        node.rotate(weight * Math.atan2(length, a.dotProduct(b)) * 180 / Math.PI,
-                    axis.times(1 / length), Quick3D.Node.SceneSpace)
+    const cross = a.crossProduct(b)
+    const length = cross.length()
+    const dot = a.dotProduct(b)
+    if (length < 0.0001 && dot >= 0)
+        return
+    const axis = length >= 0.0001 ? cross.times(1 / length) : perpendicular(a)
+    const degrees = weight * Math.atan2(length, dot) * 180 / Math.PI
+    node.rotate(degrees, axis, Quick3D.Node.SceneSpace)
+    if (helper)
+        helper.rotate(degrees * share, axis, Quick3D.Node.SceneSpace)
+}
+
+function orientHand(arm, forward, palm, weight) {
+    if (!arm.forward)
+        return
+    aim(arm.wrist, arm.wrist.mapDirectionToScene(arm.forward), forward, weight)
+    if (!arm.palm)
+        return
+
+    const pin = arm.wrist.mapDirectionToScene(arm.forward).normalized()
+    const current = project(arm.wrist.mapDirectionToScene(arm.palm), pin).normalized()
+    const desired = project(palm, pin).normalized()
+    if (desired.length() < 0.5)
+        return
+    const sine = pin.dotProduct(current.crossProduct(desired))
+    const degrees = weight * Math.atan2(sine, current.dotProduct(desired)) * 180 / Math.PI
+    arm.wrist.rotate(degrees, pin, Quick3D.Node.SceneSpace)
+
+    // Share the added palm turn with the forearm while keeping the wrist's
+    // contact orientation and position. Roll is around the elbow-wrist line.
+    const sceneRotation = arm.wrist.sceneRotation
+    const rotation = Qt.quaternion(sceneRotation.scalar, sceneRotation.x, sceneRotation.y, sceneRotation.z)
+    const axis = arm.wrist.scenePosition.minus(arm.elbow.scenePosition).normalized()
+    const roll = 21 * weight * sine * pin.dotProduct(axis)
+    arm.elbow.rotate(roll, axis, Quick3D.Node.SceneSpace)
+    if (arm.elbowHelper)
+        arm.elbowHelper.rotate(roll * 0.24, axis, Quick3D.Node.SceneSpace)
+    arm.wrist.rotation = arm.wrist.parent.sceneRotation.inverted().times(rotation).normalized()
 }
 
 function solve(arm, target, forward, palm, weight) {
@@ -60,27 +112,22 @@ function solve(arm, target, forward, palm, weight) {
         Math.max(Math.abs(arm.upper - arm.lower) + 0.0001, offset.length()))
     const along = (arm.upper ** 2 - arm.lower ** 2 + distance ** 2) / (2 * distance)
     const bend = Math.sqrt(Math.max(0, arm.upper ** 2 - along ** 2))
-    // Keep elbows low and out to the side, outside the face and chest.
-    const pole = Qt.vector3d(0.62 * arm.sign, -1, -0.16)
-    const away = pole.minus(direction.times(pole.dotProduct(direction))).normalized()
+    // Start on the authored elbow plane and steer out and down as the
+    // contact pose takes over. The wrist's positional weight is applied once.
+    const upper = arm.elbow.scenePosition.minus(shoulder)
+    const authored = project(upper.normalized(), direction)
+    const pole = project(Qt.vector3d(0.62 * arm.sign, -1, -0.16), direction)
+    const preferred = pole.length() > 0.0001 ? pole.normalized() : perpendicular(direction)
+    const steer = weight * weight * (3 - 2 * weight)
+    const start = authored.length() > 0.0001 ? authored.normalized() : preferred
+    const turn = steer * Math.atan2(direction.dotProduct(start.crossProduct(preferred)), start.dotProduct(preferred))
+    const away = start.times(Math.cos(turn)).plus(direction.crossProduct(start).times(Math.sin(turn)))
     const elbowTarget = shoulder.plus(direction.times(along)).plus(away.times(bend))
     const wristTarget = shoulder.plus(direction.times(distance))
-    aim(arm.shoulder, arm.elbow.scenePosition.minus(shoulder), elbowTarget.minus(shoulder), weight)
+    aim(arm.shoulder, upper, elbowTarget.minus(shoulder), 1, arm.shoulderHelper, 0.23)
     const elbow = arm.elbow.scenePosition
-    aim(arm.elbow, arm.wrist.scenePosition.minus(elbow), wristTarget.minus(elbow), weight)
-
-    if (arm.forward) {
-        aim(arm.wrist, arm.wrist.mapDirectionToScene(arm.forward), forward, weight)
-        if (arm.palm) {
-            const pin = arm.wrist.mapDirectionToScene(arm.forward).normalized()
-            const current = arm.wrist.mapDirectionToScene(arm.palm).normalized()
-            const desired = palm.minus(pin.times(palm.dotProduct(pin))).normalized()
-            if (desired.length() > 0.5) {
-                const radians = Math.atan2(pin.dotProduct(current.crossProduct(desired)), current.dotProduct(desired))
-                arm.wrist.rotate(weight * radians * 180 / Math.PI, pin, Quick3D.Node.SceneSpace)
-            }
-        }
-    }
+    aim(arm.elbow, arm.wrist.scenePosition.minus(elbow), wristTarget.minus(elbow), 1, arm.elbowHelper, 0.41)
+    orientHand(arm, forward, palm, weight)
 }
 
 function clampWeight(value) {
@@ -88,7 +135,7 @@ function clampWeight(value) {
 }
 
 function reachCheek(arm, head, weight) {
-    if (!arm || !head || weight < 0.01)
+    if (!arm || !head || weight <= 0.0001)
         return
     const span = arm.upper + arm.lower
     const handUp = Qt.vector3d(arm.sign * 0.22, 1, -0.04).normalized()
@@ -113,7 +160,7 @@ function move(arms, angles) {
     const left = arms.left
     const right = arms.right
     const together = angles.clap + angles.heart + angles.pray
-    if (left && right && together > 0.01) {
+    if (left && right && together > 0.0001) {
         const center = left.shoulder.scenePosition.plus(right.shoulder.scenePosition).times(0.5)
         const span = (left.upper + left.lower + right.upper + right.lower) / 2
         reachTogether(left, center, span, angles, together)

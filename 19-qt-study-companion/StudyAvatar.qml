@@ -162,37 +162,42 @@ View3D {
         return bone
     }
 
-    function applyArms(a) {
-        const leftShoulderLift = Math.max(0, Math.min(42, (Math.abs(a.leftElbow) - 10) * 0.66))
-        const rightShoulderLift = Math.max(0, Math.min(42, (Math.abs(a.rightElbow) - 10) * 0.66))
-        const leftArm = a.leftArm + armOffset.x + leftShoulderLift
-        const rightArm = a.rightArm + armOffset.y - rightShoulderLift
+    function applyArm(side, arm, roll, reach, elbow, bend, shift) {
+        const sign = side === "l" ? 1 : -1
+        const lift = sign * Math.max(0, Math.min(42, (Math.abs(elbow) - 10) * 0.66))
+        const upperRoll = roll + lift
+        // Share a small part of the lift with the shoulder girdle while
+        // preserving the authored total rotation of the upper arm.
+        const support = arm && arm.clavicleCarriesArm ? lift * 0.14 : 0
         // Positive reach folds the hand behind the torso on this rig and makes
         // the forearm disappear through the dress. Keep hand paths at or in
         // front of the body while retaining their authored forward extension.
-        const leftReach = Math.max(-34, Math.min(0, a.leftReach))
-        const rightReach = Math.max(-34, Math.min(0, a.rightReach))
-        const leftDepth = leftReach * 0.55
-        const rightDepth = -rightReach * 0.55
-        rotateJoint("clavicle_l", a.shift * 1.2 + (leftArm + 35) * 0.11, leftReach * 0.16, leftDepth * 0.42)
-        rotateJoint("clavicle_r", a.shift * 1.2 + (rightArm - 34) * 0.11, rightReach * 0.16, rightDepth * 0.42)
-        rotateJoint("upper_arm_l", leftArm, leftReach, leftDepth)
-        rotateJoint("upper_arm_r", rightArm, rightReach, rightDepth)
-        rotateJoint("shoulder_helper_l", leftArm * 0.23, leftReach * 0.25, 0)
-        rotateJoint("shoulder_helper_r", rightArm * 0.23, rightReach * 0.25, 0)
-        rotateJoint("forearm_l", a.leftElbow, a.leftBend, 0)
-        rotateJoint("forearm_r", a.rightElbow, a.rightBend, 0)
-        rotateJoint("elbow_helper_l", a.leftElbow * 0.41, a.leftBend * 0.41, 0)
-        rotateJoint("elbow_helper_r", a.rightElbow * 0.41, a.rightBend * 0.41, 0)
+        const forward = Math.max(-34, Math.min(0, reach))
+        const depth = sign * forward * 0.55
+        const neutralRoll = side === "l" ? -35 : 34
+        rotateJoint("clavicle_" + side, shift * 1.2 + (upperRoll - neutralRoll) * 0.11 + support,
+                    forward * 0.16, depth * 0.42)
+        rotateJoint("upper_arm_" + side, upperRoll - support, forward, depth)
+        const helperSupport = arm && !arm.clavicleCarriesHelper ? support * 0.65 : 0
+        rotateJoint("shoulder_helper_" + side, upperRoll * 0.23 + helperSupport, forward * 0.25, 0)
+        rotateJoint("forearm_" + side, elbow, bend, 0)
+        rotateJoint("elbow_helper_" + side, elbow * 0.41, bend * 0.41, 0)
+    }
 
+    function applyArms(a) {
+        applyArm("l", arms ? arms.left : null, a.leftArm + armOffset.x, a.leftReach, a.leftElbow, a.leftBend, a.shift)
+        applyArm("r", arms ? arms.right : null, a.rightArm + armOffset.y, a.rightReach, a.rightElbow, a.rightBend, a.shift)
         applyHand("l", a.wrist, a.wristPitch, a.palm, a.fingerCurl, a.peace, a.fingerRipple, a.point)
         applyHand("r", a.rightWrist, a.rightWristPitch, a.rightPalm, a.rightFingerCurl, 0, a.rightFingerRipple, a.rightPoint)
+        if (arms)
+            Arms.move(arms, a)
     }
 
     function applyHand(side, roll, pitch, palm, curlAmount, peace, ripple, point = 0) {
         const hand = hands ? hands[side] : null
         if (hand) {
-            Hands.move(hand, roll, pitch, palm, curlAmount, peace, ripple, point)
+            const arm = arms ? (side === "l" ? arms.left : arms.right) : null
+            Hands.move(hand, arm ? arm.elbowHelper : null, roll, pitch, palm, curlAmount, peace, ripple, point)
             return
         }
         const wrist = rotateJoint("wrist_" + side, roll + palm * 0.11, pitch, 0)
@@ -204,7 +209,9 @@ View3D {
         for (const finger of ["index", "middle", "ring", "pinky"]) {
             const spread = finger === "index" ? -9 : finger === "middle" ? 6 : 0
             const fingerLength = finger === "index" ? 0.72 : finger === "middle" ? 0.87 : 1.12
-            const curl = curlAmount * fingerLength * (spread ? 1 - peace * 0.87 : 1)
+            const resistance = finger === "index" ? 1 - Math.max(point, peace * 0.87)
+                : finger === "middle" ? 1 - peace * 0.87 : 1
+            const curl = (curlAmount - Math.max(0, 1.12 - fingerLength) * 0.25 * ripple) * fingerLength * resistance
             rotateJoint(finger + "_base_" + side, spread * peace, -21 * curl, 0)
             rotateJoint(finger + "_middle_" + side, 0, -38 * curl, 0)
             rotateJoint(finger + "_tip_" + side, 0, -22 * curl, 0)
@@ -241,8 +248,6 @@ View3D {
         rotateJoint("eye_l", 0, eyePitch, eyeYaw)
         rotateJoint("eye_r", 0, eyePitch, eyeYaw)
         applyArms(a)
-        if (arms)
-            Arms.move(arms, a)
 
         const blink = frame.blink
         const speaking = Math.min(1, frame.open + frame.wide + frame.round)
