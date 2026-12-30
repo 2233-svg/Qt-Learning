@@ -84,7 +84,9 @@ Windows 版把界面填写的 Key 保存在当前 Windows 用户的本机凭据�
 
 可在本项目目录运行 `python tools/check_git_secrets.py` 扫描将纳入版本控制的本地文件，或追加 `history` 扫描本机已有提交。运行 `python tools/check_git_secrets.py install` 安装本地 `pre-push` 检查。它会检查即将推送的提交中的本项目文件，识别常见密钥格式、私密文件名和本项目在 Windows 凭据管理器中保存的 Key，发现匹配时只报告文件名。
 
-聊天发送时会携带当前角色的设定、与该角色最近八轮成功的对话和这条消息。切换到另一位角色会结束进行中的请求，并恢复本次运行中与新角色的对话。支持流式回答、请求取消、失败重试和超时提示。未配置模型时，桌宠和专注计时仍可使用。
+聊天记录按条保存在 SQLite 中。打开聊天时显示最近 80 条，点「加载更早的聊天」可按页向前查看。导出包含当前角色的完整留存记录。
+
+聊天发送时会携带当前角色的设定、与该角色最近八轮成功的对话和这条消息。切换到另一位角色会结束进行中的请求，并恢复本次运行中与新角色的对话。支持流式回答、请求取消、失败重试和超时提示。流式正文在服务确认完成后才会保存；断流、输出达到上限或服务明确报错时可重试。未配置模型时，桌宠和专注计时仍可使用。
 
 思考过程在流式生成时显示在输入框上方，完成后收进对应回复气泡，默认折叠，点击「思考过程」即可展开或收起；可在模型设置中整体关闭显示。上下文和导出记录会把思考过程与最终正文区分开。
 
@@ -104,9 +106,13 @@ Windows 版把界面填写的 Key 保存在当前 Windows 用户的本机凭据�
 
 ## 备份与迁移
 
+换电脑时，在「工具与设置 → 备份与迁移」选择「导出整机迁移备份」，通过私有渠道复制生成的整个目录。包含聊天、知识库（含 OCR 草稿与记忆）、`data/` 中的个人素材、训练文件、Agent 会话和可移植设置。两份数据库使用 SQLite 快照，文件按清单逐项校验。历史备份和 API 凭据不在迁移范围内。
+
+在新电脑用同一入口点「恢复迁移备份」。校验通过后退出并重新打开桌宠，恢复将在数据库打开前生效。现有数据保存在原 `data` 目录旁的 `data.before-migration`，后续恢复会为已有的保留目录加上时间后缀。导出或恢复前请结束外部训练及对 `data` 的写入。
+
 聊天窗口的「Agent 工作台 → 备份与迁移」可以导出和导入设置，包含长期记忆、角色设定、模型地址和偏好。导入设置后重新打开桌宠。API Key 和 Codex 登录需要在每台电脑上分别配置。
 
-「备份聊天数据库」生成可独立复制的 SQLite 快照。「恢复聊天数据库」会先备份当前记录，再载入所选快照。项目的 `data/studycompanion.sqlite3`、`data/backups` 和个人素材都由 Git 忽略。换电脑时通过自己使用的私有存储转移 `data`，或者在退出桌宠后复制整个目录。
+「备份聊天数据库」生成可独立复制的 SQLite 快照。「恢复聊天数据库」会先验证所选快照并备份当前记录，再一次性载入。支持缺少思考过程字段的旧版聊天数据库。项目的 `data/studycompanion.sqlite3`、`data/backups` 和个人素材都由 Git 忽略。换电脑时通过自己使用的私有存储转移 `data`，或者在退出桌宠后复制整个目录。
 
 「迁移旧版个人素材」把应用本地数据目录里的模型、语音库和训练文件复制到项目 `data`。训练器和训练结果使用 `data/gpt-sovits`。已有的同名项目文件会保留。
 
@@ -124,7 +130,11 @@ Windows x64 构建附带本地 Poppler。图片、包含位图的 PDF 页面和�
 
 先前已用旧版导入的混合 PDF，可按原文件名和导入来源重新选择。确认复核后，检索会采用修正后的文字，数据库保留先前记录。
 
+OCR 草稿和已确认的页面保存在本机知识库。退出后重新打开「OCR 文字复核」即可续审，最后一页确认并保存后才会进入检索。刚编辑但未确认的页面仍会显示上一次保存的草稿。
+
 在知识库提问会先检索本地文档，可以展开原文片段。检测到相似主题下的数值或否定说法不一致时，保留两个来源供你确认。明确说「不对，……」会把纠正记为用户提供的信息，并在同类问题中优先采用。成长档案会汇总最近学过的主题、高关注问题、纠正和盲区。你可以选择做测验、暂缓测验或在需要时开启勿扰。
+
+知识库查询在后台执行。检索期间可以继续浏览界面，也可以通过取消入口终止查询。已有证据的冲突提示只读取与本次命中片段相关的冲突。
 
 Windows 64 位构建自带 CPU 语义模型 BGE-small-zh-v1.5。桌宠只在需要时启动本机回环上的向量服务，结合语义、关键词和文本向量检索。若电脑已运行 Ollama，也可在知识库填入已安装的模型，例如 `qwen3-embedding:0.6b`。模型不可用时会回退到本机文本检索。文档片段、关系记忆和事件不会发给远程聊天服务。
 
@@ -163,3 +173,17 @@ Windows 64 位版在构建时下载并校验官方 Codex 运行包，并将 `cod
 [官方代理人档案](https://zzz.mihoyo.com/news/167018) · [剧情正面对话](https://www.bilibili.com/video/BV1iB1kzjE2W/) · [剧情抬手参考](https://www.bilibili.com/video/BV1UgCjzQEoj/) · [小挽昼比耶](https://www.bilibili.com/video/BV1jw1dzEEZr/)
 
 交互参考见 [Desktop Mate](https://store.steampowered.com/app/3301060/Desktop_Mate/)、[Live2D Cubism 示例](https://github.com/Live2D/CubismWebSamples/blob/develop/Samples/TypeScript/Demo/src/lapplive2dmanager.ts) 和 [VPet 的触碰动作](https://github.com/LorisYounger/VPet/blob/main/VPet-Simulator.Core/Display/MainDisplay.cs)。
+
+## 回归测试
+
+GitHub Actions 会运行模型流式协议、聊天备份、OCR 复核持久化和知识库检索测试。测试使用本机模拟服务、临时数据库和合成内容。在项目目录用本机 Qt Kit 运行同一套测试：
+
+```powershell
+$qtKit = Get-Content qt-kit.txt -TotalCount 1
+$env:Path = "$qtKit/bin;$env:Path"
+cmake -S tests -B out/tests -A x64 "-DCMAKE_PREFIX_PATH=$qtKit"
+cmake --build out/tests --config Release
+ctest --test-dir out/tests -C Release --output-on-failure
+```
+
+用例日志位于 `out/tests/model_client.txt`、`out/tests/chat_backup.txt` 和 `out/tests/knowledge_store.txt`。流式完成判定参考 [OpenAI Python SDK](https://github.com/openai/openai-python/blob/main/src/openai/lib/streaming/responses/_responses.py)，恢复失败测试参考 [SQLite 备份回归用例](https://github.com/sqlite/sqlite/blob/master/test/backup.test)。

@@ -6,6 +6,8 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QStringList>
+#include <algorithm>
+#include <utility>
 
 namespace
 {
@@ -398,8 +400,12 @@ void ModelClient::send(const QUrl &endpoint, const QString &model, const QString
     m_streamText.clear();
     m_streamReasoning.clear();
     m_eventOffset = 0;
+    m_eventScanOffset = 0;
     m_publicChars = 0;
     m_reasoningChars = 0;
+    m_streamState = StreamState::Reading;
+    m_sawEventData = false;
+    m_afterEventCr = false;
     auto *reply = m_manager.post(request, QJsonDocument(payload).toJson(QJsonDocument::Compact));
     m_reply = reply;
     connect(reply, &QIODevice::readyRead, this, [this, reply, responses] {
@@ -420,80 +426,112 @@ void ModelClient::send(const QUrl &endpoint, const QString &model, const QString
 
 void ModelClient::readResponseEvents(bool responses)
 {
-    qsizetype next;
-    while ((next = m_response.indexOf('\n', m_eventOffset)) >= 0) {
-        const auto line = m_response.mid(m_eventOffset, next - m_eventOffset).trimmed();
-        m_eventOffset = next + 1;
-        if (line.startsWith("data:")) {
-            m_eventData.append(line.sliced(5).trimmed());
+    while (m_eventScanOffset < m_response.size()) {
+        if (m_afterEventCr) {
+            m_afterEventCr = false;
+            if (m_response.at(m_eventScanOffset) == '\n')
+                m_eventOffset = ++m_eventScanOffset;
+        }
+        const QByteArrayView bytes(m_response);
+        const auto next = std::find_if(bytes.begin() + m_eventScanOffset, bytes.end(),
+                                       [](char ch) { return ch == '\n' || ch == '\r'; });
+        m_eventScanOffset = next - bytes.begin();
+        if (next == bytes.end())
+            return;
+        auto line = bytes.sliced(m_eventOffset, m_eventScanOffset - m_eventOffset);
+        if (m_eventOffset == 0 && line.startsWith("\xef\xbb\xbf"))
+            line = line.sliced(3);
+        m_afterEventCr = *next == '\r';
+        m_eventOffset = ++m_eventScanOffset;
+
+        if (line.isEmpty()) {
+            if (!m_eventData.isEmpty())
+                readResponseEvent(responses);
+        } else if (line.startsWith("data:") || line == "data") {
+            m_sawEventData = true;
+            if (line.size() > 5) {
+                auto value = line.sliced(5);
+                if (value.startsWith(' '))
+                    value = value.sliced(1);
+                m_eventData.append(value);
+            }
             m_eventData.append('\n');
-        } else if (line.isEmpty() && !m_eventData.isEmpty()) {
-            const auto event = QJsonDocument::fromJson(m_eventData).object();
-            m_eventData.clear();
-            if (event.isEmpty())
-                continue;
-            if (!responses) {
-                const QJsonValue error = event.value(QStringLiteral("error"));
-                if (!error.isUndefined() && !error.isNull()) {
-                    m_streamResult = {{QStringLiteral("error"), event.value(QStringLiteral("error"))}};
-                    continue;
-                }
-                const auto usage = event.value(QStringLiteral("usage")).toObject();
-                if (!usage.isEmpty())
-                    m_streamUsage = usage;
-                const auto choices = event.value(QStringLiteral("choices")).toArray();
-                if (choices.isEmpty())
-                    continue;
-                const auto choice = choices.at(0).toObject();
-                const auto delta = choice.value(QStringLiteral("delta")).toObject().isEmpty()
-                    ? choice.value(QStringLiteral("message")).toObject()
-                    : choice.value(QStringLiteral("delta")).toObject();
-                const QString reasoning = reasoningFromMessage(delta, false);
-                if (!reasoning.isEmpty() && m_reasoningChars < MaxReasoningChars) {
-                    const QString piece = reasoning.left(MaxReasoningChars - m_reasoningChars);
-                    m_reasoningChars += piece.size();
-                    m_streamReasoning += piece;
-                    emit reasoningOutput(piece);
-                }
-                const QString content = delta.value(QStringLiteral("content")).toString();
-                if (!content.isEmpty()) {
-                    m_streamText += content;
-                    if (m_publicChars < MaxPublicPrefix) {
-                        const QString piece = content.left(MaxPublicPrefix - m_publicChars);
-                        m_publicChars += piece.size();
-                        emit publicOutput(piece);
-                    }
-                }
-                continue;
-            }
-            const auto type = event.value(QStringLiteral("type")).toString();
-            if (type == QStringLiteral("response.completed") || type == QStringLiteral("response.incomplete")
-                || type == QStringLiteral("response.failed")) {
-                m_streamResult = event.value(QStringLiteral("response")).toObject();
-            } else if (type == QStringLiteral("error")) {
-                m_streamResult = {{QStringLiteral("error"), event}};
-            } else if (type == QStringLiteral("response.reasoning_summary_text.delta")
-                       && m_reasoningChars < MaxReasoningChars) {
-                const auto delta = event.value(QStringLiteral("delta")).toString()
-                                       .left(MaxReasoningChars - m_reasoningChars);
-                m_reasoningChars += delta.size();
-                m_streamReasoning += delta;
-                if (!delta.isEmpty())
-                    emit reasoningOutput(delta);
-            } else if (type == QStringLiteral("response.output_text.delta")
-                       && m_publicChars < MaxPublicPrefix) {
-                const auto delta = event.value(QStringLiteral("delta")).toString().left(MaxPublicPrefix - m_publicChars);
-                m_publicChars += delta.size();
-                if (!delta.isEmpty())
-                    emit publicOutput(delta);
-            }
-            if (type == QStringLiteral("response.output_text.delta")) {
-                const auto delta = event.value(QStringLiteral("delta")).toString();
-                if (!delta.isEmpty())
-                    m_streamText += delta;
-            }
         }
     }
+}
+
+void ModelClient::readResponseEvent(bool responses)
+{
+    const auto data = std::exchange(m_eventData, {}).trimmed();
+    if (data.isEmpty())
+        return;
+    if (data == "[DONE]") {
+        if (!responses && m_streamState == StreamState::Reading)
+            m_streamState = StreamState::Completed;
+        return;
+    }
+
+    const auto document = QJsonDocument::fromJson(data);
+    if (!document.isObject()) {
+        m_streamState = StreamState::Failed;
+        return;
+    }
+    const auto event = document.object();
+    const auto error = event.value(QStringLiteral("error"));
+    const auto type = event.value(QStringLiteral("type")).toString();
+    if ((!error.isUndefined() && !error.isNull()) || type == QStringLiteral("error")) {
+        m_streamState = StreamState::Failed;
+        m_streamResult = {{QStringLiteral("error"), type == QStringLiteral("error") ? QJsonValue(event) : error}};
+        return;
+    }
+    if (m_streamState == StreamState::Failed || m_streamState == StreamState::Incomplete)
+        return;
+
+    if (!responses) {
+        const auto usage = event.value(QStringLiteral("usage")).toObject();
+        if (!usage.isEmpty())
+            m_streamUsage = usage;
+        const auto choices = event.value(QStringLiteral("choices")).toArray();
+        if (choices.isEmpty())
+            return;
+        const auto choice = choices.at(0).toObject();
+        const auto reason = choice.value(QStringLiteral("finish_reason")).toString();
+        if (!reason.isEmpty())
+            m_streamState = reason == QStringLiteral("stop") ? StreamState::Completed : StreamState::Incomplete;
+        const auto delta = choice.value(QStringLiteral("delta")).toObject().isEmpty()
+            ? choice.value(QStringLiteral("message")).toObject()
+            : choice.value(QStringLiteral("delta")).toObject();
+        appendOutput(delta.value(QStringLiteral("content")).toString(), reasoningFromMessage(delta, false));
+        return;
+    }
+
+    const auto delta = event.value(QStringLiteral("delta")).toString();
+    if (type == QStringLiteral("response.completed") || type == QStringLiteral("response.incomplete")
+        || type == QStringLiteral("response.failed")) {
+        m_streamResult = event.value(QStringLiteral("response")).toObject();
+        if (type == QStringLiteral("response.completed"))
+            m_streamState = StreamState::Completed;
+        else
+            m_streamState = type == QStringLiteral("response.incomplete") ? StreamState::Incomplete : StreamState::Failed;
+    } else if (type == QStringLiteral("response.reasoning_summary_text.delta")) {
+        appendOutput({}, delta);
+    } else if (type == QStringLiteral("response.output_text.delta") || type == QStringLiteral("response.refusal.delta")) {
+        appendOutput(delta, {});
+    }
+}
+
+void ModelClient::appendOutput(const QString &content, const QString &reasoning)
+{
+    const QString thought = reasoning.left(MaxReasoningChars - m_reasoningChars);
+    const QString preview = content.left(MaxPublicPrefix - m_publicChars);
+    m_streamText += content;
+    m_streamReasoning += thought;
+    m_reasoningChars += thought.size();
+    m_publicChars += preview.size();
+    if (!thought.isEmpty())
+        emit reasoningOutput(thought);
+    if (!preview.isEmpty())
+        emit publicOutput(preview);
 }
 
 void ModelClient::cancel()
@@ -526,9 +564,16 @@ void ModelClient::finish(QNetworkReply *reply, const QString &apiKey,
     }
     m_response += reply->readAll();
     const bool responses = usesResponses(reply->request().url());
-    m_response.append("\n\n");
     readResponseEvents(responses);
-    const auto body = m_streamResult.isEmpty() ? QJsonDocument::fromJson(m_response).object() : m_streamResult;
+    if (m_reply != reply)
+        return;
+    const bool streaming = m_sawEventData || reply->header(QNetworkRequest::ContentTypeHeader).toString()
+        .section(u';', 0, 0).trimmed().compare(QStringLiteral("text/event-stream"), Qt::CaseInsensitive) == 0;
+    const auto body = streaming ? m_streamResult : QJsonDocument::fromJson(m_response).object();
+    const QString responseStatus = body.value(QStringLiteral("status")).toString();
+    const auto firstChoice = body.value(QStringLiteral("choices")).toArray();
+    const QString finishReason = firstChoice.isEmpty() ? QString()
+        : firstChoice.at(0).toObject().value(QStringLiteral("finish_reason")).toString();
     m_deadline.stop();
     m_reply.clear();
     reply->deleteLater();
@@ -551,9 +596,16 @@ void ModelClient::finish(QNetworkReply *reply, const QString &apiKey,
         emit failed(tr("无法连接模型服务：%1").arg(reply->errorString()));
     } else if (!detail.isEmpty()) {
         emit failed(detail);
+    } else if (m_streamState == StreamState::Failed || responseStatus == QStringLiteral("failed")) {
+        emit failed(tr("模型服务返回错误或无效的流式数据，请重试。"));
+    } else if (m_streamState == StreamState::Incomplete || (responses && !responseStatus.isEmpty()
+               && responseStatus != QStringLiteral("completed")) || (!finishReason.isEmpty() && finishReason != QStringLiteral("stop"))) {
+        emit failed(tr("模型未完整生成回复。请重试，或调整模型的输出限制。"));
+    } else if (streaming && m_streamState != StreamState::Completed) {
+        emit failed(tr("模型连接在回复完成前结束，请重试。"));
     } else {
         QString content = responses ? responsesText(body) : completionText(body);
-        if (!m_streamText.trimmed().isEmpty())
+        if (content.isEmpty())
             content = m_streamText.trimmed();
         QString reasoning = m_streamReasoning.trimmed();
         if (reasoning.isEmpty())

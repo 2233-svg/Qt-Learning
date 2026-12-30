@@ -1,5 +1,7 @@
 #pragma once
 
+#include "documentimport.h"
+
 #include <QSqlDatabase>
 #include <QStringList>
 #include <QVariantList>
@@ -34,14 +36,20 @@ class KnowledgeStore final
 {
 public:
     ~KnowledgeStore();
-    bool open(const QString &path);
+    bool open(const QString &path, bool readOnly = false);
     bool ready() const;
     bool hasDocumentSource(const QString &name, const QString &sha256, bool pdfImagesChecked = false) const;
+    std::optional<QList<DocumentImport::Review>> documentReviews() const;
+    bool addDocumentReview(const DocumentImport::Review &review);
+    bool confirmDocumentReviewPage(qint64 id, int page, const QString &text);
+    bool discardDocumentReview(qint64 id);
     KnowledgeImport learn(const QString &name, const QString &text, int pages = 0,
                           const QString &sourceHash = {}, bool pdfImagesChecked = false);
+    KnowledgeImport learnReviewedDocument(const DocumentImport::Review &review);
     QList<KnowledgeBlock> search(const QString &question, int limit,
                                  const QString &model = {}, const QVector<float> &embedding = {}) const;
-    QVariantList conflicts() const;
+    QVariantList conflicts(const QList<KnowledgeBlock> &related = {}) const;
+    int pendingConflictCount() const;
     QList<KnowledgeBlock> recentBlocks(int limit) const;
     QVariantMap correctionFor(const QString &question) const;
     QVariantMap factFor(const QString &question) const;
@@ -74,6 +82,9 @@ public:
 
 private:
     void close();
+    bool removeDocumentReview(qint64 id, bool confirmedOnly);
+    KnowledgeImport learnDocument(const QString &name, const QString &text, int pages,
+                                 const QString &sourceHash, bool pdfImagesChecked, qint64 reviewId);
     bool addMemoryPatch(const QString &layer, const QString &type, const QString &before,
                         const QString &after, const QString &reason);
     QSqlDatabase m_db;

@@ -1,4 +1,6 @@
 #include "studycompanion.h"
+#include "chatdatabasebackup.h"
+#include "datamigration.h"
 #include "projectdata.h"
 
 #include <QDirIterator>
@@ -8,8 +10,9 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSaveFile>
-#include <QSqlQuery>
-#include <QTemporaryDir>
+#include <QThread>
+#include <QUuid>
+#include <memory>
 
 namespace
 {
@@ -111,32 +114,128 @@ QString backupDirectory()
     return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
 }
 
-bool copyToSavedFile(const QString &source, const QString &destination)
-{
-    QFile input(source);
-    QSaveFile output(destination);
-    if (!input.open(QIODevice::ReadOnly) || !output.open(QIODevice::WriteOnly))
-        return false;
-    while (!input.atEnd()) {
-        const auto chunk = input.read(256 * 1024);
-        if (chunk.isEmpty() || output.write(chunk) != chunk.size())
-            return false;
-    }
-    return output.commit();
 }
 
-bool saveDatabaseSnapshot(const QSqlDatabase &database, const QString &path)
+bool StudyCompanion::applyMigratedSettings(const QString &path)
 {
-    QTemporaryDir staging;
-    if (!staging.isValid())
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > 4 * 1024 * 1024)
         return false;
-    const QString snapshot = staging.filePath(QStringLiteral("chat.sqlite3"));
-    QSqlQuery query(database);
-    if (!query.prepare(QStringLiteral("VACUUM INTO ?")))
+    const auto payload = QJsonDocument::fromJson(file.readAll()).object();
+    if (payload.value(QStringLiteral("format")).toString() != SettingsFormat
+        || !payload.value(QStringLiteral("settings")).isObject())
         return false;
-    query.addBindValue(snapshot);
-    return query.exec() && copyToSavedFile(snapshot, path);
+    QFile profilesFile(QStringLiteral(":/assets/character-profiles.json"));
+    if (!profilesFile.open(QIODevice::ReadOnly))
+        return false;
+    const auto profiles = QJsonDocument::fromJson(profilesFile.readAll()).object();
+    if (profiles.isEmpty())
+        return false;
+    QSettings settings;
+    const auto values = payload.value(QStringLiteral("settings")).toObject();
+    for (const auto &key : portableSettingKeys(profiles)) {
+        const auto value = portableSetting(key, values.value(key), {});
+        if (value.isUndefined())
+            settings.remove(key);
+        else
+            settings.setValue(key, value.toVariant());
+    }
+    settings.remove(QStringLiteral("conversations"));
+    settings.remove(QStringLiteral("agent/threadId"));
+    settings.remove(QStringLiteral("agent/workspace"));
+    settings.sync();
+    file.close();
+    return settings.status() == QSettings::NoError && QFile::remove(path);
 }
+
+QString StudyCompanion::dataMigrationStatus() const { return m_dataMigrationStatus; }
+bool StudyCompanion::dataRestorePending() const { return m_dataRestorePending; }
+
+void StudyCompanion::quitForDataRestore()
+{
+    if (m_dataRestorePending)
+        QCoreApplication::quit();
+}
+
+void StudyCompanion::exportDataBundle()
+{
+    const QString parent = QFileDialog::getExistingDirectory(nullptr, tr("选择迁移备份的保存位置"),
+        QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+    if (!parent.isEmpty()) {
+        const auto name = QStringLiteral("StudyCompanion-backup-%1-%2").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")),
+            QUuid::createUuid().toString(QUuid::Id128).left(8));
+        startDataMigration(QDir(parent).filePath(name), false);
+    }
+}
+
+void StudyCompanion::restoreDataBundle()
+{
+    const QString bundle = QFileDialog::getExistingDirectory(nullptr, tr("选择带 manifest.json 的迁移备份目录"),
+        QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+    if (!bundle.isEmpty())
+        startDataMigration(bundle, true);
+}
+
+void StudyCompanion::startDataMigration(const QString &path, bool restore)
+{
+    if (busy() || importingAvatar() || voiceBusy() || voiceBuildBusy() || officialVoiceBuildBusy() || voiceTrainerBusy()) {
+        m_dataMigrationStatus = tr("请等当前任务完成，并退出在桌宠外运行的训练器，再迁移数据。");
+        emit dataMigrationChanged();
+        return;
+    }
+    const QString directory = ProjectData::persistentDataDirectory();
+    if (directory.isEmpty()) {
+        m_dataMigrationStatus = tr("找不到桌宠的数据目录。");
+        emit dataMigrationChanged();
+        return;
+    }
+    QByteArray settings;
+    if (!restore) {
+        saveConversation(m_characterId);
+        if (!m_conversations.isEmpty()) {
+            m_dataMigrationStatus = tr("有聊天修改尚未写入数据库，已暂停导出。请先解决聊天保存错误。");
+            emit dataMigrationChanged();
+            return;
+        }
+        QJsonObject values;
+        for (const auto &key : portableSettingKeys(m_profiles)) {
+            const auto value = portableSetting(key, QJsonValue::fromVariant(m_settings.value(key)), m_apiKey);
+            if (!value.isUndefined())
+                values.insert(key, value);
+        }
+        settings = QJsonDocument(QJsonObject{{QStringLiteral("format"), SettingsFormat},
+            {QStringLiteral("settings"), values}}).toJson(QJsonDocument::Compact);
+    }
+    const auto result = std::make_shared<DataMigration::Result>();
+    auto *worker = QThread::create([this, directory, path, restore, settings, chat = m_chatDatabaseFilePath, result] {
+        auto *thread = QThread::currentThread();
+        const auto progress = [this, thread](const QString &status) {
+            QMetaObject::invokeMethod(this, [this, thread, status] {
+                if (m_dataMigrationThread == thread && !thread->isInterruptionRequested()) {
+                    m_dataMigrationStatus = status;
+                    emit dataMigrationChanged();
+                }
+            }, Qt::QueuedConnection);
+        };
+        *result = restore ? DataMigration::prepareRestore(path, directory, progress)
+                          : DataMigration::exportBundle(directory, chat, settings, path, progress);
+    });
+    worker->setParent(this);
+    m_dataMigrationThread = worker;
+    m_dataMigrationStatus = tr("正在准备数据迁移…");
+    connect(worker, &QThread::finished, this, [this, worker, result, restore] {
+        m_dataMigrationThread = nullptr;
+        worker->deleteLater();
+        m_dataMigrationStatus = result->message;
+        if (restore && result->ok)
+            m_dataRestorePending = true;
+        emit dataMigrationChanged();
+        emit busyChanged();
+        indexMoreEmbeddings();
+    });
+    emit dataMigrationChanged();
+    emit busyChanged();
+    worker->start();
 }
 
 QString StudyCompanion::exportSettingsBackup()
@@ -206,7 +305,7 @@ QString StudyCompanion::backupChatDatabase()
         return {};
     if (QFileInfo(path) == QFileInfo(m_chatDatabaseFilePath))
         return tr("请选择聊天数据库以外的备份文件。");
-    return saveDatabaseSnapshot(m_chatDatabase, path)
+    return ChatDatabaseBackup::save(m_chatDatabase, path)
         ? tr("聊天数据库已备份到 %1").arg(QDir::toNativeSeparators(path))
         : tr("聊天数据库备份失败。");
 }
@@ -222,36 +321,9 @@ QString StudyCompanion::restoreChatDatabase()
     if (QFileInfo(path) == QFileInfo(m_chatDatabaseFilePath))
         return tr("请选择聊天数据库的备份文件。");
 
-    QSqlQuery query(m_chatDatabase);
-    if (!query.prepare(QStringLiteral("ATTACH DATABASE ? AS chat_backup")))
-        return tr("无法打开聊天备份。");
-    query.addBindValue(path);
-    if (!query.exec())
-        return tr("无法打开聊天备份。");
-    query.finish();
-
-    const bool valid = query.exec(QStringLiteral("PRAGMA chat_backup.quick_check"))
-        && query.next() && query.value(0).toString() == QStringLiteral("ok");
-    query.finish();
     const QString previous = QDir(backupDirectory()).filePath(QStringLiteral("chat-before-restore-%1.sqlite3")
         .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"))));
-    bool restored = false;
-    if (valid && saveDatabaseSnapshot(m_chatDatabase, previous) && m_chatDatabase.transaction()) {
-        restored = query.exec(QStringLiteral("DELETE FROM main.chat_messages"))
-            && query.exec(QStringLiteral("DELETE FROM main.conversations"))
-            && query.exec(QStringLiteral("INSERT INTO main.conversations "
-                "(character_id, context_json, request_context_json, updated_at) "
-                "SELECT character_id, context_json, request_context_json, updated_at FROM chat_backup.conversations"))
-            && query.exec(QStringLiteral("INSERT INTO main.chat_messages "
-                "(character_id, sequence, kind, text, reasoning, created_at) "
-                "SELECT character_id, sequence, kind, text, reasoning, created_at FROM chat_backup.chat_messages"))
-            && m_chatDatabase.commit();
-        if (!restored)
-            m_chatDatabase.rollback();
-    }
-    query.finish();
-    query.exec(QStringLiteral("DETACH DATABASE chat_backup"));
-    if (!restored)
+    if (!ChatDatabaseBackup::restore(m_chatDatabase, path, previous))
         return tr("无法恢复聊天数据库，已保留当前记录。");
 
     m_settings.remove(QStringLiteral("conversations"));
@@ -290,7 +362,7 @@ QString StudyCompanion::migratePersonalAssets()
             const QString destination = data.filePath(oldRoot.relativeFilePath(source));
             if (QFileInfo::exists(destination))
                 continue;
-            if (!QDir().mkpath(QFileInfo(destination).absolutePath()) || !copyToSavedFile(source, destination))
+            if (!QDir().mkpath(QFileInfo(destination).absolutePath()) || !ProjectData::copyFileAtomically(source, destination))
                 return tr("有素材无法复制。已复制的文件已保存在项目 data 目录，可重新运行迁移。");
             ++copied;
         }

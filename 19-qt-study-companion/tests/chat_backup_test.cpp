@@ -1,0 +1,291 @@
+#include "chatdatabasebackup.h"
+#include "chathistory.h"
+#include "datamigration.h"
+
+#include <QFile>
+#include <QDir>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QUuid>
+
+namespace
+{
+class TestDatabase
+{
+public:
+    explicit TestDatabase(const QString &path)
+        : name(QUuid::createUuid().toString()), database(QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name))
+    {
+        database.setConnectOptions(QStringLiteral("QSQLITE_OPEN_URI"));
+        database.setDatabaseName(path);
+    }
+
+    ~TestDatabase()
+    {
+        database = {};
+        QSqlDatabase::removeDatabase(name);
+    }
+
+    const QString name;
+    QSqlDatabase database;
+};
+
+void exec(QSqlQuery &query, const QString &sql)
+{
+    QVERIFY2(query.exec(sql), qPrintable(query.lastError().text()));
+}
+
+void createSchema(QSqlQuery &query, const QString &reasoningColumn)
+{
+    exec(query, QStringLiteral("CREATE TABLE conversations(character_id TEXT PRIMARY KEY, context_json TEXT NOT NULL, "
+                               "request_context_json TEXT NOT NULL, updated_at TEXT NOT NULL)"));
+    exec(query, QStringLiteral("CREATE TABLE chat_messages(character_id TEXT NOT NULL, sequence INTEGER NOT NULL, "
+                               "kind TEXT NOT NULL, text TEXT NOT NULL, %1 created_at TEXT NOT NULL, "
+                               "UNIQUE(character_id, sequence))").arg(reasoningColumn));
+}
+
+QByteArray contents(const QString &path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+}
+
+class ChatBackupTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void restoresBackup_data();
+    void restoresBackup();
+    void opensOlderLiveDatabase();
+    void damagedBackupPreservesChat();
+    void appendsAndPagesWithoutRewriting();
+    void migratesBetweenDirectoriesAndRejectsDamage();
+};
+
+void ChatBackupTest::restoresBackup_data()
+{
+    QTest::addColumn<QString>("reasoningColumn");
+    QTest::addColumn<QString>("reasoningValue");
+    QTest::addColumn<QString>("expectedReasoning");
+    QTest::newRow("legacy_missing_column") << QString() << QString() << QString();
+    QTest::newRow("legacy_null_reasoning") << QStringLiteral("reasoning TEXT,") << QStringLiteral("NULL,") << QString();
+    QTest::newRow("modern_reasoning") << QStringLiteral("reasoning TEXT NOT NULL,")
+        << QStringLiteral("'kept reasoning',") << QStringLiteral("kept reasoning");
+}
+
+void ChatBackupTest::restoresBackup()
+{
+    QFETCH(QString, reasoningColumn);
+    QFETCH(QString, reasoningValue);
+    QFETCH(QString, expectedReasoning);
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString backup = directory.filePath(QStringLiteral("backup #1.sqlite3"));
+    const QString previous = directory.filePath(QStringLiteral("previous.sqlite3"));
+    {
+        TestDatabase source(backup);
+        QVERIFY(source.database.open());
+        QSqlQuery query(source.database);
+        createSchema(query, reasoningColumn);
+        exec(query, QStringLiteral("INSERT INTO conversations VALUES ('pet','[]','[]','legacy')"));
+        exec(query, QStringLiteral("INSERT INTO chat_messages VALUES ('pet',1,'assistant','saved chat',%1 'legacy')")
+                        .arg(reasoningValue));
+    }
+    const auto originalBackup = contents(backup);
+    QVERIFY(!originalBackup.isEmpty());
+
+    TestDatabase live(directory.filePath(QStringLiteral("live.sqlite3")));
+    QVERIFY(live.database.open());
+    QSqlQuery query(live.database);
+    exec(query, QStringLiteral("PRAGMA journal_mode=WAL"));
+    query.finish();
+    createSchema(query, QStringLiteral("reasoning TEXT NOT NULL,"));
+    exec(query, QStringLiteral("INSERT INTO conversations VALUES ('pet','[]','[]','today')"));
+    exec(query, QStringLiteral("INSERT INTO chat_messages VALUES ('pet',0,'user','current chat','','today')"));
+    exec(query, QStringLiteral("CREATE TRIGGER reject_restore BEFORE INSERT ON chat_messages "
+                               "WHEN NEW.text='saved chat' BEGIN SELECT RAISE(ABORT,'fixture'); END"));
+
+    QVERIFY(!ChatDatabaseBackup::restore(live.database, backup, previous));
+    QVERIFY(QFile::exists(previous));
+    exec(query, QStringLiteral("SELECT text FROM chat_messages"));
+    QVERIFY(query.next());
+    QCOMPARE(query.value(0).toString(), QStringLiteral("current chat"));
+    query.finish();
+    exec(query, QStringLiteral("DROP TRIGGER reject_restore"));
+
+    QVERIFY(ChatDatabaseBackup::restore(live.database, backup, previous));
+    exec(query, QStringLiteral("SELECT sequence, text, reasoning FROM chat_messages"));
+    QVERIFY(query.next());
+    QCOMPARE(query.value(0).toInt(), 1);
+    QCOMPARE(query.value(1).toString(), QStringLiteral("saved chat"));
+    QCOMPARE(query.value(2).toString(), expectedReasoning);
+    QVERIFY(!query.value(2).isNull());
+    QVERIFY(!query.next());
+    query.finish();
+    QCOMPARE(contents(backup), originalBackup);
+
+    TestDatabase saved(previous);
+    QVERIFY(saved.database.open());
+    QSqlQuery snapshot(saved.database);
+    exec(snapshot, QStringLiteral("SELECT text FROM chat_messages"));
+    QVERIFY(snapshot.next());
+    QCOMPARE(snapshot.value(0).toString(), QStringLiteral("current chat"));
+}
+
+void ChatBackupTest::damagedBackupPreservesChat()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString livePath = directory.filePath(QStringLiteral("live.sqlite3"));
+    const QString damaged = directory.filePath(QStringLiteral("damaged.sqlite3"));
+    const QString previous = directory.filePath(QStringLiteral("previous.sqlite3"));
+    QFile file(damaged);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write("plain text"), qint64(10));
+    file.close();
+
+    TestDatabase live(livePath);
+    QVERIFY(live.database.open());
+    QSqlQuery query(live.database);
+    createSchema(query, QStringLiteral("reasoning TEXT NOT NULL,"));
+    exec(query, QStringLiteral("INSERT INTO conversations VALUES ('pet','[]','[]','today')"));
+    exec(query, QStringLiteral("INSERT INTO chat_messages VALUES ('pet',0,'user','current chat','','today')"));
+    QVERIFY(!ChatDatabaseBackup::save(live.database, livePath));
+    QVERIFY(!ChatDatabaseBackup::restore(live.database, damaged, previous));
+    QVERIFY(!ChatDatabaseBackup::restore(live.database, livePath, previous));
+    QVERIFY(!QFile::exists(previous));
+    exec(query, QStringLiteral("SELECT text FROM chat_messages"));
+    QVERIFY(query.next());
+    QCOMPARE(query.value(0).toString(), QStringLiteral("current chat"));
+}
+
+void ChatBackupTest::opensOlderLiveDatabase()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    TestDatabase live(directory.filePath(QStringLiteral("old-live.sqlite3")));
+    QVERIFY(live.database.open());
+    QSqlQuery query(live.database);
+    createSchema(query, {});
+    exec(query, QStringLiteral("INSERT INTO conversations VALUES ('pet','[]','[]','old')"));
+    exec(query, QStringLiteral("INSERT INTO chat_messages VALUES ('pet',0,'user','old chat','old')"));
+    QVERIFY(ChatDatabaseBackup::ensureReasoningColumn(live.database));
+    QVERIFY(ChatDatabaseBackup::ensureReasoningColumn(live.database));
+    exec(query, QStringLiteral("SELECT text, reasoning FROM chat_messages"));
+    QVERIFY(query.next());
+    QCOMPARE(query.value(0).toString(), QStringLiteral("old chat"));
+    QCOMPARE(query.value(1).toString(), QString());
+    QVERIFY(!query.value(1).isNull());
+}
+
+void ChatBackupTest::appendsAndPagesWithoutRewriting()
+{
+    QTemporaryDir directory;
+    TestDatabase live(directory.filePath(QStringLiteral("history.sqlite3")));
+    QVERIFY(live.database.open());
+    QSqlQuery query(live.database);
+    createSchema(query, QStringLiteral("reasoning TEXT NOT NULL,"));
+    QVariantList messages;
+    for (int index = 0; index < 200; ++index)
+        messages.append(QVariantMap{{QStringLiteral("kind"), QStringLiteral("assistant")},
+            {QStringLiteral("text"), QString::number(index)}, {QStringLiteral("time"), QStringLiteral("fixture")}});
+    QVERIFY(ChatHistory::save(live.database, QStringLiteral("pet"), messages, {}, {}));
+    exec(query, QStringLiteral("CREATE TRIGGER reject_delete BEFORE DELETE ON chat_messages BEGIN SELECT RAISE(ABORT,'fixture'); END"));
+    const auto first = ChatHistory::save(live.database, QStringLiteral("pet"), {messages.last()}, {}, {});
+    QVERIFY(first);
+    QCOMPARE(*first, qint64(200));
+    const auto recent = ChatHistory::page(live.database, QStringLiteral("pet"), 80);
+    QVERIFY(recent && recent->hasOlder);
+    QCOMPARE(recent->entries.size(), 80);
+    QCOMPARE(recent->entries.first().toMap().value(QStringLiteral("sequence")).toLongLong(), qint64(121));
+    const auto earlier = ChatHistory::page(live.database, QStringLiteral("pet"), 80, 121);
+    QVERIFY(earlier && earlier->hasOlder);
+    QCOMPARE(earlier->entries.first().toMap().value(QStringLiteral("sequence")).toLongLong(), qint64(41));
+    const auto oldest = ChatHistory::page(live.database, QStringLiteral("pet"), 80, 41);
+    QVERIFY(oldest && !oldest->hasOlder);
+    QCOMPARE(oldest->entries.size(), 41);
+    QVERIFY(!ChatHistory::clear(live.database, QStringLiteral("pet")));
+    exec(query, QStringLiteral("DROP TRIGGER reject_delete"));
+    QVERIFY(ChatHistory::clear(live.database, QStringLiteral("pet")));
+    QVERIFY(ChatHistory::page(live.database, QStringLiteral("pet"), 80)->entries.isEmpty());
+}
+
+void ChatBackupTest::migratesBetweenDirectoriesAndRejectsDamage()
+{
+    QTemporaryDir isolated;
+    QVERIFY(isolated.isValid());
+    const QString secondVolume = qEnvironmentVariable("STUDYCOMPANION_MIGRATION_TEST_TARGET");
+    QTemporaryDir destination(secondVolume.isEmpty() ? isolated.filePath(QStringLiteral("destination-XXXXXX"))
+        : QDir(secondVolume).filePath(QStringLiteral("studycompanion-migration-test-XXXXXX")));
+    QVERIFY(destination.isValid());
+    const QDir source(isolated.filePath(QStringLiteral("旧电脑/data")));
+    const QDir target(destination.filePath(QStringLiteral("新电脑/data")));
+    QVERIFY(QDir().mkpath(source.filePath(QStringLiteral("avatars/角色"))));
+    QVERIFY(QDir().mkpath(source.filePath(QStringLiteral("backups"))));
+    QVERIFY(QDir().mkpath(target.path()));
+    const auto write = [](const QString &path, const QByteArray &bytes) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.flush();
+    };
+    const QString chat = source.filePath(QStringLiteral("studycompanion.sqlite3"));
+    const auto fixture = QByteArray("\0\1\2", 3);
+    QVERIFY(write(source.filePath(QStringLiteral("avatars/角色/test.bin")), fixture));
+    QVERIFY(write(source.filePath(QStringLiteral("backups/earlier.txt")), "exclude"));
+    QVERIFY(write(target.filePath(QStringLiteral("old.txt")), "preserve"));
+    TestDatabase conversation(chat);
+    QVERIFY(conversation.database.open());
+    QSqlQuery chatQuery(conversation.database);
+    exec(chatQuery, QStringLiteral("PRAGMA journal_mode=WAL"));
+    chatQuery.finish();
+    createSchema(chatQuery, QStringLiteral("reasoning TEXT NOT NULL,"));
+    exec(chatQuery, QStringLiteral("INSERT INTO conversations VALUES('pet','[]','[]','old')"));
+    exec(chatQuery, QStringLiteral("INSERT INTO chat_messages VALUES('pet',0,'user','wal chat','','old')"));
+    TestDatabase knowledge(source.filePath(QStringLiteral("knowledge.sqlite3")));
+    QVERIFY(knowledge.database.open());
+    QSqlQuery knowledgeQuery(knowledge.database);
+    exec(knowledgeQuery, QStringLiteral("PRAGMA journal_mode=WAL"));
+    knowledgeQuery.finish();
+    exec(knowledgeQuery, QStringLiteral("CREATE TABLE blocks(id INTEGER PRIMARY KEY)"));
+    exec(knowledgeQuery, QStringLiteral("CREATE TABLE documents(id INTEGER PRIMARY KEY)"));
+    exec(knowledgeQuery, QStringLiteral("CREATE TABLE document_review_pages(body TEXT)"));
+    exec(knowledgeQuery, QStringLiteral("INSERT INTO document_review_pages VALUES('pending review')"));
+    const auto settings = QByteArray(R"({"format":"StudyCompanion-settings-v1","settings":{"focus/minutes":25}})");
+    const QString bundle = isolated.filePath(QStringLiteral("portable export"));
+    const auto exported = DataMigration::exportBundle(source.path(), chat, settings, bundle);
+    QVERIFY2(exported.ok, qPrintable(exported.message));
+    const QDir backup(bundle);
+    QVERIFY(!QFile::exists(backup.filePath(QStringLiteral("backups/earlier.txt"))));
+    const QString asset = backup.filePath(QStringLiteral("avatars/角色/test.bin"));
+    QVERIFY(write(asset, "tampered"));
+    QVERIFY(!DataMigration::prepareRestore(bundle, target.path()).ok);
+    QVERIFY(!QFileInfo::exists(DataMigration::pendingPath(target.path())));
+    QCOMPARE(contents(target.filePath(QStringLiteral("old.txt"))), QByteArray("preserve"));
+    QVERIFY(write(asset, fixture));
+    const auto prepared = DataMigration::prepareRestore(bundle, target.path());
+    QVERIFY2(prepared.ok, qPrintable(prepared.message));
+    QCOMPARE(contents(target.filePath(QStringLiteral("old.txt"))), QByteArray("preserve"));
+    const auto activated = DataMigration::activateRestore(target.path());
+    QVERIFY2(activated.ok, qPrintable(activated.message));
+    QCOMPARE(contents(target.filePath(QStringLiteral("avatars/角色/test.bin"))), fixture);
+    QCOMPARE(contents(target.path() + QStringLiteral(".before-migration/old.txt")), QByteArray("preserve"));
+    QCOMPARE(contents(DataMigration::pendingSettings(target.path())), settings);
+    TestDatabase restoredChat(target.filePath(QStringLiteral("studycompanion.sqlite3")));
+    QVERIFY(restoredChat.database.open());
+    QCOMPARE(ChatHistory::page(restoredChat.database, QStringLiteral("pet"), 80)->entries.first().toMap()
+        .value(QStringLiteral("text")).toString(), QStringLiteral("wal chat"));
+    TestDatabase restoredKnowledge(target.filePath(QStringLiteral("knowledge.sqlite3")));
+    QVERIFY(restoredKnowledge.database.open());
+    QSqlQuery draft(restoredKnowledge.database);
+    exec(draft, QStringLiteral("SELECT body FROM document_review_pages"));
+    QVERIFY(draft.next());
+    QCOMPARE(draft.value(0).toString(), QStringLiteral("pending review"));
+}
+
+QTEST_GUILESS_MAIN(ChatBackupTest)
+
+#include "chat_backup_test.moc"

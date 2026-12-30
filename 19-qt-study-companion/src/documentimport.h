@@ -18,6 +18,7 @@ struct Review {
     int pagesInSource = 0;
     QHash<int, QString> selectableText;
     bool pdfImagesChecked = false;
+    qint64 id = 0;
 };
 
 struct Result {
@@ -26,7 +27,7 @@ struct Result {
     int duplicates = 0;
     int failed = 0;
     bool canceled = false;
-    QList<Review> reviews;
+    int pendingReviews = 0;
 };
 
 Result run(const QString &database, const QStringList &paths, const Progress &progress);

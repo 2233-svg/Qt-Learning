@@ -31,6 +31,9 @@ qt_add_executable(StudyCompanion WIN32
     src/localcredentials.h
     src/modelclient.cpp
     src/modelclient.h
+    src/chatdatabasebackup.cpp
+    src/chathistory.cpp
+    src/datamigration.cpp
     src/portablebackup.cpp
     src/agentsession.cpp
     src/knowledgestore.cpp

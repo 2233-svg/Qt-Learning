@@ -147,6 +147,11 @@ void StudyCompanion::initializeKnowledge()
     if (!directory.isEmpty())
         m_knowledge.open(QDir(directory).filePath(QStringLiteral("knowledge.sqlite3")));
     if (m_knowledge.ready()) {
+        if (!reloadDocumentReviews()) {
+            m_documentImportStatus = tr("无法读取已保存的 OCR 草稿，请检查知识库后重启桌宠。");
+        } else if (!m_documentReviews.isEmpty()) {
+            m_documentImportStatus = tr("已恢复 %1 份 OCR 草稿，可继续复核。").arg(m_documentReviews.size());
+        }
         const auto consolidateWhenDue = [this] {
             const auto last = QDateTime::fromString(m_knowledge.setting(QStringLiteral("lastConsolidated")), Qt::ISODateWithMs);
             if (!busy() && (!last.isValid() || last.secsTo(QDateTime::currentDateTimeUtc()) > 86400)
@@ -168,6 +173,7 @@ void StudyCompanion::initializeKnowledge()
 bool StudyCompanion::knowledgeReady() const { return m_knowledge.ready(); }
 QVariantMap StudyCompanion::growthProfile() const { return m_knowledge.growth(); }
 QVariantList StudyCompanion::knowledgeConflicts() const { return m_knowledge.conflicts(); }
+int StudyCompanion::knowledgeConflictCount() const { return m_knowledge.pendingConflictCount(); }
 QVariantList StudyCompanion::relationshipChanges() const { return m_knowledge.relationshipChanges(); }
 QVariantList StudyCompanion::learningPatches() const { return m_knowledge.memoryPatches(); }
 QVariantMap StudyCompanion::learningSuggestion() const { return m_learningSuggestion; }
@@ -321,15 +327,36 @@ QString StudyCompanion::learnDocumentText(const QString &name, const QString &te
 
 StudyCompanion::~StudyCompanion()
 {
+    if (m_dataMigrationThread) {
+        m_dataMigrationThread->requestInterruption();
+        m_dataMigrationThread->wait();
+    }
+    if (m_knowledgeSearchThread) {
+        m_knowledgeSearchThread->requestInterruption();
+        m_knowledgeSearchThread->wait();
+    }
     if (m_documentImportThread) {
         m_documentImportThread->requestInterruption();
         m_documentImportThread->wait();
     }
+    if (m_chatDatabase.isOpen() && (!m_pendingChatEntries.isEmpty() || m_removedChatSequence >= 0))
+        saveConversation(m_characterId);
+    m_chatDatabase = {};
+    QSqlDatabase::removeDatabase(m_chatDatabaseConnectionName);
 }
 
 bool StudyCompanion::importingDocuments() const { return m_documentImportThread != nullptr; }
 QString StudyCompanion::documentImportStatus() const { return m_documentImportStatus; }
 int StudyCompanion::documentImportPercent() const { return m_documentImportPercent; }
+
+bool StudyCompanion::reloadDocumentReviews()
+{
+    auto reviews = m_knowledge.documentReviews();
+    m_documentReviewsUnavailable = !reviews;
+    if (reviews)
+        m_documentReviews = std::move(*reviews);
+    return !m_documentReviewsUnavailable;
+}
 
 QVariantMap StudyCompanion::documentReview() const
 {
@@ -353,14 +380,20 @@ void StudyCompanion::confirmDocumentReview(const QString &verifiedText)
             || verifiedText.contains(u'\f') || verifiedText.contains(QChar::Null)
             || verifiedText.contains(QChar::ReplacementCharacter))
             return;
-        auto pages = review.pages;
-        pages[review.checks.first()] = verifiedText;
-        qsizetype length = pages.size() - 1;
-        for (const auto &page : std::as_const(pages))
+        const int verifiedPage = review.checks.first();
+        qsizetype length = review.pages.size() - 1;
+        for (const auto &page : std::as_const(review.pages))
             length += page.size();
-        if (length > DocumentImport::TextLimit)
+        if (length - review.pages.at(verifiedPage).size() + verifiedText.size() > DocumentImport::TextLimit)
             return;
-        review.pages = std::move(pages);
+        if (!m_knowledge.confirmDocumentReviewPage(review.id, verifiedPage, verifiedText)) {
+            m_documentImportStatus = tr("无法保存本页复核内容。请检查资料页中的草稿并重试。");
+            reloadDocumentReviews();
+            emit documentImportChanged();
+            return;
+        }
+        review.pages[verifiedPage] = verifiedText;
+        review.selectableText.remove(verifiedPage);
         review.checks.removeFirst();
     }
     if (!review.checks.isEmpty()) {
@@ -376,7 +409,11 @@ void StudyCompanion::discardDocumentReview()
 {
     if (busy() || m_documentReviews.isEmpty())
         return;
-    m_documentImportStatus = tr("已放弃《%1》的 OCR 草稿。").arg(m_documentReviews.takeFirst().label);
+    const auto &review = m_documentReviews.first();
+    m_documentImportStatus = m_knowledge.discardDocumentReview(review.id)
+        ? tr("已放弃《%1》的 OCR 草稿。").arg(review.label)
+        : tr("无法移除此 OCR 草稿。请检查知识库后重试。");
+    reloadDocumentReviews();
     m_documentImportPercent = -1;
     emit documentImportChanged();
 }
@@ -406,6 +443,15 @@ bool StudyCompanion::startDocumentImport(const QVariantList &paths, bool fromCha
         if (fromChat)
             showLocalReply(tr("学习所选文档"), m_documentImportStatus);
         return fromChat;
+    }
+    if (m_documentReviewsUnavailable && !reloadDocumentReviews()) {
+        m_documentImportStatus = tr("无法读取已保存的 OCR 草稿，本次未开始导入。");
+        emit documentImportChanged();
+        return false;
+    }
+    if (!m_documentReviews.isEmpty()) {
+        emit documentImportChanged();
+        return false;
     }
     QStringList files;
     files.reserve(paths.size());
@@ -440,13 +486,12 @@ void StudyCompanion::startDocumentTask(
     });
     worker->setParent(this);
     m_documentImportThread = worker;
-    connect(worker, &QThread::finished, this, [this, worker, result, fromChat, character, followup, reviewed] {
+    connect(worker, &QThread::finished, this, [this, worker, result, fromChat, character, followup] {
         m_documentImportThread = nullptr;
         worker->deleteLater();
         m_documentImportStatus = result->report;
-        if (reviewed && (result->imported || result->duplicates))
-            m_documentReviews.removeFirst();
-        m_documentReviews.append(result->reviews);
+        if (!reloadDocumentReviews())
+            m_documentImportStatus += tr("\n无法读取已保存的 OCR 草稿，请重启桌宠后重试。");
         emit documentImportChanged();
         emit busyChanged();
         if (result->imported)
@@ -456,7 +501,7 @@ void StudyCompanion::startDocumentTask(
             if (report != result->report)
                 report += tr("\n逐文件结果见「知识库 → 资料」。");
             showLocalReply(tr("学习所选文档"), report);
-            if (!result->canceled && !result->failed && result->reviews.isEmpty()
+            if (!result->canceled && !result->failed && !result->pendingReviews
                 && (result->imported || result->duplicates)
                 && (followup.endsWith(u'？') || followup.endsWith(u'?')))
                 askKnowledge(followup);
@@ -504,7 +549,7 @@ QString StudyCompanion::configureLocalEmbeddings(const QString &requested)
 void StudyCompanion::indexMoreEmbeddings()
 {
     const QString model = activeEmbeddingModel();
-    if (model.isEmpty() || m_embeddingIndexing || m_knowledgeQueryPending || importingDocuments())
+    if (model.isEmpty() || m_embeddingIndexing || m_knowledgeQueryPending || importingDocuments() || m_dataMigrationThread)
         return;
     const auto updateStatus = [this](const QString &status) {
         if (m_embeddingStatus != status) {
@@ -552,7 +597,7 @@ void StudyCompanion::indexMoreEmbeddings()
     });
 }
 
-QString StudyCompanion::knowledgeAnswer(const QString &question, const QList<KnowledgeBlock> &blocks)
+QString StudyCompanion::knowledgeAnswer(const QString &question, const QList<KnowledgeBlock> &blocks, const QVariantMap &conflict)
 {
     m_lastKnowledgeReply = true;
     m_lastKnowledgeBlocks = blocks;
@@ -583,18 +628,11 @@ QString StudyCompanion::knowledgeAnswer(const QString &question, const QList<Kno
     m_knowledge.markUsed(blocks);
     m_knowledge.recordAttention(blocks.front().heading);
     emit knowledgeChanged();
-    for (const auto &entry : knowledgeConflicts()) {
-        const auto conflict = entry.toMap();
-        const bool related = std::any_of(blocks.cbegin(), blocks.cend(), [&conflict](const auto &block) {
-            return block.id == conflict.value(QStringLiteral("oldId")).toLongLong()
-                || block.id == conflict.value(QStringLiteral("newId")).toLongLong();
-        });
-        if (related)
-            return tr("结论：资料里有两种可能冲突的说法。\n依据：《%1》写的是「%2」；《%3》写的是「%4」。"
-                      "\n不确定处：目前保留两种说法，请在知识库里确认采用哪条。")
-                .arg(conflict.value(QStringLiteral("oldDocument")).toString(), conflict.value(QStringLiteral("oldText")).toString(),
-                     conflict.value(QStringLiteral("newDocument")).toString(), conflict.value(QStringLiteral("newText")).toString());
-    }
+    if (!conflict.isEmpty())
+        return tr("结论：资料里有两种可能冲突的说法。\n依据：《%1》写的是「%2」；《%3》写的是「%4」。"
+                  "\n不确定处：目前保留两种说法，请在知识库里确认采用哪条。")
+            .arg(conflict.value(QStringLiteral("oldDocument")).toString(), conflict.value(QStringLiteral("oldText")).toString(),
+                 conflict.value(QStringLiteral("newDocument")).toString(), conflict.value(QStringLiteral("newText")).toString());
     const auto &best = blocks.front();
     static const QRegularExpression sensitive(QStringLiteral(
         "(?:剂量|用药|治疗方案|疾病诊断|法律责任|诉讼策略|投资建议|股票买卖|财务决策)"));
@@ -648,54 +686,73 @@ QString StudyCompanion::askKnowledge(const QString &question)
         return tr("请等当前任务完成后再检索。");
     if (!m_knowledge.ready())
         return tr("本地知识库无法打开，这次没有检索到资料。");
-    const QString model = activeEmbeddingModel();
-    const auto retrieve = [this, input](const QString &embeddingModel, const QVector<float> &vector) {
-        QString query = input;
-        if (query.size() <= 16 && !m_lastKnowledgeBlocks.isEmpty()
-            && (query.contains(QStringLiteral("呢")) || query.contains(QStringLiteral("这一步"))
-                || query.contains(QStringLiteral("第"))))
-            query += u' ' + m_lastKnowledgeBlocks.first().heading;
-        return callLearningTool(QStringLiteral("search_knowledge"), {{QStringLiteral("query"), query},
-            {QStringLiteral("top_k"), 4}, {QStringLiteral("model"), embeddingModel},
-            {QStringLiteral("embedding"), QVariant::fromValue(vector)}})
-            .value(QStringLiteral("data")).value<QList<KnowledgeBlock>>();
-    };
-    if (model.isEmpty() || containsPrivateCredential(input, m_apiKey)) {
-        const QString answer = knowledgeAnswer(input, retrieve({}, {}));
-        showLocalReply(input, answer);
-        emit knowledgeAnswerReady(answer);
-        return answer;
-    }
+    const QString model = containsPrivateCredential(input, m_apiKey) ? QString() : activeEmbeddingModel();
+    QString query = input;
+    if (query.size() <= 16 && !m_lastKnowledgeBlocks.isEmpty()
+        && (query.contains(QStringLiteral("呢")) || query.contains(QStringLiteral("这一步"))
+            || query.contains(QStringLiteral("第"))))
+        query += u' ' + m_lastKnowledgeBlocks.first().heading;
     m_knowledgeQueryPending = true;
     const auto serial = ++m_knowledgeQuerySerial;
     emit busyChanged();
     const QString character = m_characterId;
-    const auto completed = [this, model, input, character, retrieve, serial](const LocalEmbeddings::Vectors &vectors) {
+    const QString database = QDir(ProjectData::persistentDataDirectory()).filePath(QStringLiteral("knowledge.sqlite3"));
+    const auto completed = [this, model, input, character, query, database, serial](const LocalEmbeddings::Vectors &vectors) {
         if (serial != m_knowledgeQuerySerial)
             return;
-        m_knowledgeQueryPending = false;
         m_knowledgeReply.clear();
-        emit busyChanged();
-        if (character == m_characterId) {
-            QString answer = knowledgeAnswer(input, retrieve(model, vectors.value(0)));
-            if (vectors.isEmpty())
-                answer += tr("\n本机语义检索不可用，已用关键词和文本向量核对。");
-            showLocalReply(input, answer);
-            emit knowledgeAnswerReady(answer);
-        }
-        indexMoreEmbeddings();
+        struct Result { bool opened = false; QList<KnowledgeBlock> blocks; QVariantMap conflict; };
+        const auto result = std::make_shared<Result>();
+        const auto vector = vectors.value(0);
+        auto *worker = QThread::create([database, query, model, vector, result] {
+            KnowledgeStore store;
+            result->opened = store.open(database, true);
+            if (!result->opened || QThread::currentThread()->isInterruptionRequested())
+                return;
+            result->blocks = store.search(query, 4, model, vector);
+            if (!result->blocks.isEmpty())
+                result->conflict = store.conflicts(result->blocks).value(0).toMap();
+        });
+        worker->setParent(this);
+        m_knowledgeSearchThread = worker;
+        connect(worker, &QThread::finished, this, [this, worker, result, input, model, character, serial,
+                                                   semantic = !vector.isEmpty()] {
+            m_knowledgeSearchThread = nullptr;
+            worker->deleteLater();
+            if (serial == m_knowledgeQuerySerial && character == m_characterId) {
+                m_knowledgeQueryPending = false;
+                QString answer = tr("本地知识库无法打开，这次没有检索到资料。");
+                if (result->opened) {
+                    answer = knowledgeAnswer(input, result->blocks, result->conflict);
+                    if (!model.isEmpty() && !semantic)
+                        answer += tr("\n本机语义检索不可用，已用关键词和文本向量核对。");
+                } else {
+                    m_lastKnowledgeReply = false;
+                    m_lastKnowledgeBlocks.clear();
+                    m_lastKnowledgeQuestion.clear();
+                    emit knowledgeChanged();
+                }
+                showLocalReply(input, answer);
+                emit knowledgeAnswerReady(answer);
+            }
+            emit busyChanged();
+            indexMoreEmbeddings();
+        });
+        worker->start();
     };
-    if (embeddingModel().isEmpty()) {
+    if (model.isEmpty()) {
+        completed({});
+    } else if (embeddingModel().isEmpty()) {
         m_bundledEmbeddings.submit({input}, true, completed);
-        return tr("正在本地检索，结果会显示在对话中。");
+    } else {
+        auto *reply = requestVectors(m_embeddingNetwork, model, {input});
+        m_knowledgeReply = reply;
+        connect(reply, &QNetworkReply::finished, this, [reply, completed] {
+            const auto vectors = embeddings(reply, 1);
+            reply->deleteLater();
+            completed(vectors);
+        });
     }
-    auto *reply = requestVectors(m_embeddingNetwork, model, {input});
-    m_knowledgeReply = reply;
-    connect(reply, &QNetworkReply::finished, this, [reply, completed] {
-        const auto vectors = embeddings(reply, 1);
-        reply->deleteLater();
-        completed(vectors);
-    });
     return tr("正在本地检索，结果会显示在对话中。");
 }
 
@@ -703,6 +760,8 @@ void StudyCompanion::cancelKnowledgeSearch()
 {
     ++m_knowledgeQuerySerial;
     m_knowledgeQueryPending = false;
+    if (m_knowledgeSearchThread)
+        m_knowledgeSearchThread->requestInterruption();
     if (m_knowledgeReply) {
         const auto reply = m_knowledgeReply;
         m_knowledgeReply.clear();

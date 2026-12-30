@@ -1,0 +1,226 @@
+#include "knowledgestore.h"
+
+#include <QElapsedTimer>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QUuid>
+
+namespace
+{
+class FixtureDatabase
+{
+public:
+    explicit FixtureDatabase(const QString &path)
+        : connection(QUuid::createUuid().toString()), db(QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection))
+    {
+        db.setDatabaseName(path);
+    }
+
+    ~FixtureDatabase()
+    {
+        db = {};
+        QSqlDatabase::removeDatabase(connection);
+    }
+
+    const QString connection;
+    QSqlDatabase db;
+};
+}
+
+class KnowledgeStoreTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void resumesOcrAfterReopenAndRecoversFromWriteFailure();
+    void searchFindsShortTermsAndSemanticMatches();
+    void conflictLookupUsesOnlyReturnedBlocks();
+    void searchWithLargeCollection();
+};
+
+void KnowledgeStoreTest::resumesOcrAfterReopenAndRecoversFromWriteFailure()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString path = directory.filePath(QStringLiteral("knowledge.sqlite3"));
+    const QString name = QStringLiteral("扫描件.pdf");
+    const QString hash(64, u'c');
+    const DocumentImport::Review initial{name, hash,
+        {QStringLiteral("待核对第一段"), QStringLiteral("待核对第二段")}, {0, 1}, 2,
+        {{0, QStringLiteral("第一段原文字层")}, {1, QStringLiteral("第二段原文字层")}}, true};
+    qint64 id = 0;
+    {
+        KnowledgeStore store;
+        QVERIFY(store.open(path));
+        QVERIFY(store.addDocumentReview(initial));
+        const auto drafts = store.documentReviews();
+        QVERIFY(drafts && drafts->size() == 1);
+        id = drafts->first().id;
+        QVERIFY(id > 0);
+        QVERIFY(!store.learnReviewedDocument(drafts->first()).saved);
+        QVERIFY(!store.confirmDocumentReviewPage(id, 1, QStringLiteral("跳过前页")));
+        QVERIFY(store.confirmDocumentReviewPage(id, 0, QStringLiteral("已核对第一段")));
+        QVERIFY(!store.confirmDocumentReviewPage(id, 0, QStringLiteral("过期的编辑内容")));
+        QVERIFY(store.search(QStringLiteral("已核对第一段"), 4).isEmpty());
+    }
+    {
+        KnowledgeStore store;
+        QVERIFY(store.open(path));
+        const auto drafts = store.documentReviews();
+        QVERIFY(drafts && drafts->size() == 1);
+        QCOMPARE(drafts->first().id, id);
+        QCOMPARE(drafts->first().checks, QList<int>{1});
+        QCOMPARE(drafts->first().pages.first(), QStringLiteral("已核对第一段"));
+        QCOMPARE(drafts->first().selectableText.value(1), QStringLiteral("第二段原文字层"));
+        QVERIFY(store.confirmDocumentReviewPage(id, 1, QStringLiteral("已核对第二段")));
+    }
+    {
+        KnowledgeStore store;
+        QVERIFY(store.open(path));
+        const auto drafts = store.documentReviews();
+        QVERIFY(drafts && drafts->size() == 1 && drafts->first().checks.isEmpty());
+        FixtureDatabase writer(path);
+        QVERIFY(writer.db.open());
+        QSqlQuery query(writer.db);
+        QVERIFY(query.exec(QStringLiteral("CREATE TRIGGER reject_import BEFORE INSERT ON blocks "
+                                           "BEGIN SELECT RAISE(ABORT,'fixture'); END")));
+        QVERIFY(!store.learnReviewedDocument(drafts->first()).saved);
+        const auto afterFailure = store.documentReviews();
+        QVERIFY(afterFailure && afterFailure->size() == 1);
+        QCOMPARE(afterFailure->first().pages.last(), QStringLiteral("已核对第二段"));
+        QVERIFY(!store.hasDocumentSource(name, hash, true));
+        QVERIFY(query.exec(QStringLiteral("DROP TRIGGER reject_import")));
+        QVERIFY(store.learnReviewedDocument(afterFailure->first()).saved);
+        const auto afterSuccess = store.documentReviews();
+        QVERIFY(afterSuccess && afterSuccess->isEmpty());
+        QVERIFY(store.hasDocumentSource(name, hash, true));
+        const auto results = store.search(QStringLiteral("已核对第二段"), 4);
+        QVERIFY(!results.isEmpty());
+        QCOMPARE(results.first().page, 2);
+        QVERIFY(!store.learnReviewedDocument(afterFailure->first()).saved);
+        QVERIFY(store.addDocumentReview(initial));
+        const auto next = store.documentReviews();
+        QVERIFY(next && next->size() == 1 && next->first().id > id);
+        QVERIFY(store.discardDocumentReview(next->first().id));
+        QVERIFY(store.addDocumentReview(initial));
+        const auto duplicate = store.documentReviews();
+        QVERIFY(duplicate && duplicate->size() == 1);
+        const auto duplicateId = duplicate->first().id;
+        QVERIFY(store.confirmDocumentReviewPage(duplicateId, 0, QStringLiteral("已核对第一段")));
+        QVERIFY(store.confirmDocumentReviewPage(duplicateId, 1, QStringLiteral("已核对第二段")));
+        const auto approved = store.documentReviews();
+        QVERIFY(approved && approved->size() == 1);
+        QVERIFY(store.learnReviewedDocument(approved->first()).duplicate);
+        QVERIFY(query.exec(QStringLiteral("SELECT count(*) FROM document_review_pages")));
+        QVERIFY(query.next());
+        QCOMPARE(query.value(0).toInt(), 0);
+    }
+}
+
+void KnowledgeStoreTest::searchFindsShortTermsAndSemanticMatches()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    KnowledgeStore store;
+    QVERIFY(store.open(directory.filePath(QStringLiteral("knowledge.sqlite3"))));
+    QVERIFY(store.learn(QStringLiteral("服务指南.pdf"), QStringLiteral("先运行 PREFIXFIX42。\f完成备份后恢复数据库。"),
+                        2, QString(64, u'a'), true).saved);
+    QVERIFY(store.learn(QStringLiteral("迁移手册.txt"), QStringLiteral("准备新的环境和访问凭据。")).saved);
+
+    auto results = store.search(QStringLiteral("数据库"), 4);
+    QVERIFY(!results.isEmpty());
+    QCOMPARE(results.first().document, QStringLiteral("服务指南.pdf"));
+    QCOMPARE(results.first().page, 2);
+    QCOMPARE(results.first().firstLine, 1);
+    QVERIFY(results.first().text.contains(QStringLiteral("备份")));
+
+    results = store.search(QStringLiteral("fix42"), 4);
+    QVERIFY(!results.isEmpty());
+    QCOMPARE(results.first().page, 1);
+    QVERIFY(results.first().text.contains(QStringLiteral("PREFIXFIX42")));
+
+    const auto blocks = store.recentBlocks(1);
+    const QVector<float> embedding{1.0f, 0.0f};
+    QVERIFY(store.writeEmbeddings(blocks, QStringLiteral("fixture"), {embedding}));
+    results = store.search(QStringLiteral("unrelatedterm"), 4, QStringLiteral("fixture"), embedding);
+    QCOMPARE(results.size(), 1);
+    QCOMPARE(results.first().document, QStringLiteral("迁移手册.txt"));
+    QVERIFY(store.search(QStringLiteral("unrelatedterm"), 4, QStringLiteral("other"), embedding).isEmpty());
+}
+
+void KnowledgeStoreTest::searchWithLargeCollection()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString path = directory.filePath(QStringLiteral("knowledge.sqlite3"));
+    KnowledgeStore store;
+    QVERIFY(store.open(path));
+    bool ok = false;
+    const int sampleSize = qEnvironmentVariableIntValue("STUDY_BENCHMARK_BLOCKS", &ok);
+    const int count = ok ? qBound(100, sampleSize, 250000) : 6000;
+    FixtureDatabase writer(path);
+    QVERIFY(writer.db.open());
+    QSqlQuery query(writer.db);
+    QVERIFY(query.exec(QStringLiteral("INSERT INTO documents VALUES (1,'fixture.md','original','content','fixture')")));
+    QVERIFY(query.prepare(QStringLiteral(
+        "WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<?) "
+        "INSERT INTO blocks(id,document_id,heading,excerpt,summary,keywords,first_line,last_line,digest,lexical,created) "
+        "SELECT i,1,'manual', CASE WHEN i=? THEN '唯一锚点 RECALL89531' ELSE ? END,?, 'keywords',1,1,'digest',"
+        "zeroblob(1024),'fixture' FROM ids")));
+    query.addBindValue(count);
+    query.addBindValue(count);
+    query.addBindValue(QStringLiteral("Record %1 common text about the rest of the collection.").repeated(12));
+    query.addBindValue(QString(220, u's'));
+    QVERIFY2(query.exec(), qPrintable(query.lastError().text()));
+    query.finish();
+
+    QVERIFY(store.search(QStringLiteral("recall89531"), 6).size() == 1);
+    QElapsedTimer timer;
+    timer.start();
+    for (int run = 0; run < 5; ++run) {
+        const auto result = store.search(QStringLiteral("recall89531"), 6);
+        QCOMPARE(result.size(), 1);
+        QCOMPARE(result.first().id, qint64(count));
+    }
+    qInfo("%d blocks, rare term: %lld ms for 5 queries", count, timer.elapsed());
+    timer.restart();
+    for (int run = 0; run < 3; ++run) {
+        const auto result = store.search(QStringLiteral("common"), 6);
+        QCOMPARE(result.size(), 6);
+        QCOMPARE(result.first().id, qint64(count - 1));
+    }
+    qInfo("%d blocks, common term: %lld ms for 3 queries", count, timer.elapsed());
+}
+
+void KnowledgeStoreTest::conflictLookupUsesOnlyReturnedBlocks()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString path = directory.filePath(QStringLiteral("knowledge.sqlite3"));
+    KnowledgeStore writer;
+    QVERIFY(writer.open(path));
+    FixtureDatabase fixtures(path);
+    QVERIFY(fixtures.db.open());
+    QSqlQuery query(fixtures.db);
+    QVERIFY(query.exec(QStringLiteral("INSERT INTO documents VALUES(1,'first','digest','fixture','now')")));
+    QVERIFY(query.exec(QStringLiteral("INSERT INTO blocks(id,document_id,excerpt,created) "
+        "VALUES(1,1,'red','now'),(2,1,'blue','now'),(3,1,'green','now'),(4,1,'purple','now')")));
+    QVERIFY(query.exec(QStringLiteral("INSERT INTO conflicts(id,old_block,new_block,preferred) "
+        "VALUES(1,1,2,NULL),(2,1,3,1),(3,3,4,NULL)")));
+    KnowledgeStore reader;
+    QVERIFY(reader.open(path, true));
+    QVERIFY(!reader.learn(QStringLiteral("read-only"), QStringLiteral("read-only fixture text")).saved);
+    QCOMPARE(reader.pendingConflictCount(), 2);
+    const auto matches = reader.search(QStringLiteral("blue"), 4);
+    QCOMPARE(matches.size(), 1);
+    QCOMPARE(matches.first().id, qint64(2));
+    const auto conflicts = reader.conflicts(matches);
+    QCOMPARE(conflicts.size(), 1);
+    QCOMPARE(conflicts.first().toMap().value(QStringLiteral("id")).toLongLong(), qint64(1));
+}
+
+QTEST_GUILESS_MAIN(KnowledgeStoreTest)
+
+#include "knowledge_store_test.moc"

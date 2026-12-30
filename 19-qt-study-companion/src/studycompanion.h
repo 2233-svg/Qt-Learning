@@ -54,6 +54,10 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString selectedPreset READ selectedPreset NOTIFY avatarRigChanged)
     Q_PROPERTY(QVariantList avatarPresets READ avatarPresets CONSTANT)
     Q_PROPERTY(QVariantList chat READ chat NOTIFY chatChanged)
+    Q_PROPERTY(bool hasOlderChat READ hasOlderChat NOTIFY chatChanged)
+    Q_PROPERTY(QString chatStorageStatus READ chatStorageStatus NOTIFY chatChanged)
+    Q_PROPERTY(QString dataMigrationStatus READ dataMigrationStatus NOTIFY dataMigrationChanged)
+    Q_PROPERTY(bool dataRestorePending READ dataRestorePending NOTIFY dataMigrationChanged)
     Q_PROPERTY(QVariantList requestContext READ requestContext NOTIFY contextChanged)
     Q_PROPERTY(int contextTokenEstimate READ contextTokenEstimate NOTIFY contextChanged)
     Q_PROPERTY(int inputTokens READ inputTokens NOTIFY usageChanged)
@@ -106,6 +110,7 @@ class StudyCompanion : public QObject
     Q_PROPERTY(bool knowledgeQueryPending READ knowledgeQueryPending NOTIFY busyChanged)
     Q_PROPERTY(QVariantMap growthProfile READ growthProfile NOTIFY knowledgeChanged)
     Q_PROPERTY(QVariantList knowledgeConflicts READ knowledgeConflicts NOTIFY knowledgeChanged)
+    Q_PROPERTY(int knowledgeConflictCount READ knowledgeConflictCount NOTIFY knowledgeChanged)
     Q_PROPERTY(QVariantList knowledgeEvidence READ knowledgeEvidence NOTIFY knowledgeChanged)
     Q_PROPERTY(QVariantList relationshipChanges READ relationshipChanges NOTIFY knowledgeChanged)
     Q_PROPERTY(QVariantList learningPatches READ learningPatches NOTIFY knowledgeChanged)
@@ -148,6 +153,11 @@ public:
     QString selectedPreset() const;
     QVariantList avatarPresets() const;
     QVariantList chat() const;
+    bool hasOlderChat() const;
+    QString chatStorageStatus() const;
+    QString dataMigrationStatus() const;
+    bool dataRestorePending() const;
+    static bool applyMigratedSettings(const QString &path);
     QVariantList requestContext() const;
     int contextTokenEstimate() const;
     int inputTokens() const;
@@ -222,12 +232,16 @@ public:
     Q_INVOKABLE void cancelReply();
     Q_INVOKABLE void retry();
     Q_INVOKABLE void clearChat();
+    Q_INVOKABLE int loadOlderChat();
     Q_INVOKABLE void exportChat();
     Q_INVOKABLE QString exportSettingsBackup();
     Q_INVOKABLE QString importSettingsBackup();
     Q_INVOKABLE QString backupChatDatabase();
     Q_INVOKABLE QString restoreChatDatabase();
     Q_INVOKABLE QString migratePersonalAssets();
+    Q_INVOKABLE void exportDataBundle();
+    Q_INVOKABLE void restoreDataBundle();
+    Q_INVOKABLE void quitForDataRestore();
     bool importingDocuments() const;
     QString documentImportStatus() const;
     int documentImportPercent() const;
@@ -254,6 +268,7 @@ public:
     bool knowledgeQueryPending() const { return m_knowledgeQueryPending; }
     QVariantMap growthProfile() const;
     QVariantList knowledgeConflicts() const;
+    int knowledgeConflictCount() const;
     QVariantList knowledgeEvidence() const;
     QVariantList relationshipChanges() const;
     QVariantList learningPatches() const;
@@ -315,6 +330,7 @@ signals:
     void replyFailed();
     void replyFeedbackChanged();
     void chatErrorChanged();
+    void dataMigrationChanged();
     void alwaysOnTopChanged();
     void gameCompanionModeChanged();
     void avatarSizeChanged();
@@ -326,10 +342,12 @@ signals:
     void resetPositionRequested();
 
 private:
+    void startDataMigration(const QString &path, bool restore);
     bool startDocumentImport(const QVariantList &paths, bool fromChat, const QString &followup = {});
     void startDocumentTask(std::function<DocumentImport::Result(const QString &, const DocumentImport::Progress &)> work,
                            bool fromChat, const QString &followup, bool reviewed = false);
     void initializeKnowledge();
+    bool reloadDocumentReviews();
     QVariantMap callLearningTool(const QString &name, const QVariantMap &arguments = {});
     void refreshLearningSuggestion();
     void observeLearningInteraction(const QString &input);
@@ -339,7 +357,7 @@ private:
     QString activeEmbeddingModel() const;
     void cancelKnowledgeSearch();
     void showLocalReply(const QString &input, const QString &answer);
-    QString knowledgeAnswer(const QString &question, const QList<KnowledgeBlock> &blocks);
+    QString knowledgeAnswer(const QString &question, const QList<KnowledgeBlock> &blocks, const QVariantMap &conflict);
     bool send(const QString &input, bool newBubble);
     void append(const QString &kind, const QString &text, const QString &reasoning = {});
     void setError(const QString &reason);
@@ -354,13 +372,7 @@ private:
     void saveConversation(const QString &characterId);
     bool initializeChatDatabase();
     bool restoreConversationFromDatabase(const QString &characterId);
-    bool saveConversationToDatabase(const QString &characterId);
-    bool saveConversationSnapshotToDatabase(const QString &characterId,
-                                            const QVariantList &chat,
-                                            const QJsonArray &history,
-                                            const QVariantList &requestContext);
     void migrateLegacyConversations();
-    void removeConversationFromDatabase(const QString &characterId);
     static int estimateTokens(const QString &text);
     void setVoiceStatus(const QString &status);
     void handleVoiceOutput();
@@ -388,9 +400,11 @@ private:
     QString m_documentImportStatus;
     int m_documentImportPercent = -1;
     QList<DocumentImport::Review> m_documentReviews;
+    bool m_documentReviewsUnavailable = false;
     QNetworkAccessManager m_embeddingNetwork;
     LocalEmbeddings m_bundledEmbeddings;
     QPointer<QNetworkReply> m_knowledgeReply;
+    QThread *m_knowledgeSearchThread = nullptr;
     QString m_embeddingStatus;
     bool m_embeddingIndexing = false;
     bool m_knowledgeQueryPending = false;
@@ -424,6 +438,10 @@ private:
     struct Conversation {
         QVariantList chat;
         QJsonArray history;
+        QVariantList requestContext;
+        QVariantList pending;
+        qint64 removed = -1;
+        bool hasOlder = false;
     };
     QHash<QString, Conversation> m_conversations;
     QUrl m_customAvatarRig;
@@ -431,6 +449,14 @@ private:
     QVariantList m_avatarPresets;
     QString m_selectedPreset;
     QVariantList m_chat;
+    QVariantList m_pendingChatEntries;
+    qint64 m_removedChatSequence = -1;
+    bool m_hasOlderChat = false;
+    bool m_chatHistoryExpanded = false;
+    QString m_chatStorageStatus;
+    QThread *m_dataMigrationThread = nullptr;
+    QString m_dataMigrationStatus;
+    bool m_dataRestorePending = false;
     QVariantList m_requestContext;
     QJsonArray m_history;
     QString m_pendingInput;

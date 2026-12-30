@@ -527,14 +527,17 @@ DocumentImport::Result DocumentImport::run(const QString &database, const QStrin
             qsizetype pendingCharacters = document.text.size();
             for (const auto &text : document.selectableText)
                 pendingCharacters += text.size();
-            if (result.reviews.size() == 32 || pendingCharacters > 8 * 1024 * 1024
+            if (result.pendingReviews == 32 || pendingCharacters > 8 * 1024 * 1024
                 || pendingCharacters > DocumentImport::TextLimit - reviewCharacters) {
                 ++result.failed;
                 details.append(tr("《%1》未入库 · 待复核资料超过单批审核上限，请分批。").arg(entry.label));
+            } else if (!store.addDocumentReview({entry.label, document.hash, document.text.split(u'\f'),
+                                                document.reviewPages, document.pages, document.selectableText, pdf})) {
+                ++result.failed;
+                details.append(tr("《%1》未入库 · 无法保存 OCR 草稿，请重新导入此文件。").arg(entry.label));
             } else {
                 reviewCharacters += pendingCharacters;
-                result.reviews.append({entry.label, document.hash, document.text.split(u'\f'),
-                                       document.reviewPages, document.pages, document.selectableText, pdf});
+                ++result.pendingReviews;
                 details.append(tr("《%1》待复核 · 有 %2 页使用 OCR，未写入知识库。")
                     .arg(entry.label).arg(document.reviewPages.size()));
             }
@@ -560,8 +563,8 @@ DocumentImport::Result DocumentImport::run(const QString &database, const QStrin
     result.canceled = interrupted();
     result.report = tr("已入库 %1，重复 %2，未入库 %3，共 %4 项。")
         .arg(result.imported).arg(result.duplicates).arg(result.failed).arg(entries.size());
-    if (!result.reviews.isEmpty())
-        result.report += tr(" 待复核 %1。").arg(result.reviews.size());
+    if (result.pendingReviews)
+        result.report += tr(" 待复核 %1。").arg(result.pendingReviews);
     if (result.canceled)
         result.report += tr(" 已取消，已完成的文件保留，未完成事务回滚。");
     if (!details.isEmpty())
@@ -576,8 +579,7 @@ DocumentImport::Result DocumentImport::commitReview(const QString &database, con
     Result result;
     KnowledgeStore store;
     if (store.open(database)) {
-        const auto saved = store.learn(review.label, review.pages.join(u'\f'), review.pagesInSource,
-                                       review.hash, review.pdfImagesChecked);
+        const auto saved = store.learnReviewedDocument(review);
         if (saved.saved) {
             result.imported = saved.duplicate ? 0 : 1;
             result.duplicates = saved.duplicate ? 1 : 0;

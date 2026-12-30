@@ -18,6 +18,14 @@
 /data/gpt-sovits.installing.studycompanion-managed-install
 /data/*.sqlite3-shm
 /data/*.sqlite3-wal
+/data/manifest.json
+/data/migration-settings.json
+/data.studycompanion.lock
+/data.before-migration/
+/data.before-migration-*/
+/data.migration-pending/
+/StudyCompanion-backup-*/
+/StudyCompanion-restore-*/
 /.vs/
 /build*/
 /CMakeUserPresets.json

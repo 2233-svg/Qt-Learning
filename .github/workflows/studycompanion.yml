@@ -1,0 +1,41 @@
+name: StudyCompanion regression checks
+
+on:
+  push:
+    paths:
+      - '19-qt-study-companion/**'
+      - '.github/workflows/studycompanion.yml'
+  pull_request:
+    paths:
+      - '19-qt-study-companion/**'
+      - '.github/workflows/studycompanion.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+          cache: true
+      - name: Configure Windows regression tests
+        run: >-
+          cmake -S 19-qt-study-companion/tests -B build/studycompanion-tests
+          -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+      - name: Build Windows regression tests
+        run: cmake --build build/studycompanion-tests --config Release --parallel
+      - name: Run Windows regression tests
+        run: ctest --test-dir build/studycompanion-tests -C Release --output-on-failure
+      - name: Print Qt Test diagnostics
+        if: failure()
+        run: |
+          Get-ChildItem build/studycompanion-tests -Filter '*_*.txt' -ErrorAction SilentlyContinue |
+              Where-Object Name -in 'model_client.txt','chat_backup.txt','knowledge_store.txt' |
+              ForEach-Object { Get-Content -LiteralPath $_.FullName }

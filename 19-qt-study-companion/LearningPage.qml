@@ -263,9 +263,8 @@ ScrollView {
                 }
                 Wrapped {
                     visible: root.review.page > 0
-                    text: root.review.selectableText
-                        ? "本页同时包含可复制文字和图片。请对照原页和下方的原文字层修正 OCR 草稿。确认全部识别页后才会入库。"
-                        : "对照原文件修正识别草稿。确认本文件全部识别页后才会入库。"
+                    text: (root.review.selectableText ? "请对照原页和下方的原文字层修正 OCR 草稿。"
+                        : "对照原文件修正识别草稿。") + "已确认的页面会保存，全部确认后入库。"
                     color: Theme.muted
                 }
                 Wrapped {
@@ -436,13 +435,13 @@ ScrollView {
         }
 
         Card {
-            visible: root.section === 1 && root.companion.knowledgeConflicts.length > 0
+            visible: root.section === 1 && root.companion.knowledgeConflictCount > 0
             ColumnLayout {
                 width: parent.width
                 spacing: Theme.space12
                 CardTitle { text: "待确认的资料冲突" }
                 Repeater {
-                    model: root.companion.knowledgeConflicts
+                    model: root.section === 1 ? root.companion.knowledgeConflicts : []
                     delegate: ColumnLayout {
                         required property var modelData
                         Layout.fillWidth: true

@@ -53,14 +53,14 @@ Window {
         : companion.busy ? "正在回答"
         : companion.replyStage === StudyCompanion.Failed ? "回复失败"
         : companion.reviewPending ? "待复盘"
-        : companion.knowledgeConflicts.length + companion.relationshipChanges.length > 0 ? "有待确认项"
+        : companion.knowledgeConflictCount + companion.relationshipChanges.length > 0 ? "有待确认项"
         : "就绪"
     readonly property string currentStatusStyle: companion.focusing ? "busy"
         : companion.doNotDisturb ? "quiet"
         : companion.busy || companion.voiceListening || companion.voiceSpeaking
             || companion.importingAvatar || companion.voiceTrainerBusy ? "busy"
         : companion.replyStage === StudyCompanion.Failed ? "error"
-        : companion.reviewPending || companion.knowledgeConflicts.length + companion.relationshipChanges.length > 0 ? "pending"
+        : companion.reviewPending || companion.knowledgeConflictCount + companion.relationshipChanges.length > 0 ? "pending"
         : "neutral"
 
     palette.window: Theme.paper
@@ -286,7 +286,7 @@ Window {
                         text: {
                             if (chatWindow.compactNav)
                                 return modelData.short
-                            const count = chatWindow.companion.knowledgeConflicts.length
+                            const count = chatWindow.companion.knowledgeConflictCount
                                 + chatWindow.companion.relationshipChanges.length
                             return index === 1 && count > 0 ? modelData.name + "  " + count : modelData.name
                         }
@@ -382,8 +382,33 @@ Window {
             ColumnLayout {
                 spacing: 0
 
+                PaperNotice {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: chatWindow.contentInset()
+                    Layout.rightMargin: chatWindow.contentInset()
+                    visible: text.length > 0
+                    text: chatWindow.companion.chatStorageStatus
+                    stateName: "error"
+                }
+                PaperButton {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.topMargin: Theme.space8
+                    compact: true
+                    text: "加载更早的聊天"
+                    visible: chatWindow.companion.hasOlderChat
+                    onClicked: {
+                        transcript.prependingHistory = true
+                        const count = chatWindow.companion.loadOlderChat()
+                        Qt.callLater(function() {
+                            if (count > 0)
+                                transcript.positionViewAtIndex(count - 1, ListView.Beginning)
+                            transcript.prependingHistory = false
+                        })
+                    }
+                }
                 ListView {
                     id: transcript
+                    property bool prependingHistory: false
                     objectName: "transcript"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -397,10 +422,10 @@ Window {
                     model: chatWindow.companion.chat
                     ScrollBar.vertical: PaperScrollBar {}
                     onContentHeightChanged: {
-                        if (atYEnd)
+                        if (!prependingHistory && atYEnd)
                             Qt.callLater(positionViewAtEnd)
                     }
-                    onCountChanged: Qt.callLater(positionViewAtEnd)
+                    onCountChanged: if (!prependingHistory) Qt.callLater(positionViewAtEnd)
 
                     delegate: Item {
                         id: row

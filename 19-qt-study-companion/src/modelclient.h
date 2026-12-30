@@ -38,7 +38,10 @@ signals:
     void busyChanged();
 
 private:
+    enum class StreamState { Reading, Completed, Incomplete, Failed };
     void readResponseEvents(bool responses);
+    void readResponseEvent(bool responses);
+    void appendOutput(const QString &content, const QString &reasoning);
     void abort(const QString &reason, bool canceled = false);
     void finish(QNetworkReply *reply, const QString &apiKey, const QString &reasoningEffort);
 
@@ -54,7 +57,11 @@ private:
     QString m_streamText;
     QString m_streamReasoning;
     qsizetype m_eventOffset = 0;
+    qsizetype m_eventScanOffset = 0;
     qsizetype m_publicChars = 0;
     qsizetype m_reasoningChars = 0;
+    StreamState m_streamState = StreamState::Reading;
+    bool m_sawEventData = false;
+    bool m_afterEventCr = false;
     bool m_fetchingModels = false;
 };

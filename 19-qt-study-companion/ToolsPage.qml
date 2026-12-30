@@ -778,6 +778,40 @@ Flickable {
                     width: parent.width
                     height: 36
                     spacing: Theme.space8
+                    PaperButton {
+                        width: (parent.width - parent.spacing) / 2
+                        height: parent.height
+                        text: "导出整机迁移备份"
+                        enabled: !root.companion.busy
+                        onClicked: root.companion.exportDataBundle()
+                    }
+                    PaperButton {
+                        id: restoreBundleButton
+                        width: (parent.width - parent.spacing) / 2
+                        height: parent.height
+                        text: "恢复迁移备份"
+                        enabled: !root.companion.busy
+                        onClicked: root.confirm("重启时将启用备份里的聊天、知识库、素材和设置。原数据目录会保留。继续？",
+                                                restoreBundleButton, function() { root.companion.restoreDataBundle() })
+                    }
+                }
+
+                PaperNotice {
+                    width: parent.width
+                    text: root.companion.dataMigrationStatus
+                    visible: text.length > 0
+                }
+
+                PaperButton {
+                    text: "退出桌宠以完成恢复"
+                    visible: root.companion.dataRestorePending
+                    onClicked: root.companion.quitForDataRestore()
+                }
+
+                Row {
+                    width: parent.width
+                    height: 36
+                    spacing: Theme.space8
 
                     PaperButton {
                         width: (parent.width - parent.spacing) / 2

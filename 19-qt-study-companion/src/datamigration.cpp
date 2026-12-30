@@ -1,0 +1,289 @@
+#include "datamigration.h"
+#include "chatdatabasebackup.h"
+#include "projectdata.h"
+
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDirIterator>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QSet>
+#include <QSqlQuery>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QUuid>
+#include <optional>
+
+namespace
+{
+const auto Manifest = QStringLiteral("manifest.json");
+const auto Settings = QStringLiteral("migration-settings.json");
+const auto Chat = QStringLiteral("studycompanion.sqlite3");
+const auto Knowledge = QStringLiteral("knowledge.sqlite3");
+const auto Format = QStringLiteral("StudyCompanion-data-v1");
+constexpr qint64 ManifestLimit = 64 * 1024 * 1024;
+
+QString tr(const char *message) { return QCoreApplication::translate("DataMigration", message); }
+bool canceled() { return QThread::currentThread()->isInterruptionRequested(); }
+bool linked(const QFileInfo &file) { return file.isSymLink() || file.isJunction(); }
+
+bool safePath(const QString &relative)
+{
+    static const QRegularExpression reserved(QStringLiteral(R"(^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$))"),
+                                             QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression invalid(QStringLiteral(R"([<>:"\\|?*\x00-\x1f])"));
+    if (relative.isEmpty() || relative.size() > 4096 || relative.contains(invalid))
+        return false;
+    for (const auto &part : relative.split(u'/')) {
+        if (part.isEmpty() || part.endsWith(u'.') || part.endsWith(u' ') || reserved.match(part).hasMatch())
+            return false;
+    }
+    return true;
+}
+
+bool inside(const QString &child, const QString &parent)
+{
+    const QString path = QDir::cleanPath(child);
+    const QString root = QDir::cleanPath(parent);
+    return path.compare(root, Qt::CaseInsensitive) == 0 || path.startsWith(root + u'/', Qt::CaseInsensitive);
+}
+
+QByteArray readLimited(const QString &path, qint64 limit)
+{
+    QFile file(path);
+    if (linked(QFileInfo(path)) || !file.open(QIODevice::ReadOnly) || file.size() > limit)
+        return {};
+    const auto data = file.read(limit + 1);
+    return data.size() <= limit && file.error() == QFileDevice::NoError ? data : QByteArray{};
+}
+
+bool writeFile(const QString &path, const QByteArray &bytes)
+{
+    QSaveFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
+}
+
+struct Connection {
+    QString name = QUuid::createUuid().toString();
+    QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name);
+    ~Connection() { db = {}; QSqlDatabase::removeDatabase(name); }
+    bool open(const QString &file)
+    {
+        db.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=3000"));
+        db.setDatabaseName(file);
+        return QFileInfo(file).isFile() && !linked(QFileInfo(file)) && db.open();
+    }
+};
+
+bool snapshot(const QString &source, const QString &target)
+{
+    Connection connection;
+    return connection.open(source) && ChatDatabaseBackup::save(connection.db, target);
+}
+
+bool validDatabase(const QString &path, bool knowledge)
+{
+    Connection connection;
+    if (!connection.open(path))
+        return false;
+    QSqlQuery query(connection.db);
+    if (!query.exec(QStringLiteral("PRAGMA quick_check")) || !query.next()
+        || query.value(0).toString() != QStringLiteral("ok") || query.next())
+        return false;
+    return query.exec(knowledge ? QStringLiteral("SELECT b.id,d.id FROM blocks b,documents d LIMIT 0")
+                                : QStringLiteral("SELECT m.text,c.context_json FROM chat_messages m,conversations c LIMIT 0"));
+}
+
+std::optional<QJsonObject> fileEntry(const QString &source, const QString &relative, const QString &target = {})
+{
+    const QFileInfo before(source);
+    QFile input(source);
+    QSaveFile output(target);
+    if (!before.isFile() || linked(before) || !input.open(QIODevice::ReadOnly))
+        return std::nullopt;
+    if (!target.isEmpty() && (!QDir().mkpath(QFileInfo(target).absolutePath()) || !output.open(QIODevice::WriteOnly)))
+        return std::nullopt;
+    QCryptographicHash digest(QCryptographicHash::Sha256);
+    qint64 copied = 0;
+    while (!input.atEnd() && !canceled()) {
+        const auto bytes = input.read(1024 * 1024);
+        if (bytes.isEmpty() || (!target.isEmpty() && output.write(bytes) != bytes.size()))
+            return std::nullopt;
+        digest.addData(bytes);
+        copied += bytes.size();
+    }
+    const QFileInfo after(source);
+    if (canceled() || input.error() != QFileDevice::NoError || copied != before.size()
+        || after.size() != before.size() || after.lastModified() != before.lastModified()
+        || (!target.isEmpty() && !output.commit()))
+        return std::nullopt;
+    return QJsonObject{{QStringLiteral("path"), relative}, {QStringLiteral("bytes"), QString::number(copied)},
+                       {QStringLiteral("sha256"), QString::fromLatin1(digest.result().toHex())}};
+}
+
+bool regularPath(const QDir &root, const QString &relative)
+{
+    QDir path = root;
+    const auto parts = relative.split(u'/');
+    for (qsizetype index = 0; index < parts.size(); ++index) {
+        const QFileInfo part(path.filePath(parts.at(index)));
+        if (linked(part) || (index + 1 == parts.size() ? !part.isFile() : !part.isDir()))
+            return false;
+        path.setPath(part.absoluteFilePath());
+    }
+    return true;
+}
+
+QString previousPath(const QString &data) { return data + QStringLiteral(".before-migration"); }
+bool exists(const QString &path) { const QFileInfo info(path); return info.exists() || linked(info); }
+
+DataMigration::Result verifyBundle(const QDir &source, const QDir &destination)
+{
+    const auto manifest = QJsonDocument::fromJson(readLimited(source.filePath(Manifest), ManifestLimit)).object();
+    const auto files = manifest.value(QStringLiteral("files")).toArray();
+    if (manifest.value(QStringLiteral("format")).toString() != Format || files.size() < 3)
+        return {false, tr("迁移清单无效，请选择完整的桌宠迁移备份目录。")};
+    QSet<QString> seen;
+    for (const auto &item : files) {
+        const auto entry = item.toObject();
+        const auto relative = entry.value(QStringLiteral("path")).toString();
+        const auto key = relative.toCaseFolded();
+        if (canceled() || !safePath(relative) || seen.contains(key) || key == Manifest.toCaseFolded()
+            || key.startsWith(Chat + u'-') || key.startsWith(Knowledge + u'-')
+            || !regularPath(source, relative))
+            return {false, tr("备份路径无效、重名或已取消：%1").arg(relative)};
+        const auto copied = fileEntry(source.filePath(relative), relative, destination.filePath(relative));
+        if (!copied || *copied != entry)
+            return {false, tr("备份校验未通过，文件缺失、内容不符或无法写入：%1").arg(relative)};
+        seen.insert(key);
+    }
+    const auto settings = QJsonDocument::fromJson(readLimited(destination.filePath(Settings), 4 * 1024 * 1024)).object();
+    if (!seen.contains(Chat) || !seen.contains(Knowledge) || !seen.contains(Settings)
+        || !settings.value(QStringLiteral("settings")).isObject()
+        || settings.value(QStringLiteral("format")).toString() != QStringLiteral("StudyCompanion-settings-v1")
+        || !validDatabase(destination.filePath(Chat), false) || !validDatabase(destination.filePath(Knowledge), true))
+        return {false, tr("备份中的设置或数据库校验失败，当前数据未更换。")};
+    return {true, {}};
+}
+}
+
+QString DataMigration::pendingPath(const QString &data) { return data + QStringLiteral(".migration-pending"); }
+QString DataMigration::pendingSettings(const QString &data) { return QDir(data).filePath(Settings); }
+
+DataMigration::Result DataMigration::exportBundle(const QString &data, const QString &chatDatabase,
+                                                  const QByteArray &settings, const QString &destination,
+                                                  const Progress &progress)
+{
+    const QFileInfo dest(destination), root(data);
+    const QString parent = QFileInfo(dest.absolutePath()).canonicalFilePath();
+    const QString canonicalRoot = root.canonicalFilePath();
+    if (data.isEmpty() || canonicalRoot.isEmpty() || linked(root) || parent.isEmpty() || exists(destination)
+        || inside(QDir(parent).filePath(dest.fileName()), canonicalRoot))
+        return {false, tr("请选择数据目录之外的新备份位置。")};
+    QTemporaryDir stage(QDir(parent).filePath(QStringLiteral("StudyCompanion-backup-XXXXXX")));
+    if (!stage.isValid())
+        return {false, tr("无法在目标位置创建备份目录。")};
+    if (progress)
+        progress(tr("正在生成聊天与知识库快照…"));
+    const QDir source(canonicalRoot);
+    if (!snapshot(chatDatabase, stage.filePath(Chat)) || !snapshot(source.filePath(Knowledge), stage.filePath(Knowledge))
+        || !validDatabase(stage.filePath(Chat), false) || !validDatabase(stage.filePath(Knowledge), true)
+        || !writeFile(stage.filePath(Settings), settings))
+        return {false, tr("无法生成或校验数据库快照，本次备份未发布。")};
+
+    QJsonArray entries;
+    QSet<QString> paths;
+    for (const auto &name : {Chat, Knowledge, Settings}) {
+        const auto entry = fileEntry(stage.filePath(name), name);
+        if (!entry)
+            return {false, tr("无法校验备份文件 %1。").arg(name)};
+        entries.append(*entry);
+        paths.insert(name);
+    }
+    if (progress)
+        progress(tr("正在复制并校验个人素材、训练文件和会话…"));
+    QDirIterator files(canonicalRoot, QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot,
+                       QDirIterator::Subdirectories);
+    while (!canceled() && files.hasNext()) {
+        files.next();
+        const QFileInfo file = files.fileInfo();
+        const QString relative = source.relativeFilePath(file.absoluteFilePath());
+        const auto key = relative.toCaseFolded();
+        if (key.section(u'/', 0, 0) == QStringLiteral("backups") || key == Settings || key == Manifest
+            || key == Chat || key == Knowledge || key.startsWith(Chat + u'-') || key.startsWith(Knowledge + u'-'))
+            continue;
+        if (linked(file) || !file.isReadable() || !safePath(relative) || (!file.isDir() && !file.isFile()))
+            return {false, tr("无法安全迁移此路径：%1").arg(relative)};
+        if (file.isDir())
+            continue;
+        if (paths.contains(key))
+            return {false, tr("备份内存在重名路径：%1").arg(relative)};
+        const auto copied = fileEntry(file.absoluteFilePath(), relative, stage.filePath(relative));
+        if (!copied)
+            return {false, tr("读取中断、文件发生变化或无法写入：%1").arg(relative)};
+        paths.insert(key);
+        entries.append(*copied);
+    }
+    const auto manifest = QJsonDocument(QJsonObject{{QStringLiteral("format"), Format},
+                                                    {QStringLiteral("files"), entries}}).toJson(QJsonDocument::Compact);
+    if (canceled() || manifest.size() > ManifestLimit || !writeFile(stage.filePath(Manifest), manifest)
+        || !QDir().rename(stage.path(), dest.absoluteFilePath()))
+        return {false, tr("备份未完成，目标目录未发布。")};
+    stage.setAutoRemove(false);
+    return {true, tr("已导出并校验 %1 个文件。将整个目录复制到新电脑：%2")
+                      .arg(entries.size()).arg(QDir::toNativeSeparators(dest.absoluteFilePath()))};
+}
+
+DataMigration::Result DataMigration::prepareRestore(const QString &bundle, const QString &data, const Progress &progress)
+{
+    const QFileInfo input(bundle), target(data);
+    if (bundle.isEmpty() || data.isEmpty() || !input.isDir() || linked(input) || linked(target)
+        || inside(input.canonicalFilePath(), target.absoluteFilePath()) || exists(pendingPath(data)))
+        return {false, tr("请选择数据目录之外的迁移备份，并先完成已有的恢复任务。")};
+    QTemporaryDir stage(QDir(target.absolutePath()).filePath(QStringLiteral("StudyCompanion-restore-XXXXXX")));
+    if (!stage.isValid())
+        return {false, tr("无法在数据目录所在磁盘创建恢复暂存目录。")};
+    if (progress)
+        progress(tr("正在逐文件校验迁移备份并准备恢复…"));
+    const QDir destination(stage.path());
+    const auto checked = verifyBundle(QDir(input.canonicalFilePath()), destination);
+    if (!checked.ok)
+        return checked;
+    if (canceled() || !QDir().rename(stage.path(), pendingPath(data)))
+        return {false, tr("无法登记恢复任务，当前数据未更换。")};
+    stage.setAutoRemove(false);
+    return {true, tr("备份校验通过。退出并重新打开桌宠即可启用恢复后的数据。")};
+}
+
+DataMigration::Result DataMigration::activateRestore(const QString &data)
+{
+    const QString pending = pendingPath(data);
+    const QString previous = previousPath(data);
+    if (!exists(pending)) {
+        if (!exists(data) && QFileInfo(previous).isDir() && !linked(QFileInfo(previous))
+            && !QDir().rename(previous, data))
+            return {false, tr("无法恢复原数据目录，请检查磁盘权限后重试。")};
+        return {true, {}};
+    }
+    if (!QFileInfo(pending).isDir() || linked(QFileInfo(pending)) || linked(QFileInfo(data)))
+        return {false, tr("待恢复目录无效，程序已停止启动以保护当前数据。")};
+    // The bundle was fully verified as it was copied to this local staging directory.
+    if (!QFileInfo(pendingSettings(pending)).isFile())
+        return {false, tr("待恢复目录缺少设置文件，原数据已保留。")};
+    const bool hasData = exists(data);
+    if (hasData && exists(previous)) {
+        const QString archive = previous + u'-' + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))
+            + u'-' + QUuid::createUuid().toString(QUuid::Id128).left(8);
+        if (!QFileInfo(previous).isDir() || linked(QFileInfo(previous)) || !QDir().rename(previous, archive))
+            return {false, tr("无法保留上一次迁移前的数据目录，当前数据未被更换。")};
+    }
+    if (hasData && (!QFileInfo(data).isDir() || !QDir().rename(data, previous)))
+        return {false, tr("无法保留原数据目录，请确认旧桌宠实例已退出且磁盘可写。")};
+    if (QDir().rename(pending, data))
+        return {true, tr("迁移数据已恢复。原数据目录（如有）：%1").arg(QDir::toNativeSeparators(previous))};
+    if (hasData && !QDir().rename(previous, data))
+        return {false, tr("恢复未完成，原数据保存在 %1。请检查目录权限。").arg(QDir::toNativeSeparators(previous))};
+    return {false, tr("无法启用已校验的迁移数据，原数据目录已保留。")};
+}

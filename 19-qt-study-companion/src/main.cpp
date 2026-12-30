@@ -1,8 +1,12 @@
 #include "studycompanion.h"
+#include "datamigration.h"
+#include "projectdata.h"
 
 #include <QApplication>
 #include <QIcon>
+#include <QLockFile>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPainter>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
@@ -39,6 +43,25 @@ int main(int argc, char *argv[])
     application.setQuitOnLastWindowClosed(false);
     application.setWindowIcon(appIcon());
     QQuickStyle::setStyle(QStringLiteral("Basic"));
+
+    const QString data = ProjectData::persistentDataDirectory();
+    if (data.isEmpty() || !QDir().mkpath(QFileInfo(data).absolutePath())) {
+        QMessageBox::critical(nullptr, QObject::tr("桌宠数据"), QObject::tr("无法创建桌宠数据目录。"));
+        return 1;
+    }
+    QLockFile instanceLock(data + QStringLiteral(".studycompanion.lock"));
+    instanceLock.setStaleLockTime(0);
+    if (!instanceLock.tryLock()) {
+        QMessageBox::information(nullptr, QObject::tr("桌宠数据"), QObject::tr("此数据目录正被另一个桌宠实例使用，或目录不可写。"));
+        return 1;
+    }
+    const auto recovery = DataMigration::activateRestore(data);
+    const QString settings = DataMigration::pendingSettings(data);
+    if (!recovery.ok || (QFileInfo::exists(settings) && !StudyCompanion::applyMigratedSettings(settings))) {
+        QMessageBox::critical(nullptr, QObject::tr("桌宠数据"), recovery.ok
+            ? QObject::tr("已恢复数据库和素材，设置暂时无法写入。请检查权限后重新打开桌宠。") : recovery.message);
+        return 1;
+    }
 
     StudyCompanion companion;
     QMenu menu;
