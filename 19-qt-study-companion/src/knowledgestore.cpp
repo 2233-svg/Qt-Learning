@@ -216,6 +216,8 @@ const QString selectBlocks = QStringLiteral("SELECT b.id,d.name,b.heading,b.exce
     "AND (c.old_block=b.id OR c.new_block=b.id)), "
     "COALESCE((SELECT page FROM block_pages p WHERE p.block_id=b.id),0) "
     "FROM blocks b JOIN documents d ON b.document_id=d.id ");
+const QString checkedPdfPrefix = QStringLiteral("pdf-images-checked:");
+const QString pagedPrefix = QStringLiteral("paged:");
 }
 
 KnowledgeStore::~KnowledgeStore() { close(); }
@@ -288,23 +290,25 @@ bool KnowledgeStore::open(const QString &path)
 
 bool KnowledgeStore::ready() const { return m_ready; }
 
-bool KnowledgeStore::hasDocumentSource(const QString &name, const QString &sha256) const
+bool KnowledgeStore::hasDocumentSource(const QString &name, const QString &sha256, bool pdfImagesChecked) const
 {
     QSqlQuery query(m_db);
     if (!m_ready || !query.prepare(QStringLiteral("SELECT 1 FROM documents d JOIN document_sources s "
-            "ON s.document_id=d.id WHERE d.name=? AND s.sha256=? LIMIT 1")))
+            "ON s.document_id=d.id WHERE d.name=? AND s.sha256=? AND (?=0 OR d.digest=?) LIMIT 1")))
         return false;
     query.addBindValue(name);
     query.addBindValue(sha256);
+    query.addBindValue(pdfImagesChecked);
+    query.addBindValue(checkedPdfPrefix + sha256);
     return query.exec() && query.next();
 }
 
 KnowledgeImport KnowledgeStore::learn(const QString &name, const QString &text, int pages,
-                                      const QString &sourceHash)
+                                      const QString &sourceHash, bool pdfImagesChecked)
 {
     if (!m_ready || QThread::currentThread()->isInterruptionRequested())
         return {};
-    const QString fingerprint = pages > 0 ? QStringLiteral("paged:") + sourceHash : digest(text);
+    const QString fingerprint = pages > 0 ? (pdfImagesChecked ? checkedPdfPrefix : pagedPrefix) + sourceHash : digest(text);
     if (pages > 0 && (sourceHash.isEmpty() || text.count(u'\f') != pages - 1))
         return {};
     // Check a repeated file before chunking. The unique constraint is checked
@@ -368,6 +372,12 @@ KnowledgeImport KnowledgeStore::learn(const QString &name, const QString &text, 
     document.finish();
     if (!sourceHash.isEmpty() && !exec(m_db, QStringLiteral(
             "INSERT INTO document_sources(document_id,sha256,pages) VALUES (?,?,?)"), {source, sourceHash, pages}))
+        return fail();
+    // Supersede any earlier extraction of the same PDF in search. Keep the prior
+    // text and source metadata so the correction remains traceable.
+    if (pdfImagesChecked && !exec(m_db, QStringLiteral("UPDATE blocks SET active=0 WHERE active=1 "
+            "AND document_id=(SELECT id FROM documents WHERE name=? AND digest=?)"),
+            {name, pagedPrefix + sourceHash}))
         return fail();
 
     QSqlQuery saved(m_db), located(m_db), identical(m_db), sameTopic(m_db), otherTopic(m_db);

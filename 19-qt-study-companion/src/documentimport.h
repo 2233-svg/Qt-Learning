@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QStringList>
 #include <QList>
 #include <functional>
@@ -14,6 +15,8 @@ struct Review {
     QStringList pages;
     QList<int> checks;
     int pagesInSource = 0;
+    QHash<int, QString> selectableText;
+    bool pdfImagesChecked = false;
 };
 
 struct Result {

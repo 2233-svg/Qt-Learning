@@ -338,6 +338,7 @@ QVariantMap StudyCompanion::documentReview() const
     const int page = review.checks.isEmpty() ? -1 : review.checks.first();
     return {{QStringLiteral("name"), review.label}, {QStringLiteral("page"), page + 1},
         {QStringLiteral("text"), page < 0 ? QString() : review.pages.value(page)},
+        {QStringLiteral("selectableText"), review.selectableText.value(page)},
         {QStringLiteral("remaining"), review.checks.size()}, {QStringLiteral("files"), m_documentReviews.size()}};
 }
 

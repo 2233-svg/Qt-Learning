@@ -47,6 +47,7 @@ struct Parsed {
     int pages = 0;
     bool duplicate = false;
     QList<int> reviewPages;
+    QHash<int, QString> selectableText;
 };
 
 const QSet<QString> textFormats{QStringLiteral("txt"), QStringLiteral("text"), QStringLiteral("md"), QStringLiteral("markdown"),
@@ -181,7 +182,10 @@ struct CommandResult {
     QString error;
 };
 
-CommandResult extract(const QString &tool, const QStringList &arguments, qsizetype limit, int timeout)
+enum class DiagnosticPolicy { Strict, RasterForReview };
+
+CommandResult extract(const QString &tool, const QStringList &arguments, qsizetype limit, int timeout,
+                      DiagnosticPolicy policy = DiagnosticPolicy::Strict)
 {
     if (tool.isEmpty())
         return {{}, tr("缺少对应的本地解析工具。")};
@@ -210,8 +214,18 @@ CommandResult extract(const QString &tool, const QStringList &arguments, qsizety
             break;
         process.waitForReadyRead(50);
     }
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0 || !diagnostics.trimmed().isEmpty())
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
         return {{}, tr("解析器报告错误或警告，请检查文件是否加密、损坏或缺少字体映射。")};
+    // Windows Poppler may report missing display-font mappings while initializing
+    // rasterization. The raster is only a draft and the native PDF text stays
+    // available for review. File, encoding and other errors still stop import.
+    static const QRegularExpression fontMapping(QStringLiteral("^Syntax Error: No display font for '[^']+'$"));
+    for (const auto &diagnostic : diagnostics.split('\n')) {
+        const auto line = diagnostic.trimmed();
+        if (!line.isEmpty() && (policy != DiagnosticPolicy::RasterForReview
+            || !fontMapping.match(QString::fromLocal8Bit(line)).hasMatch()))
+            return {{}, tr("解析器报告错误或警告，请检查文件是否加密、损坏或缺少字体映射。")};
+    }
     return {output, {}};
 }
 
@@ -222,6 +236,26 @@ QString decode(const QByteArray &bytes)
     const QString decoded = decoder.decode(bytes);
     return !decoder.hasError() && !decoded.contains(QChar::Null) && !decoded.contains(QChar::ReplacementCharacter)
         ? decoded : QString();
+}
+
+std::optional<QList<bool>> pdfImagePages(const QByteArray &listing, int expected)
+{
+    const auto lines = listing.split('\n');
+    if (lines.size() < 2 || !lines.at(0).startsWith("page") || !lines.at(1).startsWith("---"))
+        return std::nullopt;
+    QList<bool> pages(expected, false);
+    for (qsizetype row = 2; row < lines.size(); ++row) {
+        const auto line = lines.at(row).trimmed();
+        if (line.isEmpty())
+            continue;
+        const auto separator = line.indexOf(' ');
+        bool valid = false;
+        const int page = line.first(separator < 0 ? line.size() : separator).toInt(&valid);
+        if (!valid || separator < 0 || page < 1 || page > expected)
+            return std::nullopt;
+        pages[page - 1] = true;
+    }
+    return pages;
 }
 
 Parsed readPdf(const QString &path)
@@ -239,6 +273,12 @@ Parsed readPdf(const QString &path)
     const int expected = pageCount.match(fields).captured(1).toInt();
     if (expected < 1 || expected > 10000)
         return {{}, {}, tr("无法确认 PDF 页数，或页数超过 10000。")};
+    const auto images = extract(pdfTool(QStringLiteral("pdfimages")),
+                                {QStringLiteral("-list"), path}, 8 * 1024 * 1024, 120000);
+    const auto imagePages = images.error.isEmpty() ? pdfImagePages(images.output, expected) : std::nullopt;
+    if (!imagePages) {
+        return {{}, {}, tr("无法核对 PDF 中的图片页。%1").arg(images.error)};
+    }
     const auto raw = extract(pdfTool(QStringLiteral("pdftotext")),
         {QStringLiteral("-enc"), QStringLiteral("UTF-8"), QStringLiteral("-eol"),
          QStringLiteral("unix"), path, QStringLiteral("-")}, ExtractLimit, 5 * 60 * 1000);
@@ -254,7 +294,9 @@ Parsed readPdf(const QString &path)
     QList<int> needsReview;
     for (qsizetype index = 0; index < pages.size(); ++index) {
         const auto &page = pages.at(index);
-        if (!std::any_of(page.cbegin(), page.cend(), [](QChar c) { return c.isLetterOrNumber() || c.isHighSurrogate(); }))
+        if (imagePages->at(index) || !std::any_of(page.cbegin(), page.cend(), [](QChar c) {
+                return c.isLetterOrNumber() || c.isHighSurrogate();
+            }))
             needsReview.append(int(index));
     }
     if (needsReview.isEmpty())
@@ -265,6 +307,7 @@ Parsed readPdf(const QString &path)
         return {{}, {}, tr("无法创建扫描页的本地识别目录。")};
     const QString prefix = rasters.filePath(QStringLiteral("page"));
     const int digits = QString::number(expected).size();
+    QHash<int, QString> selectableText;
     for (qsizetype start = 0; start < needsReview.size();) {
         qsizetype end = start + 1;
         while (end < needsReview.size() && end - start < 12 && needsReview[end] == needsReview[end - 1] + 1)
@@ -273,7 +316,7 @@ Parsed readPdf(const QString &path)
             {QStringLiteral("-f"), QString::number(needsReview[start] + 1), QStringLiteral("-l"),
              QString::number(needsReview[end - 1] + 1), QStringLiteral("-gray"), QStringLiteral("-r"),
              QStringLiteral("160"), QStringLiteral("-scale-to"), QStringLiteral("2500"),
-             QStringLiteral("-png"), path, prefix}, 64 * 1024, 120000);
+             QStringLiteral("-png"), path, prefix}, 64 * 1024, 120000, DiagnosticPolicy::RasterForReview);
         if (!raster.error.isEmpty())
             return {{}, {}, raster.error};
         for (; start < end; ++start) {
@@ -285,10 +328,12 @@ Parsed readPdf(const QString &path)
                 return {{}, {}, tr("第 %1 页缺少可核对文字。%2 如为纯空白页，可先移除空白页后重试。")
                     .arg(page + 1).arg(recognized.error)};
             }
+            if (imagePages->at(page) && !pages.at(page).trimmed().isEmpty())
+                selectableText.insert(page, pages.at(page));
             pages[page] = recognized.pages.first();
         }
     }
-    return {pages.join(u'\f'), {}, {}, expected, false, needsReview};
+    return {pages.join(u'\f'), {}, {}, expected, false, needsReview, selectableText};
 }
 
 class StreamDecoder : public QStringDecoder
@@ -365,11 +410,13 @@ Parsed read(const Entry &entry, const KnowledgeStore &store)
         return {{}, {}, tr("无法完成临时解析副本。")};
     snapshot.close();
     const QString sha256 = QString::fromLatin1(digest.result().toHex());
-    if (store.hasDocumentSource(entry.label, sha256))
+    if (store.hasDocumentSource(entry.label, sha256, pdf))
         return {{}, sha256, {}, 0, true};
     Parsed document;
     if (pdf) {
         document = readPdf(snapshot.fileName());
+        if (document.error.isEmpty() && document.selectableText.isEmpty() && store.hasDocumentSource(entry.label, sha256))
+            return {{}, sha256, {}, 0, true};
     } else if (office) {
         const auto converted = OfficeDocument::read(snapshot.fileName(), suffix);
         document = {converted.text, {}, converted.error, converted.pages};
@@ -459,21 +506,25 @@ DocumentImport::Result DocumentImport::run(const QString &database, const QStrin
             details.append(tr("《%1》已在库中。").arg(entry.label));
             continue;
         }
+        const bool pdf = format(entry.file) == QStringLiteral("pdf");
         if (!document.reviewPages.isEmpty()) {
-            if (result.reviews.size() == 32 || document.text.size() > 8 * 1024 * 1024
-                || document.text.size() > DocumentImport::TextLimit - reviewCharacters) {
+            qsizetype pendingCharacters = document.text.size();
+            for (const auto &text : document.selectableText)
+                pendingCharacters += text.size();
+            if (result.reviews.size() == 32 || pendingCharacters > 8 * 1024 * 1024
+                || pendingCharacters > DocumentImport::TextLimit - reviewCharacters) {
                 ++result.failed;
                 details.append(tr("《%1》未入库 · 待复核资料超过单批审核上限，请分批。").arg(entry.label));
             } else {
-                reviewCharacters += document.text.size();
+                reviewCharacters += pendingCharacters;
                 result.reviews.append({entry.label, document.hash, document.text.split(u'\f'),
-                                       document.reviewPages, document.pages});
+                                       document.reviewPages, document.pages, document.selectableText, pdf});
                 details.append(tr("《%1》待复核 · 有 %2 页使用 OCR，未写入知识库。")
                     .arg(entry.label).arg(document.reviewPages.size()));
             }
             continue;
         }
-        const auto saved = store.learn(entry.label, document.text, document.pages, document.hash);
+        const auto saved = store.learn(entry.label, document.text, document.pages, document.hash, pdf);
         if (!saved.saved && interrupted())
             break;
         if (!saved.saved) {
@@ -506,7 +557,8 @@ DocumentImport::Result DocumentImport::commitReview(const QString &database, con
     Result result;
     KnowledgeStore store;
     if (store.open(database)) {
-        const auto saved = store.learn(review.label, review.pages.join(u'\f'), review.pagesInSource, review.hash);
+        const auto saved = store.learn(review.label, review.pages.join(u'\f'), review.pagesInSource,
+                                       review.hash, review.pdfImagesChecked);
         if (saved.saved) {
             result.imported = saved.duplicate ? 0 : 1;
             result.duplicates = saved.duplicate ? 1 : 0;

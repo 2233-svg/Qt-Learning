@@ -259,8 +259,31 @@ ScrollView {
                 }
                 Wrapped {
                     visible: root.review.page > 0
-                    text: "对照原文件修正识别草稿。确认本文件全部识别页后才会入库。"
+                    text: root.review.selectableText
+                        ? "本页同时包含可复制文字和图片。请对照原页和下方的原文字层修正 OCR 草稿。确认全部识别页后才会入库。"
+                        : "对照原文件修正识别草稿。确认本文件全部识别页后才会入库。"
                     color: Theme.muted
+                }
+                Wrapped {
+                    visible: !!root.review.selectableText
+                    text: "PDF 原文字层"
+                }
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 96
+                    contentWidth: availableWidth
+                    clip: true
+                    visible: !!root.review.selectableText
+                    ScrollBar.vertical: PaperScrollBar {}
+                    DocumentInput {
+                        text: root.review.selectableText || ""
+                        Accessible.name: "PDF 原文字层"
+                        readOnly: true
+                    }
+                }
+                Wrapped {
+                    visible: !!root.review.selectableText
+                    text: "整页 OCR 草稿"
                 }
                 ScrollView {
                     Layout.fillWidth: true

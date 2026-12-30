@@ -36,9 +36,9 @@ public:
     ~KnowledgeStore();
     bool open(const QString &path);
     bool ready() const;
-    bool hasDocumentSource(const QString &name, const QString &sha256) const;
+    bool hasDocumentSource(const QString &name, const QString &sha256, bool pdfImagesChecked = false) const;
     KnowledgeImport learn(const QString &name, const QString &text, int pages = 0,
-                          const QString &sourceHash = {});
+                          const QString &sourceHash = {}, bool pdfImagesChecked = false);
     QList<KnowledgeBlock> search(const QString &question, int limit,
                                  const QString &model = {}, const QVector<float> &embedding = {}) const;
     QVariantList conflicts() const;
