@@ -258,7 +258,7 @@ std::optional<QList<bool>> pdfImagePages(const QByteArray &listing, int expected
     return pages;
 }
 
-Parsed readPdf(const QString &path)
+Parsed readPdf(const QString &path, const DocumentImport::Progress &progress)
 {
     const auto info = extract(pdfTool(QStringLiteral("pdfinfo")), {path}, 128 * 1024, 30000);
     if (!info.error.isEmpty())
@@ -279,6 +279,7 @@ Parsed readPdf(const QString &path)
     if (!imagePages) {
         return {{}, {}, tr("无法核对 PDF 中的图片页。%1").arg(images.error)};
     }
+    progress(65, tr("正在提取 PDF 文字"));
     const auto raw = extract(pdfTool(QStringLiteral("pdftotext")),
         {QStringLiteral("-enc"), QStringLiteral("UTF-8"), QStringLiteral("-eol"),
          QStringLiteral("unix"), path, QStringLiteral("-")}, ExtractLimit, 5 * 60 * 1000);
@@ -309,6 +310,7 @@ Parsed readPdf(const QString &path)
     const int digits = QString::number(expected).size();
     QHash<int, QString> selectableText;
     for (qsizetype start = 0; start < needsReview.size();) {
+        progress(70 + int(18 * start / needsReview.size()), tr("正在准备 PDF 图片页识别"));
         qsizetype end = start + 1;
         while (end < needsReview.size() && end - start < 12 && needsReview[end] == needsReview[end - 1] + 1)
             ++end;
@@ -316,12 +318,14 @@ Parsed readPdf(const QString &path)
             {QStringLiteral("-f"), QString::number(needsReview[start] + 1), QStringLiteral("-l"),
              QString::number(needsReview[end - 1] + 1), QStringLiteral("-gray"), QStringLiteral("-r"),
              QStringLiteral("160"), QStringLiteral("-scale-to"), QStringLiteral("2500"),
-             QStringLiteral("-png"), path, prefix}, 64 * 1024, 120000, DiagnosticPolicy::RasterForReview);
+             QStringLiteral("-tiff"), QStringLiteral("-tiffcompression"), QStringLiteral("packbits"),
+             path, prefix}, 64 * 1024, 120000, DiagnosticPolicy::RasterForReview);
         if (!raster.error.isEmpty())
             return {{}, {}, raster.error};
         for (; start < end; ++start) {
             const int page = needsReview.at(start);
-            const auto image = prefix + u'-' + QString::number(page + 1).rightJustified(digits, u'0') + QStringLiteral(".png");
+            progress(70 + int(18 * start / needsReview.size()), tr("正在识别 PDF 第 %1 页").arg(page + 1));
+            const auto image = prefix + u'-' + QString::number(page + 1).rightJustified(digits, u'0') + QStringLiteral(".tif");
             const auto recognized = DocumentOcr::read(image);
             QFile::remove(image);
             if (!recognized.error.isEmpty()) {
@@ -343,7 +347,7 @@ public:
     bool complete() const { return !hasError() && state.remainingChars == 0; }
 };
 
-Parsed read(const Entry &entry, const KnowledgeStore &store)
+Parsed read(const Entry &entry, const KnowledgeStore &store, const DocumentImport::Progress &progress)
 {
     const auto &info = entry.file;
     if (info.isSymLink() || info.isJunction())
@@ -377,6 +381,8 @@ Parsed read(const Entry &entry, const KnowledgeStore &store)
         if (!snapshot.open(QIODevice::WriteOnly | QIODevice::NewOnly))
             return {{}, {}, tr("无法创建本地解析副本。")};
     }
+    const qint64 sourceSize = info.size();
+    const QString reading = tr("正在读取");
     qint64 copied = 0;
     while (!input.atEnd() && !interrupted()) {
         const auto buffer = input.read(1024 * 1024);
@@ -399,6 +405,7 @@ Parsed read(const Entry &entry, const KnowledgeStore &store)
             if (decoder->hasError() || text.size() > DocumentImport::TextLimit)
                 return {{}, {}, tr("文字编码不可核对或提取文字超限。")};
         }
+        progress(int(qMin(qint64(55), copied * 55 / sourceSize)), reading);
     }
     if (interrupted())
         return {{}, {}, tr("已取消。")};
@@ -412,9 +419,10 @@ Parsed read(const Entry &entry, const KnowledgeStore &store)
     const QString sha256 = QString::fromLatin1(digest.result().toHex());
     if (store.hasDocumentSource(entry.label, sha256, pdf))
         return {{}, sha256, {}, 0, true};
+    progress(55, image ? tr("正在识别图片文字") : tr("正在解析"));
     Parsed document;
     if (pdf) {
-        document = readPdf(snapshot.fileName());
+        document = readPdf(snapshot.fileName(), progress);
         if (document.error.isEmpty() && document.selectableText.isEmpty() && store.hasDocumentSource(entry.label, sha256))
             return {{}, sha256, {}, 0, true};
     } else if (office) {
@@ -444,7 +452,7 @@ Parsed read(const Entry &entry, const KnowledgeStore &store)
 }
 
 DocumentImport::Result DocumentImport::run(const QString &database, const QStringList &paths,
-                                          const std::function<void(const QString &)> &progress)
+                                          const Progress &progress)
 {
     Result result;
     QList<Entry> entries;
@@ -486,14 +494,22 @@ DocumentImport::Result DocumentImport::run(const QString &database, const QStrin
     }
     QStringList details;
     QElapsedTimer progressClock;
+    int lastPercent = -1;
     qsizetype reviewCharacters = 0;
     for (qsizetype i = 0; i < entries.size() && !interrupted(); ++i) {
         const auto &entry = entries.at(i);
-        if (!progressClock.isValid() || progressClock.elapsed() >= 75) {
-            progress(tr("%1 / %2 · 正在处理《%3》").arg(i + 1).arg(entries.size()).arg(entry.label));
+        const auto reportFile = [&](int filePercent, const QString &stage) {
+            // Give each item an equal share of the batch. Within an item, byte
+            // counts advance reads and milestones advance parsing and writes.
+            const int percent = int((100 * i + filePercent) / entries.size());
+            if (progressClock.isValid() && progressClock.elapsed() < 75 && percent - lastPercent < 5)
+                return;
+            progress(percent, tr("%1 / %2 · %3《%4》").arg(i + 1).arg(entries.size()).arg(stage, entry.label));
+            lastPercent = percent;
             progressClock.start();
-        }
-        const auto document = entry.unavailable.isEmpty() ? read(entry, store) : Parsed{{}, {}, entry.unavailable};
+        };
+        reportFile(0, tr("正在处理"));
+        const auto document = entry.unavailable.isEmpty() ? read(entry, store, reportFile) : Parsed{{}, {}, entry.unavailable};
         if (interrupted())
             break;
         if (!document.error.isEmpty()) {
@@ -524,6 +540,7 @@ DocumentImport::Result DocumentImport::run(const QString &database, const QStrin
             }
             continue;
         }
+        reportFile(90, tr("正在写入知识库"));
         const auto saved = store.learn(entry.label, document.text, document.pages, document.hash, pdf);
         if (!saved.saved && interrupted())
             break;
@@ -549,6 +566,8 @@ DocumentImport::Result DocumentImport::run(const QString &database, const QStrin
         result.report += tr(" 已取消，已完成的文件保留，未完成事务回滚。");
     if (!details.isEmpty())
         result.report += QStringLiteral("\n\n") + details.join(u'\n');
+    if (!result.canceled && !entries.isEmpty())
+        progress(100, tr("本批处理完成"));
     return result;
 }
 

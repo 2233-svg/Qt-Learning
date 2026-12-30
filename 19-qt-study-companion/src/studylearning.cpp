@@ -329,6 +329,7 @@ StudyCompanion::~StudyCompanion()
 
 bool StudyCompanion::importingDocuments() const { return m_documentImportThread != nullptr; }
 QString StudyCompanion::documentImportStatus() const { return m_documentImportStatus; }
+int StudyCompanion::documentImportPercent() const { return m_documentImportPercent; }
 
 QVariantMap StudyCompanion::documentReview() const
 {
@@ -376,6 +377,7 @@ void StudyCompanion::discardDocumentReview()
     if (busy() || m_documentReviews.isEmpty())
         return;
     m_documentImportStatus = tr("已放弃《%1》的 OCR 草稿。").arg(m_documentReviews.takeFirst().label);
+    m_documentImportPercent = -1;
     emit documentImportChanged();
 }
 
@@ -399,6 +401,7 @@ bool StudyCompanion::startDocumentImport(const QVariantList &paths, bool fromCha
         return false;
     if (!m_knowledge.ready()) {
         m_documentImportStatus = tr("本地知识库未就绪，本批没有写入。");
+        m_documentImportPercent = -1;
         emit documentImportChanged();
         if (fromChat)
             showLocalReply(tr("学习所选文档"), m_documentImportStatus);
@@ -417,17 +420,19 @@ bool StudyCompanion::startDocumentImport(const QVariantList &paths, bool fromCha
 }
 
 void StudyCompanion::startDocumentTask(
-    std::function<DocumentImport::Result(const QString &, const std::function<void(const QString &)> &)> work,
+    std::function<DocumentImport::Result(const QString &, const DocumentImport::Progress &)> work,
     bool fromChat, const QString &followup, bool reviewed)
 {
     const QString database = QDir(ProjectData::persistentDataDirectory()).filePath(QStringLiteral("knowledge.sqlite3"));
     const QString character = m_characterId;
     auto result = std::make_shared<DocumentImport::Result>();
     auto *worker = QThread::create([this, database, work = std::move(work), result] {
-        *result = work(database, [this](const QString &status) {
-            QMetaObject::invokeMethod(this, [this, status] {
-                if (m_documentImportThread && !m_documentImportThread->isInterruptionRequested()) {
+        auto *task = QThread::currentThread();
+        *result = work(database, [this, task](int percent, const QString &status) {
+            QMetaObject::invokeMethod(this, [this, task, percent, status] {
+                if (m_documentImportThread == task && !task->isInterruptionRequested()) {
                     m_documentImportStatus = status;
+                    m_documentImportPercent = percent;
                     emit documentImportChanged();
                 }
             }, Qt::QueuedConnection);
@@ -459,6 +464,7 @@ void StudyCompanion::startDocumentTask(
         if (result->imported || !m_embeddingStatus.isEmpty())
             indexMoreEmbeddings();
     });
+    m_documentImportPercent = -1;
     m_documentImportStatus = reviewed ? tr("正在保存复核后的文字…") : tr("正在扫描所选文档…");
     emit documentImportChanged();
     emit busyChanged();

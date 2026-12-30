@@ -22,11 +22,25 @@ namespace
 QString tr(const char *message) { return QCoreApplication::translate("DocumentOcr", message); }
 
 #ifdef STUDY_COMPANION_WINRT_OCR
+using winrt::Windows::Media::Ocr::OcrEngine;
+
 class OcrApartment
 {
 public:
     OcrApartment() { winrt::init_apartment(winrt::apartment_type::multi_threaded); }
     ~OcrApartment() { winrt::uninit_apartment(); }
+};
+
+struct OcrContext {
+    OcrContext()
+    {
+        winrt::check_hresult(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                              IID_PPV_ARGS(factory.put())));
+    }
+
+    OcrApartment apartment;
+    OcrEngine engine = OcrEngine::TryCreateFromUserProfileLanguages();
+    winrt::com_ptr<IWICImagingFactory> factory;
 };
 
 WICBitmapTransformOptions orientation(IWICBitmapFrameDecode &frame)
@@ -62,16 +76,14 @@ DocumentOcr::Result DocumentOcr::read(const QString &file)
 #ifdef STUDY_COMPANION_WINRT_OCR
     using namespace winrt::Windows::Graphics::Imaging;
     using winrt::Windows::Foundation::AsyncStatus;
-    using winrt::Windows::Media::Ocr::OcrEngine;
     using winrt::Windows::Storage::Streams::Buffer;
     try {
-        const OcrApartment apartment;
-        auto engine = OcrEngine::TryCreateFromUserProfileLanguages();
+        // Each import worker can reuse its engine and decoder factory across pages.
+        thread_local const OcrContext context;
+        const auto &engine = context.engine;
+        const auto &factory = context.factory;
         if (!engine)
             return {{}, tr("Windows 本机 OCR 不可用。请在系统设置中安装对应语言的文字识别组件。")};
-        winrt::com_ptr<IWICImagingFactory> factory;
-        winrt::check_hresult(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                                              IID_PPV_ARGS(factory.put())));
         winrt::com_ptr<IWICBitmapDecoder> decoder;
         const auto filename = QDir::toNativeSeparators(file).toStdWString();
         if (FAILED(factory->CreateDecoderFromFilename(filename.c_str(), nullptr, GENERIC_READ,

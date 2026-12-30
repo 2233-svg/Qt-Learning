@@ -8,6 +8,7 @@
 namespace DocumentImport
 {
 constexpr qsizetype TextLimit = 32 * 1024 * 1024;
+using Progress = std::function<void(int percent, const QString &status)>;
 
 struct Review {
     QString label;
@@ -28,7 +29,6 @@ struct Result {
     QList<Review> reviews;
 };
 
-Result run(const QString &database, const QStringList &paths,
-           const std::function<void(const QString &)> &progress);
+Result run(const QString &database, const QStringList &paths, const Progress &progress);
 Result commitReview(const QString &database, const Review &review);
 }

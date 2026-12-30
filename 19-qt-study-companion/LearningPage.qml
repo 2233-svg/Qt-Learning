@@ -20,6 +20,7 @@ ScrollView {
     property bool evidenceVisible: false
     property bool patchesVisible: false
     readonly property bool importing: companion.importingDocuments
+    readonly property int importPercent: companion.documentImportPercent
     readonly property var review: companion.documentReview
     contentWidth: availableWidth
     clip: true
@@ -195,14 +196,17 @@ ScrollView {
                 }
                 RowLayout {
                     Layout.fillWidth: true
-                    visible: root.importing
+                    visible: root.importing || root.importPercent === 100
                     PaperNotice {
                         Layout.fillWidth: true
-                        text: root.companion.documentImportStatus
-                        stateName: "busy"
+                        text: root.importPercent === 100 ? "本批处理完成 · 100%"
+                            : (root.importPercent >= 0 ? "预计进度 " + root.importPercent + "% · " : "")
+                                + root.companion.documentImportStatus
+                        stateName: root.importing ? "busy" : "neutral"
                     }
                     PaperButton {
                         text: "取消导入"
+                        visible: root.importing
                         onClicked: root.companion.cancelDocumentImport()
                     }
                 }
