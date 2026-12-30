@@ -12,6 +12,7 @@
 #include <QNetworkRequest>
 #include <QRegularExpression>
 #include <QSet>
+#include <QTemporaryDir>
 #include <QThread>
 
 #include <algorithm>
@@ -147,6 +148,9 @@ void StudyCompanion::initializeKnowledge()
     m_embeddingNetwork.setProxy(QNetworkProxy::NoProxy);
     if (!directory.isEmpty())
         m_knowledge.open(QDir(directory).filePath(QStringLiteral("knowledge.sqlite3")));
+    m_documentReviewSaveTimer.setSingleShot(true);
+    m_documentReviewSaveTimer.setInterval(450);
+    connect(&m_documentReviewSaveTimer, &QTimer::timeout, this, [this] { flushDocumentReviewEdits(); });
     if (m_knowledge.ready()) {
         if (!reloadDocumentReviews()) {
             m_documentImportStatus = tr("无法读取已保存的 OCR 草稿，请检查知识库后重启桌宠。");
@@ -328,6 +332,10 @@ QString StudyCompanion::learnDocumentText(const QString &name, const QString &te
 
 StudyCompanion::~StudyCompanion()
 {
+    if (m_documentPreviewThread) {
+        m_documentPreviewThread->requestInterruption();
+        m_documentPreviewThread->wait();
+    }
     if (m_keywordExtractionThread) {
         m_keywordExtractionThread->requestInterruption();
         m_keywordExtractionThread->wait();
@@ -344,6 +352,7 @@ StudyCompanion::~StudyCompanion()
         m_documentImportThread->requestInterruption();
         m_documentImportThread->wait();
     }
+    flushDocumentReviewEdits();
     if (m_chatDatabase.isOpen() && (!m_pendingChatEntries.isEmpty() || m_removedChatSequence >= 0))
         saveConversation(m_characterId);
     m_chatDatabase = {};
@@ -430,17 +439,56 @@ bool StudyCompanion::reloadDocumentReviews()
 {
     auto reviews = m_knowledge.documentReviews();
     m_documentReviewsUnavailable = !reviews;
-    if (reviews)
+    if (reviews) {
         m_documentReviews = std::move(*reviews);
+        if (activeDocumentReviewIndex() < 0)
+            m_activeDocumentReviewId = m_documentReviews.isEmpty() ? 0 : m_documentReviews.first().id;
+    }
     return !m_documentReviewsUnavailable;
+}
+
+qsizetype StudyCompanion::activeDocumentReviewIndex() const
+{
+    const auto found = std::find_if(m_documentReviews.cbegin(), m_documentReviews.cend(),
+        [this](const auto &review) { return review.id == m_activeDocumentReviewId; });
+    return found == m_documentReviews.cend() ? -1 : found - m_documentReviews.cbegin();
+}
+
+QVariantList StudyCompanion::documentReviewQueue() const
+{
+    QVariantList drafts;
+    for (const auto &review : m_documentReviews) {
+        const auto label = review.checks.isEmpty() ? tr("%1 · 等待保存").arg(review.label)
+            : tr("%1 · %2 页待复核").arg(review.label).arg(review.checks.size());
+        drafts.append(QVariantMap{{QStringLiteral("id"), QString::number(review.id)}, {QStringLiteral("label"), label}});
+    }
+    return drafts;
+}
+
+void StudyCompanion::selectDocumentReview(const QString &id)
+{
+    if (busy() || id == QString::number(m_activeDocumentReviewId) || !flushDocumentReviewEdits())
+        return;
+    for (const auto &review : std::as_const(m_documentReviews)) {
+        if (QString::number(review.id) == id) {
+            m_activeDocumentReviewId = review.id;
+            emit documentImportChanged();
+            return;
+        }
+    }
 }
 
 QVariantMap StudyCompanion::documentReview() const
 {
-    if (m_documentReviews.isEmpty())
+    const auto index = activeDocumentReviewIndex();
+    if (index < 0)
         return {};
-    const auto &review = m_documentReviews.first();
+    const auto &review = m_documentReviews.at(index);
     const int page = review.checks.isEmpty() ? -1 : review.checks.first();
+    const auto usable = std::count_if(review.pages.cbegin(), review.pages.cend(),
+        [](const QString &text) { return !text.trimmed().isEmpty(); });
+    const auto pendingWithText = std::count_if(review.checks.cbegin(), review.checks.cend(),
+        [&review](int index) { return !review.pages.at(index).trimmed().isEmpty(); });
     QVariantList pendingPages;
     pendingPages.reserve(review.checks.size());
     for (const int pending : review.checks)
@@ -450,32 +498,122 @@ QVariantMap StudyCompanion::documentReview() const
         {QStringLiteral("pendingPages"), pendingPages},
         {QStringLiteral("text"), page < 0 ? QString() : review.pages.value(page)},
         {QStringLiteral("selectableText"), review.selectableText.value(page)},
+        {QStringLiteral("pdf"), review.pdfImagesChecked},
+        {QStringLiteral("confirmed"), usable - pendingWithText},
         {QStringLiteral("remaining"), review.checks.size()}, {QStringLiteral("files"), m_documentReviews.size()}};
 }
 
 QVariantList StudyCompanion::documentReviewBatch(const QString &id, int startPage, int count) const
 {
-    if (m_documentReviews.isEmpty() || startPage < 1 || count < 1)
+    const auto index = activeDocumentReviewIndex();
+    if (index < 0 || startPage < 1 || count < 1)
         return {};
-    const auto &review = m_documentReviews.first();
+    const auto &review = m_documentReviews.at(index);
     if (QString::number(review.id) != id)
         return {};
     QVariantList batch;
     const int limit = qMin(count, 50);
     auto pending = std::lower_bound(review.checks.cbegin(), review.checks.cend(), startPage - 1);
     for (; pending != review.checks.cend() && batch.size() < limit; ++pending) {
+        const auto edit = review.edits.constFind(*pending);
         batch.append(QVariantMap{{QStringLiteral("page"), *pending + 1},
-            {QStringLiteral("text"), review.pages.at(*pending)},
+            {QStringLiteral("text"), edit == review.edits.cend() ? review.pages.at(*pending) : edit->text},
+            {QStringLiteral("deferred"), edit != review.edits.cend() && edit->deferred},
             {QStringLiteral("selectableText"), review.selectableText.value(*pending)}});
     }
     return batch;
 }
 
+bool StudyCompanion::editDocumentReviewPage(const QString &id, int number, const QString &text, bool deferred)
+{
+    const auto index = activeDocumentReviewIndex();
+    if (busy() || index < 0)
+        return false;
+    auto &review = m_documentReviews[index];
+    if (QString::number(review.id) != id || number < 1 || number > review.pages.size()
+        || !std::binary_search(review.checks.cbegin(), review.checks.cend(), number - 1)
+        || text.size() > DocumentImport::TextLimit || text.contains(u'\f') || text.contains(QChar::Null))
+        return false;
+    const DocumentImport::ReviewEdit edit{text, deferred};
+    review.edits.insert(number - 1, edit);
+    m_dirtyDocumentReviewEdits.insert(number - 1, edit);
+    m_documentReviewSaveTimer.start();
+    return true;
+}
+
+bool StudyCompanion::flushDocumentReviewEdits()
+{
+    m_documentReviewSaveTimer.stop();
+    if (m_dirtyDocumentReviewEdits.isEmpty())
+        return true;
+    const bool saved = m_knowledge.saveDocumentReviewEdits(m_activeDocumentReviewId, m_dirtyDocumentReviewEdits);
+    if (saved)
+        m_dirtyDocumentReviewEdits.clear();
+    const auto error = saved ? QString() : tr("未能续存复核修改。请保留窗口，修改后重试。");
+    if (m_documentReviewSaveError != error) {
+        m_documentReviewSaveError = error;
+        emit documentReviewSaveChanged();
+    }
+    return saved;
+}
+
+void StudyCompanion::requestDocumentPreview(const QString &id, int page, const QUrl &file)
+{
+    const auto index = activeDocumentReviewIndex();
+    if (m_documentPreviewThread || index < 0)
+        return;
+    const auto &review = m_documentReviews.at(index);
+    if (id != QString::number(review.id) || !review.pdfImagesChecked || page < 1 || page > review.pages.size()
+        || (!file.isEmpty() && !file.isLocalFile()))
+        return;
+    const auto path = file.isEmpty() ? review.sourcePath : file.toLocalFile();
+    m_documentPreview = {{QStringLiteral("id"), id}, {QStringLiteral("page"), page}};
+    if (path.isEmpty()) {
+        m_documentPreview.insert(QStringLiteral("error"), tr("请先选择生成此草稿的原 PDF。"));
+        emit documentPreviewChanged();
+        return;
+    }
+
+    const auto cacheKey = id + u'\n' + review.hash + u'\n' + path;
+    if (m_documentPreviewKey != cacheKey || !m_documentPreviewDirectory) {
+        m_documentPreviewDirectory = std::make_shared<QTemporaryDir>();
+        m_documentPreviewKey = cacheKey;
+    }
+    const auto result = std::make_shared<DocumentImport::PagePreview>();
+    auto *worker = QThread::create([result, path, hash = review.hash, page, directory = m_documentPreviewDirectory] {
+        *result = DocumentImport::previewPdf(path, hash, page, *directory);
+    });
+    m_documentPreviewThread = worker;
+    worker->setParent(this);
+    m_documentPreview.insert(QStringLiteral("loading"), true);
+    connect(worker, &QThread::finished, this, [this, worker, result, id, path] {
+        m_documentPreviewThread = nullptr;
+        worker->deleteLater();
+        m_documentPreview.remove(QStringLiteral("loading"));
+        if (!result->image.isEmpty()) {
+            m_documentPreview.insert(QStringLiteral("image"), QUrl::fromLocalFile(result->image));
+            const auto index = activeDocumentReviewIndex();
+            if (index >= 0) {
+                auto &review = m_documentReviews[index];
+                if (QString::number(review.id) == id && review.sourcePath != path
+                    && m_knowledge.setDocumentReviewSource(review.id, path))
+                    review.sourcePath = path;
+            }
+        } else {
+            m_documentPreview.insert(QStringLiteral("error"), result->error);
+        }
+        emit documentPreviewChanged();
+    });
+    emit documentPreviewChanged();
+    worker->start();
+}
+
 bool StudyCompanion::confirmDocumentReviewBatch(const QString &id, const QVariantList &pages)
 {
-    if (busy() || m_documentReviews.isEmpty() || pages.isEmpty() || pages.size() > 50)
+    const auto index = activeDocumentReviewIndex();
+    if (busy() || index < 0 || pages.isEmpty() || pages.size() > 50 || !flushDocumentReviewEdits())
         return false;
-    auto &review = m_documentReviews.first();
+    auto &review = m_documentReviews[index];
     if (QString::number(review.id) != id)
         return false;
 
@@ -508,6 +646,7 @@ bool StudyCompanion::confirmDocumentReviewBatch(const QString &id, const QVarian
     for (auto page = verified.cbegin(); page != verified.cend(); ++page) {
         review.pages[page.key()] = page.value();
         review.selectableText.remove(page.key());
+        review.edits.remove(page.key());
     }
     review.checks.removeIf([&](int page) { return verified.contains(page); });
     if (review.checks.isEmpty())
@@ -519,9 +658,10 @@ bool StudyCompanion::confirmDocumentReviewBatch(const QString &id, const QVarian
 
 void StudyCompanion::confirmDocumentReview(const QString &verifiedText)
 {
-    if (busy() || m_documentReviews.isEmpty())
+    const auto index = activeDocumentReviewIndex();
+    if (busy() || index < 0)
         return;
-    const auto &review = m_documentReviews.first();
+    const auto &review = m_documentReviews.at(index);
     if (!review.checks.isEmpty()) {
         confirmDocumentReviewBatch(QString::number(review.id),
             {QVariantMap{{QStringLiteral("page"), review.checks.first() + 1},
@@ -533,15 +673,22 @@ void StudyCompanion::confirmDocumentReview(const QString &verifiedText)
     }, false, {}, true);
 }
 
-void StudyCompanion::discardDocumentReview()
+void StudyCompanion::discardDocumentReview(const QString &id)
 {
-    if (busy() || m_documentReviews.isEmpty())
+    const auto index = activeDocumentReviewIndex();
+    if (busy() || index < 0 || id != QString::number(m_activeDocumentReviewId))
         return;
-    const auto &review = m_documentReviews.first();
-    m_documentImportStatus = m_knowledge.discardDocumentReview(review.id)
-        ? tr("已放弃《%1》的 OCR 草稿。").arg(review.label)
-        : tr("无法移除此 OCR 草稿。请检查知识库后重试。");
-    reloadDocumentReviews();
+    const auto &review = m_documentReviews.at(index);
+    if (m_knowledge.discardDocumentReview(review.id)) {
+        m_documentImportStatus = tr("已放弃《%1》的 OCR 草稿。").arg(review.label);
+        m_dirtyDocumentReviewEdits.clear();
+        m_documentReviewSaveTimer.stop();
+        m_documentReviewSaveError.clear();
+        emit documentReviewSaveChanged();
+        reloadDocumentReviews();
+    } else {
+        m_documentImportStatus = tr("无法移除此 OCR 草稿。请检查知识库后重试。");
+    }
     m_documentImportPercent = -1;
     emit documentImportChanged();
 }
@@ -562,7 +709,7 @@ bool StudyCompanion::learnDocumentFiles(const QVariantList &paths)
 
 bool StudyCompanion::startDocumentImport(const QVariantList &paths, bool fromChat, const QString &followup)
 {
-    if (busy() || paths.isEmpty() || !m_documentReviews.isEmpty())
+    if (busy() || paths.isEmpty() || !flushDocumentReviewEdits())
         return false;
     if (!m_knowledge.ready()) {
         m_documentImportStatus = tr("本地知识库未就绪，本批没有写入。");
@@ -574,10 +721,6 @@ bool StudyCompanion::startDocumentImport(const QVariantList &paths, bool fromCha
     }
     if (m_documentReviewsUnavailable && !reloadDocumentReviews()) {
         m_documentImportStatus = tr("无法读取已保存的 OCR 草稿，本次未开始导入。");
-        emit documentImportChanged();
-        return false;
-    }
-    if (!m_documentReviews.isEmpty()) {
         emit documentImportChanged();
         return false;
     }

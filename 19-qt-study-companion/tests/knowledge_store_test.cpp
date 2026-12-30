@@ -36,6 +36,7 @@ class KnowledgeStoreTest : public QObject
 private slots:
     void resumesOcrAfterReopenAndRecoversFromWriteFailure();
     void confirmsOcrBatchesOutOfOrderAndRollsBackOnFailure();
+    void savesPendingOcrEditsAndSourceWithoutConfirming();
     void searchFindsShortTermsAndSemanticMatches();
     void conflictLookupUsesOnlyReturnedBlocks();
     void searchWithLargeCollection();
@@ -215,6 +216,60 @@ void KnowledgeStoreTest::confirmsOcrBatchesOutOfOrderAndRollsBackOnFailure()
         const auto blocks = store.search(QStringLiteral("FIVEPAGE193"), 4);
         QVERIFY(!blocks.isEmpty());
         QCOMPARE(blocks.first().page, 5);
+    }
+}
+
+void KnowledgeStoreTest::savesPendingOcrEditsAndSourceWithoutConfirming()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("knowledge.sqlite3"));
+    const auto source = directory.filePath(QStringLiteral("原文件.pdf"));
+    const DocumentImport::Review first{QStringLiteral("one.pdf"), QString(64, u'f'),
+        {QStringLiteral("first draft"), QStringLiteral("second draft")}, {0, 1}, 2, {}, true, 0, source};
+    const DocumentImport::Review other{QStringLiteral("two.pdf"), QString(64, u'c'),
+        {QStringLiteral("another review")}, {0}, 1, {}, true};
+    qint64 id = 0;
+    {
+        KnowledgeStore store;
+        QVERIFY(store.open(path));
+        QVERIFY(store.addDocumentReview(first));
+        QVERIFY(store.addDocumentReview(other));
+        QVERIFY(store.hasDocumentReview(first.label, first.hash));
+        QVERIFY(!store.hasDocumentReview(first.label, other.hash));
+        const auto reviews = store.documentReviews();
+        QVERIFY(reviews && reviews->size() == 2);
+        id = reviews->first().id;
+        QVERIFY(store.saveDocumentReviewEdits(id, {{0, {QStringLiteral("still editing"), true}}, {1, {{}, false}}}));
+        QVERIFY(!store.saveDocumentReviewEdits(id, {{0, {QStringLiteral("must roll back"), false}}, {5, {{}, false}}}));
+    }
+    {
+        KnowledgeStore store;
+        QVERIFY(store.open(path));
+        const auto reviews = store.documentReviews();
+        QVERIFY(reviews && reviews->size() == 2);
+        const auto &draft = reviews->first();
+        QCOMPARE(draft.sourcePath, source);
+        QCOMPARE(draft.checks, (QList<int>{0, 1}));
+        QCOMPARE(draft.pages, first.pages);
+        QCOMPARE(draft.edits.value(0).text, QStringLiteral("still editing"));
+        QVERIFY(draft.edits.value(0).deferred);
+        QVERIFY(draft.edits.contains(1) && draft.edits.value(1).text.isEmpty());
+        QVERIFY(reviews->last().edits.isEmpty());
+        QVERIFY(store.confirmDocumentReviewPages(id, {{0, QStringLiteral("verified first")}}));
+        const auto confirmed = store.documentReviews();
+        QVERIFY(confirmed && !confirmed->first().edits.contains(0) && confirmed->first().edits.contains(1));
+        QVERIFY(store.discardDocumentReview(id));
+        QVERIFY(store.hasDocumentReview(other.label, other.hash));
+        QVERIFY(!store.hasDocumentReview(first.label, first.hash));
+        FixtureDatabase reader(path);
+        QVERIFY(reader.db.open());
+        for (const auto &table : {QStringLiteral("document_review_sources"), QStringLiteral("document_review_edits")}) {
+            QSqlQuery query(reader.db);
+            QVERIFY(query.exec(QStringLiteral("SELECT COUNT(*) FROM ") + table));
+            QVERIFY(query.next());
+            QCOMPARE(query.value(0).toInt(), 0);
+        }
     }
 }
 

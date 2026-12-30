@@ -20,8 +20,10 @@
 #include <QWindow>
 #include <QImage>
 #include <QtQml/qqmlregistration.h>
+#include <memory>
 
 class QThread;
+class QTemporaryDir;
 
 class StudyCompanion : public QObject
 {
@@ -107,6 +109,9 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString documentImportStatus READ documentImportStatus NOTIFY documentImportChanged)
     Q_PROPERTY(int documentImportPercent READ documentImportPercent NOTIFY documentImportChanged)
     Q_PROPERTY(QVariantMap documentReview READ documentReview NOTIFY documentImportChanged)
+    Q_PROPERTY(QVariantList documentReviewQueue READ documentReviewQueue NOTIFY documentImportChanged)
+    Q_PROPERTY(QVariantMap documentPreview READ documentPreview NOTIFY documentPreviewChanged)
+    Q_PROPERTY(QString documentReviewSaveError READ documentReviewSaveError NOTIFY documentReviewSaveChanged)
     Q_PROPERTY(bool knowledgeQueryPending READ knowledgeQueryPending NOTIFY busyChanged)
     Q_PROPERTY(QVariantMap growthProfile READ growthProfile NOTIFY knowledgeChanged)
     Q_PROPERTY(QVariantList knowledgeConflicts READ knowledgeConflicts NOTIFY knowledgeChanged)
@@ -248,10 +253,16 @@ public:
     QString documentImportStatus() const;
     int documentImportPercent() const;
     QVariantMap documentReview() const;
+    QVariantList documentReviewQueue() const;
+    QVariantMap documentPreview() const { return m_documentPreview; }
+    QString documentReviewSaveError() const { return m_documentReviewSaveError; }
+    Q_INVOKABLE void selectDocumentReview(const QString &id);
     Q_INVOKABLE QVariantList documentReviewBatch(const QString &id, int startPage, int count) const;
+    Q_INVOKABLE bool editDocumentReviewPage(const QString &id, int page, const QString &text, bool deferred);
+    Q_INVOKABLE void requestDocumentPreview(const QString &id, int page, const QUrl &file);
     Q_INVOKABLE bool confirmDocumentReviewBatch(const QString &id, const QVariantList &pages);
     Q_INVOKABLE void confirmDocumentReview(const QString &verifiedText);
-    Q_INVOKABLE void discardDocumentReview();
+    Q_INVOKABLE void discardDocumentReview(const QString &id);
     Q_INVOKABLE bool learnDocumentFiles(const QVariantList &paths);
     Q_INVOKABLE void cancelDocumentImport();
     Q_INVOKABLE bool learnChatAttachments(const QVariantList &paths, const QString &request);
@@ -313,6 +324,8 @@ public:
 
 signals:
     void documentImportChanged();
+    void documentPreviewChanged();
+    void documentReviewSaveChanged();
     void knowledgeChanged();
     void knowledgeAnswerReady(const QString &answer);
     void localTaskFeedback(const QString &kind, const QString &outcome);
@@ -358,6 +371,8 @@ private:
                            bool fromChat, const QString &followup, bool reviewed = false);
     void initializeKnowledge();
     bool reloadDocumentReviews();
+    qsizetype activeDocumentReviewIndex() const;
+    bool flushDocumentReviewEdits();
     QVariantMap callLearningTool(const QString &name, const QVariantMap &arguments = {});
     void refreshLearningSuggestion();
     void observeLearningInteraction(const QString &input);
@@ -411,6 +426,14 @@ private:
     int m_documentImportPercent = -1;
     QList<DocumentImport::Review> m_documentReviews;
     bool m_documentReviewsUnavailable = false;
+    qint64 m_activeDocumentReviewId = 0;
+    QHash<int, DocumentImport::ReviewEdit> m_dirtyDocumentReviewEdits;
+    QTimer m_documentReviewSaveTimer;
+    QString m_documentReviewSaveError;
+    QThread *m_documentPreviewThread = nullptr;
+    QVariantMap m_documentPreview;
+    QString m_documentPreviewKey;
+    std::shared_ptr<QTemporaryDir> m_documentPreviewDirectory;
     QNetworkAccessManager m_embeddingNetwork;
     LocalEmbeddings m_bundledEmbeddings;
     QPointer<QNetworkReply> m_knowledgeReply;

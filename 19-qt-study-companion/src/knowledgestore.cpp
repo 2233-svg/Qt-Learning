@@ -271,6 +271,11 @@ bool KnowledgeStore::open(const QString &path, bool readOnly)
                        "REFERENCES document_reviews DEFERRABLE INITIALLY DEFERRED,"
                        "page_index INTEGER NOT NULL,body TEXT NOT NULL,reference_text TEXT,needs_review INTEGER NOT NULL,"
                        "PRIMARY KEY(review_id,page_index)) WITHOUT ROWID"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS document_review_edits(review_id INTEGER NOT NULL,"
+                       "page_index INTEGER NOT NULL,text TEXT NOT NULL,deferred INTEGER NOT NULL,"
+                       "PRIMARY KEY(review_id,page_index)) WITHOUT ROWID"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS document_review_sources(review_id INTEGER PRIMARY KEY,"
+                       "path TEXT NOT NULL)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS conflicts(id INTEGER PRIMARY KEY,old_block INTEGER,new_block INTEGER,"
                        "preferred INTEGER,created TEXT,UNIQUE(old_block,new_block))"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS conflicts_new_block ON conflicts(new_block)"),
@@ -558,8 +563,11 @@ std::optional<QList<DocumentImport::Review>> KnowledgeStore::documentReviews() c
     QSqlQuery query(m_db);
     query.setForwardOnly(true);
     if (!m_ready || !query.exec(QStringLiteral("SELECT r.id,r.label,r.sha256,r.pages,r.pdf_images_checked,"
-            "p.page_index,p.body,p.reference_text,p.needs_review FROM document_reviews r "
-            "LEFT JOIN document_review_pages p ON p.review_id=r.id ORDER BY r.id,p.page_index")))
+            "p.page_index,p.body,p.reference_text,p.needs_review,s.path,e.text,e.deferred FROM document_reviews r "
+            "LEFT JOIN document_review_pages p ON p.review_id=r.id "
+            "LEFT JOIN document_review_sources s ON s.review_id=r.id "
+            "LEFT JOIN document_review_edits e ON e.review_id=p.review_id AND e.page_index=p.page_index "
+            "ORDER BY r.id,p.page_index")))
         return std::nullopt;
 
     QList<DocumentImport::Review> reviews;
@@ -569,7 +577,7 @@ std::optional<QList<DocumentImport::Review>> KnowledgeStore::documentReviews() c
         const qint64 id = query.value(0).toLongLong();
         if (reviews.isEmpty() || reviews.last().id != id) {
             reviews.append({query.value(1).toString(), query.value(2).toString(), {}, {},
-                            query.value(3).toInt(), {}, query.value(4).toBool(), id});
+                            query.value(3).toInt(), {}, query.value(4).toBool(), id, query.value(9).toString()});
         }
         auto &review = reviews.last();
         const int page = query.value(5).toInt();
@@ -578,8 +586,11 @@ std::optional<QList<DocumentImport::Review>> KnowledgeStore::documentReviews() c
         review.pages.append(query.value(6).toString());
         if (!query.isNull(7))
             review.selectableText.insert(page, query.value(7).toString());
-        if (query.value(8).toBool())
+        if (query.value(8).toBool()) {
             review.checks.append(page);
+            if (!query.isNull(10))
+                review.edits.insert(page, {query.value(10).toString(), query.value(11).toBool()});
+        }
     }
     for (const auto &review : reviews) {
         if (review.pages.size() != qMax(1, review.pagesInSource))
@@ -609,6 +620,8 @@ bool KnowledgeStore::addDocumentReview(const DocumentImport::Review &review)
         return fail();
     const qint64 id = header.lastInsertId().toLongLong();
     header.finish();
+    if (!review.sourcePath.isEmpty() && !setDocumentReviewSource(id, review.sourcePath))
+        return fail();
     auto check = review.checks.cbegin();
     for (int index = 0; index < review.pages.size(); ++index) {
         const bool needsReview = check != review.checks.cend() && *check == index;
@@ -625,6 +638,46 @@ bool KnowledgeStore::addDocumentReview(const DocumentImport::Review &review)
         page.finish();
     }
     return check == review.checks.cend() && m_db.commit() ? true : fail();
+}
+
+bool KnowledgeStore::hasDocumentReview(const QString &name, const QString &hash) const
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || !query.prepare(QStringLiteral("SELECT 1 FROM document_reviews WHERE label=? AND sha256=?")))
+        return false;
+    query.addBindValue(name);
+    query.addBindValue(hash);
+    return query.exec() && query.next();
+}
+
+bool KnowledgeStore::setDocumentReviewSource(qint64 id, const QString &path)
+{
+    return m_ready && exec(m_db, QStringLiteral("INSERT OR REPLACE INTO document_review_sources "
+        "SELECT id,? FROM document_reviews WHERE id=?"), {path, id});
+}
+
+bool KnowledgeStore::saveDocumentReviewEdits(qint64 id, const QHash<int, DocumentImport::ReviewEdit> &edits)
+{
+    if (!m_ready || edits.isEmpty() || !m_db.transaction())
+        return false;
+    const auto fail = [this] { m_db.rollback(); return false; };
+    QSqlQuery query(m_db);
+    if (!query.prepare(QStringLiteral("INSERT OR REPLACE INTO document_review_edits "
+            "SELECT review_id,page_index,?,? FROM document_review_pages "
+            "WHERE review_id=? AND page_index=? AND needs_review=1")))
+        return fail();
+    for (auto edit = edits.cbegin(); edit != edits.cend(); ++edit) {
+        query.bindValue(0, edit->text.isNull() ? QStringLiteral("") : edit->text);
+        query.bindValue(1, edit->deferred);
+        query.bindValue(2, id);
+        query.bindValue(3, edit.key());
+        if (!query.exec() || query.numRowsAffected() != 1) {
+            query.finish();
+            return fail();
+        }
+        query.finish();
+    }
+    return m_db.commit() ? true : fail();
 }
 
 bool KnowledgeStore::confirmDocumentReviewPage(qint64 id, int page, const QString &text)
@@ -659,6 +712,9 @@ bool KnowledgeStore::saveDocumentReviewPages(qint64 id, const QHash<int, QString
             return fail();
         }
         query.finish();
+        if (!exec(m_db, QStringLiteral("DELETE FROM document_review_edits WHERE review_id=? AND page_index=?"),
+                  {id, page.key()}))
+            return fail();
     }
     return m_db.commit() ? true : fail();
 }
@@ -675,7 +731,9 @@ bool KnowledgeStore::removeDocumentReview(qint64 id, bool confirmedOnly)
     if (!query.exec() || query.numRowsAffected() != 1)
         return false;
     query.finish();
-    return exec(m_db, QStringLiteral("DELETE FROM document_review_pages WHERE review_id=?"), {id});
+    return exec(m_db, QStringLiteral("DELETE FROM document_review_pages WHERE review_id=?"), {id})
+        && exec(m_db, QStringLiteral("DELETE FROM document_review_edits WHERE review_id=?"), {id})
+        && exec(m_db, QStringLiteral("DELETE FROM document_review_sources WHERE review_id=?"), {id});
 }
 
 bool KnowledgeStore::discardDocumentReview(qint64 id)

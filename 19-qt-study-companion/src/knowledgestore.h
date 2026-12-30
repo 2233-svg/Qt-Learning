@@ -44,6 +44,9 @@ public:
     bool hasDocumentSource(const QString &name, const QString &sha256, bool pdfImagesChecked = false) const;
     std::optional<QList<DocumentImport::Review>> documentReviews() const;
     bool addDocumentReview(const DocumentImport::Review &review);
+    bool hasDocumentReview(const QString &name, const QString &hash) const;
+    bool saveDocumentReviewEdits(qint64 id, const QHash<int, DocumentImport::ReviewEdit> &edits);
+    bool setDocumentReviewSource(qint64 id, const QString &path);
     bool confirmDocumentReviewPage(qint64 id, int page, const QString &text);
     bool confirmDocumentReviewPages(qint64 id, const QHash<int, QString> &pages);
     bool discardDocumentReview(qint64 id);

@@ -1,7 +1,9 @@
 #include "documentimport.h"
 #include "knowledgestore.h"
 
+#include <QCryptographicHash>
 #include <QFile>
+#include <QImage>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -53,6 +55,7 @@ private slots:
     void preservesPageAfterBlank_data();
     void preservesPageAfterBlank();
     void nonBlankPageIsNotSkipped();
+    void previewRequiresTheMatchingPdfAndRendersOriginalPage();
 };
 
 void DocumentImportTest::initTestCase()
@@ -115,6 +118,33 @@ void DocumentImportTest::nonBlankPageIsNotSkipped()
         QVERIFY(reviews && reviews->size() == 1);
         QCOMPARE(reviews->first().checks, QList<int>{1});
     }
+}
+
+void DocumentImportTest::previewRequiresTheMatchingPdfAndRendersOriginalPage()
+{
+    QTemporaryDir directory;
+    QTemporaryDir snapshots;
+    QVERIFY(directory.isValid() && snapshots.isValid());
+    const auto marked = directory.filePath(QStringLiteral("marked.pdf"));
+    const auto blank = directory.filePath(QStringLiteral("blank.pdf"));
+    QVERIFY(writePdf(marked, true, true));
+    QVERIFY(writePdf(blank, true, false));
+    QFile input(marked);
+    QVERIFY(input.open(QIODevice::ReadOnly));
+    const auto hash = QString::fromLatin1(QCryptographicHash::hash(input.readAll(), QCryptographicHash::Sha256).toHex());
+    input.close();
+
+    const auto wrong = DocumentImport::previewPdf(blank, hash, 2, snapshots);
+    QVERIFY(wrong.image.isEmpty() && !wrong.error.isEmpty());
+    QVERIFY(!QFile::exists(snapshots.filePath(QStringLiteral("source.pdf"))));
+    const auto page = DocumentImport::previewPdf(marked, hash, 2, snapshots);
+    QVERIFY2(page.error.isEmpty(), qPrintable(page.error));
+    const QImage image(page.image);
+    QVERIFY(!image.isNull());
+    QVERIFY(image.pixelColor(image.width() * 51 / 500, image.height() * 549 / 700).red() < 160);
+    const auto first = DocumentImport::previewPdf(marked, hash, 1, snapshots);
+    QVERIFY(!first.image.isEmpty() && first.image != page.image);
+    QVERIFY(!DocumentImport::previewPdf(marked, hash, 4, snapshots).error.isEmpty());
 }
 
 QTEST_MAIN(DocumentImportTest)

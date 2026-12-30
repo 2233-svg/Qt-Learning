@@ -200,12 +200,12 @@ ScrollView {
                     PaperButton {
                         text: "导入文档"
                         primary: true
-                        enabled: root.companion.knowledgeReady && !root.companion.busy && !root.review.name
+                        enabled: root.companion.knowledgeReady && !root.companion.busy
                         onClicked: documentPicker.open()
                     }
                     PaperButton {
                         text: "导入文件夹"
-                        enabled: root.companion.knowledgeReady && !root.companion.busy && !root.review.name
+                        enabled: root.companion.knowledgeReady && !root.companion.busy
                         onClicked: folderPicker.open()
                     }
                     PaperButton {
@@ -279,8 +279,9 @@ ScrollView {
             property int startPage: 1
             property int batchSize: 10
             property var edits: ({})
-            property var deferred: []
+            property var deferred: ({})
             property string notice: ""
+            property int previewPage: 0
             readonly property string draftId: root.review.id || ""
             readonly property var pending: root.review.pendingPages || []
             readonly property int batchStart: {
@@ -289,19 +290,22 @@ ScrollView {
             }
             readonly property var batch: pending.length
                 ? root.companion.documentReviewBatch(draftId, pending[batchStart], batchSize) : []
-            readonly property var selectedPages: batch.filter(entry => !deferred.includes(entry.page))
+            readonly property var selectedPages: batch.filter(entry => !isDeferred(entry))
             readonly property bool usable: !root.companion.busy && pending.length > 0
 
             onDraftIdChanged: {
                 startPage = 1
                 edits = ({})
-                deferred = []
+                deferred = ({})
+                previewPage = 0
                 notice = ""
             }
 
             onBatchChanged: {
                 if (reviewScroll.contentItem)
                     reviewScroll.contentItem.contentY = 0
+                if (!batch.some(entry => entry.page === previewPage))
+                    previewPage = 0
             }
 
             function moveBatch(offset) {
@@ -316,6 +320,23 @@ ScrollView {
                 } else {
                     notice = "第 " + number + " 页当前无需复核。"
                 }
+            }
+
+            function isDeferred(entry) {
+                return deferred[entry.page] ?? entry.deferred
+            }
+
+            function showPreview(page) {
+                previewPage = page
+                root.companion.requestDocumentPreview(draftId, page, "")
+            }
+
+            function stepPreview(page, offset) {
+                const index = pending.indexOf(page) + offset
+                if (index < 0 || index >= pending.length)
+                    return
+                startPage = pending[index]
+                showPreview(startPage)
             }
 
             function confirmBatch() {
@@ -334,10 +355,76 @@ ScrollView {
                     return
                 }
                 if (draftId === id) {
-                    for (const entry of pages)
+                    const remainingDeferred = Object.assign({}, deferred)
+                    for (const entry of pages) {
                         delete edits[entry.page]
+                        delete remainingDeferred[entry.page]
+                    }
+                    deferred = remainingDeferred
                     startPage = next
                     notice = ""
+                }
+            }
+
+            FileDialog {
+                id: previewPicker
+                property string draft: ""
+                property int page: 0
+                title: "选择生成此草稿的原 PDF"
+                fileMode: FileDialog.OpenFile
+                nameFilters: ["PDF (*.pdf)"]
+                onAccepted: root.companion.requestDocumentPreview(draft, page, selectedFile)
+            }
+
+            PaperDialog {
+                id: discardReview
+                objectName: "discardReviewDialog"
+                property string draft: ""
+                property string fileName: ""
+                property int savedPages: 0
+                title: "放弃 OCR 草稿"
+                acceptLabel: "放弃草稿"
+                destructive: true
+                returnFocus: discardButton
+                implicitHeight: 286
+                contentItem: ScrollView {
+                    id: discardMessageScroll
+                    contentWidth: availableWidth
+                    clip: true
+                    ScrollBar.vertical: PaperScrollBar {}
+                    Label {
+                        width: discardMessageScroll.availableWidth
+                        text: "《" + discardReview.fileName + "》的整份 OCR 草稿将被删除，含 "
+                            + discardReview.savedPages + " 页已可入库的文字，以及暂缓标记和未确认的修改。此操作无法撤销。"
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                        color: Theme.ink
+                    }
+                }
+                onAccepted: root.companion.discardDocumentReview(draft)
+            }
+
+            Dialog {
+                id: fullPage
+                property url image
+                title: "PDF 原页"
+                anchors.centerIn: Overlay.overlay
+                modal: true
+                standardButtons: Dialog.Close
+                width: Math.min(root.width - 24, 920)
+                height: Math.min(root.height - 24, 900)
+                contentItem: ScrollView {
+                    clip: true
+                    contentWidth: availableWidth
+                    ScrollBar.vertical: PaperScrollBar {}
+                    Image {
+                        width: Math.max(320, fullPage.width - 32)
+                        height: sourceSize.width > 0 ? width * sourceSize.height / sourceSize.width : 0
+                        source: fullPage.visible ? fullPage.image : ""
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                        cache: false
+                    }
                 }
             }
 
@@ -345,7 +432,24 @@ ScrollView {
                 width: parent.width
                 spacing: Theme.space8
                 CardTitle { text: "OCR 文字复核" }
+                PaperChoice {
+                    id: reviewSource
+                    objectName: "ocrReviewSource"
+                    Layout.fillWidth: true
+                    visible: model.length > 1
+                    model: root.companion.documentReviewQueue
+                    textRole: "label"
+                    valueRole: "id"
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.id === reviewCard.draftId))
+                    accessibleLabel: "选择要复核的文件"
+                    enabled: !root.companion.busy
+                    onActivated: {
+                        root.companion.selectDocumentReview(currentValue)
+                        currentIndex = Qt.binding(() => Math.max(0, model.findIndex(entry => entry.id === reviewCard.draftId)))
+                    }
+                }
                 Wrapped {
+                    visible: !reviewSource.visible
                     text: root.review.name ? (reviewCard.pending.length
                         ? "《" + root.review.name + "》还有 " + root.review.remaining + " 页待核对"
                         : "《" + root.review.name + "》已核对，等待保存") : ""
@@ -424,8 +528,12 @@ ScrollView {
                             model: reviewCard.batch
                             delegate: Card {
                                 id: reviewEntry
+                                objectName: "ocrReviewPage" + modelData.page
                                 required property var modelData
                                 property bool showReference: false
+                                readonly property bool matchingPreview: root.companion.documentPreview.id === reviewCard.draftId
+                                    && root.companion.documentPreview.page === modelData.page
+                                readonly property var pagePreview: matchingPreview ? root.companion.documentPreview : ({})
                                 padding: Theme.space12
 
                                 ColumnLayout {
@@ -434,21 +542,41 @@ ScrollView {
                                     RowLayout {
                                         Layout.fillWidth: true
                                         CardTitle { text: "第 " + reviewEntry.modelData.page + " 页" }
-                                        PaperButton {
-                                            visible: !!reviewEntry.modelData.selectableText
-                                            text: reviewEntry.showReference ? "收起原文字层" : "查看原文字层"
-                                            onClicked: reviewEntry.showReference = !reviewEntry.showReference
-                                        }
                                         PaperCheck {
                                             text: "暂缓本页"
                                             Accessible.name: "暂缓第 " + reviewEntry.modelData.page + " 页"
                                             enabled: reviewCard.usable
-                                            checked: reviewCard.deferred.includes(reviewEntry.modelData.page)
+                                            checked: reviewCard.isDeferred(reviewEntry.modelData)
                                             onToggled: {
                                                 const page = reviewEntry.modelData.page
-                                                reviewCard.deferred = checked ? reviewCard.deferred.concat(page)
-                                                    : reviewCard.deferred.filter(value => value !== page)
+                                                const flags = Object.assign({}, reviewCard.deferred)
+                                                flags[page] = checked
+                                                reviewCard.deferred = flags
+                                                if (!root.companion.editDocumentReviewPage(reviewCard.draftId, page, reviewText.text, checked))
+                                                    reviewCard.notice = "未能续存暂缓标记。"
                                             }
+                                        }
+                                    }
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        visible: root.review.pdf || !!reviewEntry.modelData.selectableText
+                                        spacing: Theme.space8
+                                        PaperButton {
+                                            visible: !!root.review.pdf
+                                            text: reviewCard.previewPage === reviewEntry.modelData.page ? "收起原页" : "对照原页"
+                                            enabled: reviewCard.previewPage === reviewEntry.modelData.page
+                                                || !root.companion.documentPreview.loading
+                                            onClicked: {
+                                                if (reviewCard.previewPage === reviewEntry.modelData.page)
+                                                    reviewCard.previewPage = 0
+                                                else
+                                                    reviewCard.showPreview(reviewEntry.modelData.page)
+                                            }
+                                        }
+                                        PaperButton {
+                                            visible: !!reviewEntry.modelData.selectableText
+                                            text: reviewEntry.showReference ? "收起原文字层" : "查看原文字层"
+                                            onClicked: reviewEntry.showReference = !reviewEntry.showReference
                                         }
                                     }
                                     DocumentInput {
@@ -458,17 +586,87 @@ ScrollView {
                                         Accessible.name: "第 " + reviewEntry.modelData.page + " 页的 PDF 原文字层"
                                         readOnly: true
                                     }
-                                    DocumentInput {
-                                        objectName: "ocrReviewText" + reviewEntry.modelData.page
+                                    GridLayout {
+                                        id: comparison
                                         Layout.fillWidth: true
-                                        Layout.minimumHeight: 104
-                                        text: reviewCard.edits[reviewEntry.modelData.page] ?? reviewEntry.modelData.text
-                                        Accessible.name: "第 " + reviewEntry.modelData.page + " 页的 OCR 文字"
-                                        readOnly: !reviewCard.usable
-                                        onTextChanged: {
-                                            const page = reviewEntry.modelData.page
-                                            if (text !== reviewEntry.modelData.text || reviewCard.edits[page] !== undefined)
+                                        columns: width >= 560 ? 2 : 1
+                                        columnSpacing: Theme.space12
+                                        rowSpacing: Theme.space8
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            Layout.preferredWidth: comparison.columns === 2 ? 230 : comparison.width
+                                            Layout.alignment: Qt.AlignTop
+                                            visible: reviewCard.previewPage === reviewEntry.modelData.page
+                                            Image {
+                                                Layout.fillWidth: true
+                                                Layout.preferredHeight: comparison.columns === 2 ? 300 : 270
+                                                visible: !!reviewEntry.pagePreview.image
+                                                source: parent.visible ? reviewEntry.pagePreview.image || "" : ""
+                                                fillMode: Image.PreserveAspectFit
+                                                asynchronous: true
+                                                cache: false
+                                                Accessible.name: "PDF 原页"
+                                            }
+                                            Wrapped {
+                                                visible: !reviewEntry.pagePreview.image
+                                                text: reviewEntry.pagePreview.loading ? "正在读取原页…"
+                                                    : reviewEntry.pagePreview.error || "暂未取得原页。"
+                                            }
+                                            Flow {
+                                                Layout.fillWidth: true
+                                                spacing: Theme.space8
+                                                PaperButton {
+                                                    text: "选择原 PDF"
+                                                    visible: !reviewEntry.pagePreview.image
+                                                    enabled: !root.companion.documentPreview.loading
+                                                    onClicked: {
+                                                        previewPicker.draft = reviewCard.draftId
+                                                        previewPicker.page = reviewEntry.modelData.page
+                                                        previewPicker.open()
+                                                    }
+                                                }
+                                                PaperButton {
+                                                    text: "放大原页"
+                                                    visible: !!reviewEntry.pagePreview.image
+                                                    onClicked: {
+                                                        fullPage.image = reviewEntry.pagePreview.image
+                                                        fullPage.open()
+                                                    }
+                                                }
+                                                PaperButton {
+                                                    text: "上一待核对页"
+                                                    enabled: !root.companion.documentPreview.loading
+                                                        && reviewCard.pending.indexOf(reviewEntry.modelData.page) > 0
+                                                    onClicked: reviewCard.stepPreview(reviewEntry.modelData.page, -1)
+                                                }
+                                                PaperButton {
+                                                    text: "下一待核对页"
+                                                    enabled: !root.companion.documentPreview.loading
+                                                        && reviewCard.pending.indexOf(reviewEntry.modelData.page) + 1 < reviewCard.pending.length
+                                                    onClicked: reviewCard.stepPreview(reviewEntry.modelData.page, 1)
+                                                }
+                                            }
+                                        }
+                                        DocumentInput {
+                                            id: reviewText
+                                            objectName: "ocrReviewText" + reviewEntry.modelData.page
+                                            Layout.fillWidth: true
+                                            Layout.alignment: Qt.AlignTop
+                                            Layout.preferredWidth: 320
+                                            Layout.minimumHeight: 104
+                                            text: reviewCard.edits[reviewEntry.modelData.page] ?? reviewEntry.modelData.text
+                                            Accessible.name: "第 " + reviewEntry.modelData.page + " 页的 OCR 文字"
+                                            readOnly: !reviewCard.usable
+                                            onTextChanged: {
+                                                const page = reviewEntry.modelData.page
+                                                const previous = reviewCard.edits[page] ?? reviewEntry.modelData.text
+                                                if (text === previous || !reviewCard.usable)
+                                                    return
                                                 reviewCard.edits[page] = text
+                                                if (!root.companion.editDocumentReviewPage(reviewCard.draftId, page,
+                                                        text, reviewCard.isDeferred(reviewEntry.modelData)))
+                                                    reviewCard.notice = "未能续存本页修改。"
+                                            }
                                         }
                                     }
                                 }
@@ -488,16 +686,24 @@ ScrollView {
                                 root.companion.confirmDocumentReview("")
                         }
                     }
+                    Item { Layout.fillWidth: true }
                     PaperButton {
-                        text: "放弃此文件"
+                        id: discardButton
+                        text: "放弃草稿…"
+                        danger: true
                         enabled: !root.companion.busy
-                        onClicked: root.companion.discardDocumentReview()
+                        onClicked: {
+                            discardReview.draft = reviewCard.draftId
+                            discardReview.fileName = root.review.name
+                            discardReview.savedPages = root.review.confirmed
+                            discardReview.open()
+                        }
                     }
                 }
                 PaperNotice {
                     Layout.fillWidth: true
                     visible: text.length > 0
-                    text: reviewCard.notice
+                    text: reviewCard.notice || root.companion.documentReviewSaveError
                     stateName: "error"
                 }
             }

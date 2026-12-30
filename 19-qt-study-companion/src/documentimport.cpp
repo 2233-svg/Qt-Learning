@@ -14,6 +14,7 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
 #include <QStringDecoder>
@@ -39,6 +40,7 @@ struct Entry {
     QFileInfo file;
     QString label;
     QString unavailable;
+    QString sourcePath;
 };
 
 struct Parsed {
@@ -50,6 +52,7 @@ struct Parsed {
     QList<int> reviewPages;
     QHash<int, QString> selectableText;
     int blankPages = 0;
+    bool existingReview = false;
 };
 
 const QSet<QString> textFormats{QStringLiteral("txt"), QStringLiteral("text"), QStringLiteral("md"), QStringLiteral("markdown"),
@@ -167,7 +170,7 @@ bool collect(const QFileInfo &file, const QString &label, QList<Entry> &entries,
     if (file.isSymLink() || file.isJunction() || path.isEmpty() || !seen.contains(path)) {
         if (!file.isSymLink() && !file.isJunction() && !path.isEmpty())
             seen.insert(path);
-        entries.append({file, label});
+        entries.append({file, label, {}, file.absoluteFilePath()});
     }
     return true;
 }
@@ -466,6 +469,12 @@ Parsed read(const Entry &entry, const KnowledgeStore &store, const DocumentImpor
     const QString sha256 = QString::fromLatin1(digest.result().toHex());
     if (store.hasDocumentSource(entry.label, sha256, pdf))
         return {{}, sha256, {}, 0, true};
+    if (needsSnapshot && store.hasDocumentReview(entry.label, sha256)) {
+        Parsed existing;
+        existing.duplicate = true;
+        existing.existingReview = true;
+        return existing;
+    }
     progress(55, image ? tr("正在识别图片文字") : tr("正在解析"));
     Parsed document;
     if (pdf) {
@@ -566,7 +575,7 @@ DocumentImport::Result DocumentImport::run(const QString &database, const QStrin
         }
         if (document.duplicate) {
             ++result.duplicates;
-            details.append(tr("《%1》已在库中。").arg(entry.label));
+            details.append((document.existingReview ? tr("《%1》已有待复核草稿。") : tr("《%1》已在库中。")).arg(entry.label));
             continue;
         }
         const bool pdf = format(entry.file) == QStringLiteral("pdf");
@@ -581,7 +590,8 @@ DocumentImport::Result DocumentImport::run(const QString &database, const QStrin
                 ++result.failed;
                 details.append(tr("《%1》未入库 · 待复核资料超过单批审核上限，请分批。").arg(entry.label));
             } else if (!store.addDocumentReview({entry.label, document.hash, document.text.split(u'\f'),
-                                                document.reviewPages, document.pages, document.selectableText, pdf})) {
+                                                document.reviewPages, document.pages, document.selectableText, pdf,
+                                                0, pdf ? entry.sourcePath : QString()})) {
                 ++result.failed;
                 details.append(tr("《%1》未入库 · 无法保存 OCR 草稿，请重新导入此文件。").arg(entry.label));
             } else {
@@ -642,4 +652,57 @@ DocumentImport::Result DocumentImport::commitReview(const QString &database, con
     result.failed = result.canceled ? 0 : 1;
     result.report = tr("未完成《%1》的复核入库，已保留审核内容。").arg(review.label);
     return result;
+}
+
+DocumentImport::PagePreview DocumentImport::previewPdf(const QString &source, const QString &hash, int page,
+                                                       const QTemporaryDir &directory)
+{
+    if (!directory.isValid() || page < 1)
+        return {{}, tr("无法创建本地原页预览。")};
+    const auto snapshot = directory.filePath(QStringLiteral("source.pdf"));
+    if (!QFileInfo::exists(snapshot)) {
+        QFile input(source);
+        const QFileInfo original(source);
+        if (!original.isFile() || !input.open(QIODevice::ReadOnly))
+            return {{}, tr("找不到原 PDF，请重新选择原文件。")};
+        QSaveFile copy(snapshot);
+        const auto size = input.size();
+        if (size < 1 || size > FileLimit || !copy.open(QIODevice::WriteOnly))
+            return {{}, tr("无法创建用于核对的本地副本。")};
+        QCryptographicHash digest(QCryptographicHash::Sha256);
+        qint64 copied = 0;
+        while (!input.atEnd() && !interrupted()) {
+            const auto bytes = input.read(1024 * 1024);
+            if (bytes.isEmpty() || bytes.size() > size - copied || copy.write(bytes) != bytes.size())
+                return {{}, tr("原 PDF 读取中断，请重新选择文件。")};
+            copied += bytes.size();
+            digest.addData(bytes);
+        }
+        if (interrupted() || copied != size || input.error() != QFileDevice::NoError)
+            return {{}, tr("未能完整读取原 PDF。")};
+        if (QString::fromLatin1(digest.result().toHex()) != hash)
+            return {{}, tr("此 PDF 与生成草稿的原文件不一致，请选择原文件。")};
+        if (!copy.commit())
+            return {{}, tr("无法保存用于核对的本地副本。")};
+    }
+
+    const auto prefix = directory.filePath(QStringLiteral("preview-%1").arg(page));
+    const auto image = prefix + QStringLiteral(".png");
+    if (QFileInfo::exists(image))
+        return {image, {}};
+    const auto number = QString::number(page);
+    const auto raster = extract(pdfTool(QStringLiteral("pdftoppm")),
+        {QStringLiteral("-f"), number, QStringLiteral("-l"), number, QStringLiteral("-scale-to"),
+         QStringLiteral("1700"), QStringLiteral("-singlefile"), QStringLiteral("-png"), snapshot, prefix},
+        64 * 1024, 30000, DiagnosticPolicy::RasterForReview);
+    if (!raster.error.isEmpty() || !QImageReader(image, "png").canRead()) {
+        QFile::remove(image);
+        return {{}, tr("无法显示第 %1 页原图。%2").arg(page).arg(raster.error)};
+    }
+    auto cached = QDir(directory.path()).entryInfoList({QStringLiteral("preview-*.png")}, QDir::Files, QDir::Time);
+    for (qsizetype i = 12; i < cached.size(); ++i) {
+        if (cached.at(i).absoluteFilePath() != image)
+            QFile::remove(cached.at(i).absoluteFilePath());
+    }
+    return {image, {}};
 }

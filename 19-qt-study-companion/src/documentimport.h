@@ -5,10 +5,17 @@
 #include <QList>
 #include <functional>
 
+class QTemporaryDir;
+
 namespace DocumentImport
 {
 constexpr qsizetype TextLimit = 32 * 1024 * 1024;
 using Progress = std::function<void(int percent, const QString &status)>;
+
+struct ReviewEdit {
+    QString text;
+    bool deferred = false;
+};
 
 struct Review {
     QString label;
@@ -19,7 +26,11 @@ struct Review {
     QHash<int, QString> selectableText;
     bool pdfImagesChecked = false;
     qint64 id = 0;
+    QString sourcePath;
+    QHash<int, ReviewEdit> edits;
 };
+
+struct PagePreview { QString image; QString error; };
 
 struct Result {
     QString report;
@@ -32,4 +43,5 @@ struct Result {
 
 Result run(const QString &database, const QStringList &paths, const Progress &progress);
 Result commitReview(const QString &database, const Review &review);
+PagePreview previewPdf(const QString &source, const QString &hash, int page, const QTemporaryDir &directory);
 }
