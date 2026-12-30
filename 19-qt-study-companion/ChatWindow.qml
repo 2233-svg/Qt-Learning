@@ -202,10 +202,8 @@ Window {
             .map(item => "- " + item.path).join("\n")
     }
 
-    Menu {
+    PaperMenu {
         id: attachmentMenu
-        padding: Theme.space4
-        background: Rectangle { color: Theme.white; radius: Theme.radiusSmall; border.color: Theme.controlEdge }
         PaperMenuItem {
             text: "添加文件"
             onTriggered: attachmentFileDialog.open()
@@ -213,20 +211,6 @@ Window {
         PaperMenuItem {
             text: "添加文件夹"
             onTriggered: attachmentFolderDialog.open()
-        }
-    }
-    component PaperMenuItem: MenuItem {
-        id: entry
-        implicitHeight: 34
-        leftPadding: Theme.space12
-        rightPadding: Theme.space12
-        font.pixelSize: Theme.bodySize
-        background: Rectangle {
-            implicitWidth: 160
-            radius: Theme.radiusSmall
-            color: entry.down ? Theme.pressed : entry.highlighted ? Theme.hover : Theme.white
-            border.width: entry.highlighted ? 2 : 0
-            border.color: Theme.focus
         }
     }
 

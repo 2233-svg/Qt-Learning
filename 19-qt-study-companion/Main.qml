@@ -181,17 +181,15 @@ Window {
         const leftRoom = Math.max(0, Math.min(rightEdge, x - gap) - leftEdge)
         const rightRoom = Math.max(0, rightEdge - Math.max(leftEdge, x + width + gap))
         const sideRoom = Math.max(leftRoom, rightRoom)
-        const menuWidth = Math.min(petMenu.implicitWidth, Math.max(1, sideRoom))
+        const menuWidth = Math.min(petMenu.implicitWidth, Math.max(1, rightEdge - leftEdge))
         const left = leftRoom > rightRoom
-        const menuX = left ? leftEdge + leftRoom - menuWidth : rightEdge - rightRoom
+        const menuX = sideRoom >= menuWidth
+            ? (left ? leftEdge + leftRoom - menuWidth : rightEdge - rightRoom)
+            : Math.max(leftEdge, Math.min(x + (width - menuWidth) / 2, rightEdge - menuWidth))
         const availableHeight = Math.max(1, area.height - 2 * gap)
 
         petMenu.width = menuWidth
         petMenu.height = Math.min(petMenu.implicitHeight, availableHeight)
-        const menuLayout = petMenu.contentItem.parent
-        menuLayout.LayoutMirroring.enabled = left
-        menuLayout.LayoutMirroring.childrenInherit = true
-        petMenu.cascade = sideRoom >= 2 * menuWidth
         const menuY = Math.max(area.y + gap, Math.min(y + clickY, area.y + area.height - petMenu.height - gap))
         petMenu.popup(pointer, Qt.point(menuX - x, menuY - y))
     }
@@ -460,33 +458,40 @@ Window {
         }
     }
 
-    Menu {
+    PaperMenu {
         id: petMenu
         objectName: "petMenu"
         Component.onCompleted: {
             if ("popupType" in petMenu)
                 petMenu.popupType = Popup.Window
         }
-        MenuItem { text: "打开主面板"; onTriggered: pet.openChat("click") }
-        MenuItem { text: "专注计时"; onTriggered: pet.openFocus() }
-        MenuItem { text: "模型设置"; onTriggered: pet.openSettings() }
-        MenuSeparator {}
-        MenuItem {
+        PaperMenuItem { text: "打开主面板"; onTriggered: pet.openChat("click") }
+        PaperMenuItem { text: "专注计时"; onTriggered: pet.openFocus() }
+        PaperMenuItem { text: "模型设置"; onTriggered: pet.openSettings() }
+        PetMenuSeparator {}
+        PaperMenuItem {
             text: "窗口置顶"
             checkable: true
             checked: pet.companion.alwaysOnTop
             onTriggered: pet.companion.alwaysOnTop = checked
         }
-        MenuItem {
+        PaperMenuItem {
             text: "游戏陪玩模式"
             checkable: true
             checked: pet.companion.gameCompanionMode
             onTriggered: pet.companion.gameCompanionMode = checked
         }
-        MenuItem { text: "角色与外观"; onTriggered: pet.openPanel(4, 1) }
-        MenuItem { text: "重置桌宠位置"; onTriggered: pet.resetPosition() }
-        MenuSeparator {}
-        MenuItem { text: "退出"; onTriggered: Qt.quit() }
+        PaperMenuItem { text: "角色与外观"; onTriggered: pet.openPanel(4, 1) }
+        PaperMenuItem { text: "重置桌宠位置"; onTriggered: pet.resetPosition() }
+        PetMenuSeparator {}
+        PaperMenuItem { text: "退出"; danger: true; onTriggered: Qt.quit() }
+    }
+
+    component PetMenuSeparator: MenuSeparator {
+        padding: Theme.space4
+        leftPadding: Theme.space12
+        rightPadding: Theme.space12
+        contentItem: Rectangle { implicitHeight: 1; color: Theme.edge }
     }
 
     ChatWindow {

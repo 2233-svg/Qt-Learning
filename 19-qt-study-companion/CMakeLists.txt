@@ -95,6 +95,8 @@ qt_add_qml_module(StudyCompanion
         PaperScrollBar.qml
         PaperDialog.qml
         PaperNotice.qml
+        PaperMenu.qml
+        PaperMenuItem.qml
         Theme.qml
         ToolsPage.qml
         LearningPage.qml
