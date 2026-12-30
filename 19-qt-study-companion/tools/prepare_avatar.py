@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 try:
     from PIL import Image
-    from pmx_to_qt import IncompatibleModel, convert, normalized, texture_path
+    from pmx_to_qt import IncompatibleModel, convert, normalized, qml_hair_chains, texture_path
 except ModuleNotFoundError as error:
     if error.name == "PIL":
         sys.exit(5)
@@ -43,7 +43,7 @@ MATERIAL_BLOCK = re.compile(r"(?ms)^    PrincipledMaterial \{\n.*?^    \}")
 
 
 def patch_scene(qml, profile):
-    original, bones, morphs, lower, upper, width, materials = profile
+    original, bones, morphs, lower, upper, width, materials, hair_chains = profile
     # Balsam emits a separate Skin instance for each mesh even with one glTF skin.
     skin_blocks = list(re.finditer(r"(?ms)^    Skin \{\n.*?^    \}\n", qml))
     skin_ids = {}
@@ -58,7 +58,8 @@ def patch_scene(qml, profile):
         else:
             skin_ids[signature] = ident
 
-    extra = "".join(f"    property alias rig_{bone}: {bone}\n" for bone in BONES if bone in bones)
+    extra = qml_hair_chains(hair_chains)
+    extra += "".join(f"    property alias rig_{bone}: {bone}\n" for bone in BONES if bone in bones)
     extra += "".join(f"    property real morph_{morph}: 0\n" for morph in MORPHS if morph in morphs)
     if not original:
         extra += f"    property real avatarCenter: {(lower + upper) / 2:.6f}\n"

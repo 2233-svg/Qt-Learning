@@ -1,8 +1,11 @@
 """Convert the user's local PMX to a Qt Quick 3D-compatible glTF."""
 import argparse
+from collections import defaultdict
 import io
 import json
+from math import dist
 from pathlib import Path
+import re
 import struct
 import unicodedata
 
@@ -28,6 +31,8 @@ BONE_NAMES = {
 }
 MORPHS = [(0, "blink"), (1, "happy_eyes"), (9, "focus_eyes"), (27, "talk_open"),
           (33, "laugh"), (50, "smile"), (29, "talk_wide"), (30, "talk_round")]
+HAIR_BONE = re.compile(r"(?:ctr|skn)_([lrb])_hair[a-z]{0,2}_(?:[a-z]_)?\d+(?:[_.·]\d+)*$")
+BACK_HAIR_BONE = re.compile(r"[髪髮发]_\d+_\d+$")
 
 
 class IncompatibleModel(ValueError):
@@ -253,6 +258,61 @@ def named_rig(model):
     return rig, morphs
 
 
+def hair_chains(model, rig):
+    head = next(index for index, alias in rig.items() if alias == "head")
+    children = defaultdict(list)
+    sides = {}
+    for index, bone in enumerate(model.bones):
+        name = normalized(bone["name"])
+        match = HAIR_BONE.fullmatch(name)
+        if match or BACK_HAIR_BONE.fullmatch(name):
+            sides[index] = match[1] if match else "b"
+            if index not in rig:
+                children[bone["parent"]].append(index)
+    if not children[head]:
+        return []
+
+    weighted = {joint for vertex in model.vertices for joint, weight in zip(vertex.joints, vertex.weights)
+                if joint in sides and weight >= 0.04}
+    head_z = model.bones[head]["position"][2]
+    selected = {}
+    for root in children[head]:
+        position = model.bones[root]["position"]
+        # Leave fringe near the eyes alone and require a genuine bone chain.
+        behind = position[2] - head_z
+        if behind < -0.85 or (behind < 0 and abs(position[0] - model.bones[head]["position"][0]) < 0.55):
+            continue
+        side = sides[root]
+        longest = (0, [])
+        pending = [(root, 0.0, [])]
+        while pending:
+            node, length, chain = pending.pop()
+            if node in weighted:
+                chain = [*chain, (node, length)]
+            if len(chain) >= 2 and length > longest[0]:
+                longest = (length, chain)
+            for child in children[node]:
+                if sides[child] == side:
+                    segment = dist(model.bones[node]["position"], model.bones[child]["position"])
+                    pending.append((child, length + segment, chain))
+        length, chain = longest
+        if length < 0.65 or chain[-1][1] - chain[0][1] < 0.22:
+            continue
+        start, end = chain[0][1], chain[-1][1]
+        bend = min(chain[1:], key=lambda joint: abs(joint[1] - (start + (end - start) * 0.55)))
+        score = length + max(0, behind) * 1.2
+        if side not in selected or score > selected[side][0]:
+            selected[side] = (score, [f"joint_{index:03}" for index in (chain[0][0], bend[0])])
+    return [selected[side][1] for side in sorted(selected)]
+
+
+def qml_hair_chains(chains):
+    if not chains:
+        return ""
+    rows = ", ".join(f"[{', '.join(chain)}]" for chain in chains)
+    return f"    readonly property var rigHairChains: [{rows}]\n"
+
+
 def convert(pmx, glb):
     model = Pmx(pmx)
     original = (model.name == "德蕾琪娜" and len(model.materials) == len(MATERIAL_NAMES)
@@ -281,7 +341,7 @@ def convert(pmx, glb):
         toon_index = material["toon"]
         toon = model.textures[toon_index] if not material["builtin_toon"] and 0 <= toon_index < len(model.textures) else ""
         styles[key] = (material["name"], toon)
-    return original, set(rig.values()), set(morph_names), lower, upper, width, styles
+    return original, set(rig.values()), set(morph_names), lower, upper, width, styles, hair_chains(model, rig)
 
 
 def main():

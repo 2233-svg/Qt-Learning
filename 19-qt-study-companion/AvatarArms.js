@@ -45,8 +45,35 @@ function bindArm(actor, side) {
         sign: sign }
 }
 
+function bindReference(node) {
+    return node ? { node: node, inverseRest: node.sceneRotation.inverted() } : null
+}
+
 function bind(actor) {
-    return { left: bindArm(actor, "l"), right: bindArm(actor, "r"), head: actor.rig_head }
+    return { left: bindArm(actor, "l"), right: bindArm(actor, "r"),
+        head: bindReference(actor.rig_head), chest: bindReference(actor.rig_chest) }
+}
+
+function softUpperLimit(value, limit, radius) {
+    const offset = value - limit
+    if (offset <= -radius)
+        return value
+    if (offset >= radius)
+        return limit
+
+    // Integrate a smoothstep so the slope falls from 1 to 0 across the
+    // transition. Both the speed and acceleration match at its endpoints.
+    const t = (offset + radius) / (2 * radius)
+    return value - radius * t * t * t * (2 - t)
+}
+
+function shoulderLift(elbow) {
+    const lift = Math.max(0, (Math.abs(elbow) - 10) * 0.66)
+    return softUpperLimit(lift, 42, 8)
+}
+
+function forwardReach(reach) {
+    return Math.min(0, -softUpperLimit(-reach, 34, 5))
 }
 
 function project(vector, normal) {
@@ -138,21 +165,22 @@ function reachCheek(arm, head, weight) {
     if (!arm || !head || weight <= 0.0001)
         return
     const span = arm.upper + arm.lower
-    const handUp = Qt.vector3d(arm.sign * 0.22, 1, -0.04).normalized()
-    const cheek = head.scenePosition.plus(Qt.vector3d(arm.sign * 0.13, 0.16, 0.19).times(span))
+    const rotation = head.node.sceneRotation.times(head.inverseRest)
+    const handUp = rotation.times(Qt.vector3d(arm.sign * 0.22, 1, -0.04).normalized())
+    const cheek = head.node.scenePosition.plus(rotation.times(Qt.vector3d(arm.sign * 0.13, 0.16, 0.19)).times(span))
     solve(arm, cheek.minus(handUp.times(0.84 * arm.hand)), handUp,
-          Qt.vector3d(-arm.sign, 0, -0.25), clampWeight(weight))
+          rotation.times(Qt.vector3d(-arm.sign, 0, -0.25)), clampWeight(weight))
 }
 
-function reachTogether(arm, center, span, angles, weight) {
+function reachTogether(arm, center, span, rotation, angles, weight) {
     const clap = angles.clap / weight
     const heart = angles.heart / weight
     const pray = angles.pray / weight
     const offset = clap * (0.012 + 0.18 * clampWeight(angles.clapGap)) + heart * 0.096 + pray * 0.021
-    const direction = Qt.vector3d(-arm.sign * heart * 0.66, 1, clap * 0.20).normalized()
-    const contact = center.plus(Qt.vector3d(arm.sign * offset, -0.24 + 0.12 * pray,
-                                             0.36 + 0.12 * heart).times(span))
-    const palm = Qt.vector3d(-arm.sign * (clap + pray + 0.12 * heart), 0, heart)
+    const direction = rotation.times(Qt.vector3d(-arm.sign * heart * 0.66, 1, clap * 0.20).normalized())
+    const localContact = Qt.vector3d(arm.sign * offset, -0.24 + 0.12 * pray, 0.36 + 0.12 * heart)
+    const contact = center.plus(rotation.times(localContact).times(span))
+    const palm = rotation.times(Qt.vector3d(-arm.sign * (clap + pray + 0.12 * heart), 0, heart))
     solve(arm, contact.minus(direction.times(0.62 * arm.hand)), direction, palm, clampWeight(weight))
 }
 
@@ -163,8 +191,10 @@ function move(arms, angles) {
     if (left && right && together > 0.0001) {
         const center = left.shoulder.scenePosition.plus(right.shoulder.scenePosition).times(0.5)
         const span = (left.upper + left.lower + right.upper + right.lower) / 2
-        reachTogether(left, center, span, angles, together)
-        reachTogether(right, center, span, angles, together)
+        const chest = arms.chest
+        const rotation = chest ? chest.node.sceneRotation.times(chest.inverseRest) : Qt.quaternion(1, 0, 0, 0)
+        reachTogether(left, center, span, rotation, angles, together)
+        reachTogether(right, center, span, rotation, angles, together)
     }
     reachCheek(left, arms.head, angles.cheekLeft)
     reachCheek(right, arms.head, angles.cheekRight)

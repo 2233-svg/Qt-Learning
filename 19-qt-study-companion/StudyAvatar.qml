@@ -4,6 +4,7 @@ import "AvatarMotion.js" as Motion
 import "AvatarLegs.js" as Legs
 import "AvatarHands.js" as Hands
 import "AvatarArms.js" as Arms
+import "AvatarHair.js" as Hair
 import "AvatarPerformances.js" as Performances
 
 View3D {
@@ -78,6 +79,7 @@ View3D {
             view.body = compatible ? Legs.bind(view.actor) : null
             view.hands = compatible ? Hands.bind(view.actor) : null
             view.arms = compatible ? Arms.bind(view.actor) : null
+            view.hair = compatible ? Hair.bind(view.actor) : null
             if (compatible) {
                 const head = view.actor.rig_head.scenePosition
                 const eye = view.actor.rig_eye_l || view.actor.rig_eye_r
@@ -99,7 +101,11 @@ View3D {
 
     FrameAnimation {
         running: view.ready && view.moving
-        onTriggered: view.advance(Math.min(frameTime, 1 / 20))
+        onTriggered: {
+            if (view.hair && frameTime > 0.10)
+                Hair.reset(view.hair)
+            view.advance(Math.min(frameTime, 1 / 20))
+        }
     }
 
     readonly property var performance: Performances.forCharacter(characterId)
@@ -109,6 +115,7 @@ View3D {
     property var body: null
     property var hands: null
     property var arms: null
+    property var hair: null
     readonly property var motionCapabilities: ({
         leftArm: !!arms && !!arms.left,
         rightArm: !!arms && !!arms.right,
@@ -121,8 +128,14 @@ View3D {
     property real headX: 0
     property real headY: 2.15
     readonly property var actor: rig.item
+    onMovingChanged: {
+        if (!moving && ready && hair)
+            Hair.reset(hair)
+    }
     onReducedMotionChanged: {
         if (reducedMotion && ready) {
+            if (hair)
+                Hair.reset(hair)
             motion = Motion.create(performance, feedbackSerial)
             advance(1 / 60)
         }
@@ -164,7 +177,7 @@ View3D {
 
     function applyArm(side, arm, roll, reach, elbow, bend, shift) {
         const sign = side === "l" ? 1 : -1
-        const lift = sign * Math.max(0, Math.min(42, (Math.abs(elbow) - 10) * 0.66))
+        const lift = sign * Arms.shoulderLift(elbow)
         const upperRoll = roll + lift
         // Share a small part of the lift with the shoulder girdle while
         // preserving the authored total rotation of the upper arm.
@@ -172,7 +185,7 @@ View3D {
         // Positive reach folds the hand behind the torso on this rig and makes
         // the forearm disappear through the dress. Keep hand paths at or in
         // front of the body while retaining their authored forward extension.
-        const forward = Math.max(-34, Math.min(0, reach))
+        const forward = Arms.forwardReach(reach)
         const depth = sign * forward * 0.55
         const neutralRoll = side === "l" ? -35 : 34
         rotateJoint("clavicle_" + side, shift * 1.2 + (upperRoll - neutralRoll) * 0.11 + support,
@@ -248,6 +261,8 @@ View3D {
         rotateJoint("eye_l", 0, eyePitch, eyeYaw)
         rotateJoint("eye_r", 0, eyePitch, eyeYaw)
         applyArms(a)
+        if (hair && !reducedMotion)
+            Hair.move(hair, dt)
 
         const blink = frame.blink
         const speaking = Math.min(1, frame.open + frame.wide + frame.round)

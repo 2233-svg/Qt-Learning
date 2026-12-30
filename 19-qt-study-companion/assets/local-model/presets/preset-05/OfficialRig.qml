@@ -5,6 +5,8 @@ import QtQuick3D
 Node {
     id: node
 
+    readonly property var rigHairChains: [[joint_156, joint_162], [joint_203, joint_209], [joint_225, joint_227]]
+
     property alias rig_thumb_base_l: joint_124
     property alias rig_thumb_middle_l: joint_125
     property alias rig_thumb_tip_l: joint_126
