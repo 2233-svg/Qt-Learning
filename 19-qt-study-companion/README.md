@@ -12,9 +12,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\reconfigure_cmake.ps1 -Run
 
 源码构建需要 Windows x64、Git LFS、Visual Studio 2022/2026 的「使用 C++ 的桌面开发」工作负载，以及含 Qt Quick 3D 和 Qt WebEngine 的 Qt 6.5+ MSVC x64 Kit。脚本会检测当前 Visual Studio 和 CMake，查找 `QT_ROOT_DIR`、`CMAKE_PREFIX_PATH`、本地 `qt-kit.txt` 及各盘的标准 Qt 安装目录。自定义 Qt 目录可通过 `-QtRoot` 指定。首次构建需联网取回 Git LFS 文件和固定版本的运行组件。
 
-换盘符或者 Visual Studio 版本后再次运行同一脚本即可刷新缓存。默认构建 Release，安装到 `out/install`。用 `-Install` 可只构建并安装，用 `-Build` 可只构建。
-
-无需编译时，在仓库的 GitHub Actions 打开对应分支的一次成功运行，下载 `StudyCompanion-windows-x64` 工件并解开其中的 ZIP。将完整安装包解压到克隆后的 `19-qt-study-companion/out/install`，双击 `bin/StudyCompanion.exe`。这样 Agent 会自动找到源码，个人数据会写到项目的 `data/`。安装包内有预设模型、原声、PDF 处理、离线语义模型和 C++ 练习台。
+换盘符或者 Visual Studio 版本后再次运行同一脚本即可刷新缓存。默认构建 Release，安装到 `out/install`。用 `-Install` 可只构建并安装，用 `-Build` 可只构建。安装后的启动入口是 `out/install/bin/StudyCompanion.exe`，桌宠设置和个人文件保存在项目的 `data/`。
 
 发布包保留模型自带的说明。部分模型的说明写明「请勿二次配布」，分享含这些模型的发布包前，请确认已取得再分发许可。
 
