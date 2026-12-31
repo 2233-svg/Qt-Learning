@@ -1152,6 +1152,20 @@ bool KnowledgeStore::idleReviewDue() const
         && query.next() && query.value(0).toBool();
 }
 
+bool KnowledgeStore::idleReviewContextAvailable(const QString &context) const
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || !query.prepare(QStringLiteral(
+            "SELECT NOT EXISTS(SELECT 1 FROM idle_review_history WHERE context=? AND next_allowed>?) "
+            "AND NOT EXISTS(SELECT 1 FROM interaction_policy WHERE kind='idle-review' AND last_context=?)")))
+        return false;
+    const auto current = now();
+    query.addBindValue(context);
+    query.addBindValue(current);
+    query.addBindValue(digest(context + u' ' + current.left(10)));
+    return query.exec() && query.next() && query.value(0).toBool();
+}
+
 bool KnowledgeStore::reserveIdleReview(const QString &context, const QString &source)
 {
     constexpr int CooldownHours = 6;

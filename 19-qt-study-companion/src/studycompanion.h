@@ -315,7 +315,7 @@ public:
     Q_INVOKABLE QString resolveRelationshipChange(qint64 id, bool accept);
     Q_INVOKABLE void setLearningPageVisible(bool visible);
     Q_INVOKABLE QString answerLearningSuggestion(bool accept);
-    Q_INVOKABLE QString offerIdleReview();
+    Q_INVOKABLE void requestIdleReview();
     Q_INVOKABLE QVariantMap takeIdleReview(bool accept);
     Q_INVOKABLE void clearIdleReview();
     bool knowledgeReady() const;
@@ -363,6 +363,7 @@ public:
     Q_INVOKABLE void requestReview();
 
 signals:
+    void idleReviewReady(const QString &message);
     void documentImportChanged();
     void documentPreviewChanged();
     void documentReviewSaveChanged();
@@ -430,6 +431,7 @@ private:
     void observeLearningInteraction(const QString &input);
     bool handleLearningMessage(const QString &input);
     static bool isProjectMaintenanceRequest(const QString &input);
+    bool canRequestIdleReview() const;
     void indexMoreEmbeddings();
     QString activeEmbeddingModel() const;
     void cancelKnowledgeSearch();
@@ -517,6 +519,8 @@ private:
     bool m_learningPageVisible = false;
     QVariantMap m_learningSuggestion;
     QVariantMap m_idleReview;
+    QThread *m_idleReviewThread = nullptr;
+    quint64 m_idleReviewRevision = 0;
     QString m_lastOrdinaryQuestion;
     QSqlDatabase m_chatDatabase;
     QString m_chatDatabaseConnectionName;

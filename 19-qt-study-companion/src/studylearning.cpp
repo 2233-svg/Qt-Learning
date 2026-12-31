@@ -16,6 +16,7 @@
 #include <QSet>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QUuid>
 
 #include <algorithm>
 #include <cmath>
@@ -164,6 +165,12 @@ void StudyCompanion::initializeKnowledge()
     m_documentReviewSaveTimer.setSingleShot(true);
     m_documentReviewSaveTimer.setInterval(450);
     connect(&m_documentReviewSaveTimer, &QTimer::timeout, this, [this] { flushDocumentReviewEdits(); });
+    connect(this, &StudyCompanion::knowledgeChanged, this, [this] {
+        if (m_idleReviewThread) {
+            ++m_idleReviewRevision;
+            m_idleReviewThread->requestInterruption();
+        }
+    });
     if (m_knowledge.ready()) {
         if (!reloadDocumentReviews()) {
             m_documentImportStatus = tr("无法读取已保存的 OCR 草稿，请检查知识库后重启桌宠。");
@@ -299,31 +306,50 @@ QString StudyCompanion::answerLearningSuggestion(bool accept)
         profile.value(QStringLiteral("corrections")).toStringList().value(0, tr("暂无")));
 }
 
-QString StudyCompanion::offerIdleReview()
+namespace
 {
-    if (!m_idleReview.isEmpty() || !learningPrompts() || !mayInterrupt() || busy()
-        || voiceBusy() || voiceListening() || voiceSpeaking() || voiceTrainerBusy()
-        || !desktopIdleForReview() || !m_knowledge.idleReviewDue())
-        return {};
-    if (suppressesProactiveSuggestions(m_knowledge))
-        return {};
+struct IdleReviewCandidate {
+    QVariantMap review;
+    QString context;
+    QString source;
+    QString message;
+};
 
-    const auto taboo = m_knowledge.memories(QStringLiteral("relation"), QStringLiteral("taboo"), 20);
-    const auto canSuggest = [this, &taboo](const QString &text) {
-        return !containsPrivateCredential(text, m_apiKey)
+IdleReviewCandidate findIdleReview(const KnowledgeStore &knowledge, const QSqlDatabase &chatDatabase,
+                                   const QString &character, const QString &apiKey,
+                                   bool (*isMaintenanceRequest)(const QString &))
+{
+    if (!knowledge.idleReviewDue() || suppressesProactiveSuggestions(knowledge))
+        return {};
+    const auto tr = [](const char *text) { return QCoreApplication::translate("StudyCompanion", text); };
+    IdleReviewCandidate result;
+    const auto selectContext = [&](const QString &context, const QString &source) {
+        if (QThread::currentThread()->isInterruptionRequested() || !knowledge.idleReviewContextAvailable(context))
+            return false;
+        result.context = context;
+        result.source = source;
+        return true;
+    };
+    const auto offer = [&](const QString &message) {
+        result.message = message;
+        return result;
+    };
+    const auto taboo = knowledge.memories(QStringLiteral("relation"), QStringLiteral("taboo"), 20);
+    const auto canSuggest = [&apiKey, &taboo](const QString &text) {
+        return !containsPrivateCredential(text, apiKey)
             && std::none_of(taboo.cbegin(), taboo.cend(), [&text](const QString &topic) {
                 return !topic.trimmed().isEmpty() && text.contains(topic, Qt::CaseInsensitive);
             });
     };
     const auto current = QDateTime::currentDateTimeUtc();
     const auto before = current.addDays(-7);
-    for (const auto &gap : m_knowledge.quizReviewGaps()) {
+    for (const auto &gap : knowledge.quizReviewGaps()) {
         const auto &block = gap.block;
         if (!canSuggest(block.document + u'\n' + block.text)
-            || !m_knowledge.reserveIdleReview(QStringLiteral("quiz:%1").arg(block.id),
+            || !selectContext(QStringLiteral("quiz:%1").arg(block.id),
                                                QStringLiteral("quiz")))
             continue;
-        m_idleReview = {{QStringLiteral("character"), m_characterId},
+        result.review = {{QStringLiteral("character"), character},
             {QStringLiteral("title"), tr("测验待复习：%1").arg(gap.terms.left(180))},
             {QStringLiteral("body"), block.text},
             {QStringLiteral("source"), sourceLabel(block)},
@@ -331,10 +357,10 @@ QString StudyCompanion::offerIdleReview()
             {QStringLiteral("documentId"), QString::number(block.documentId)},
             {QStringLiteral("page"), block.page},
             {QStringLiteral("line"), block.firstLine}};
-        return tr("上次测验有个要点待核对。要回顾一下吗？");
+        return offer(tr("上次测验有个要点待核对。要回顾一下吗？"));
     }
 
-    const auto turns = ChatHistory::reviewTurns(m_chatDatabase, m_characterId, current.addSecs(-3600));
+    const auto turns = ChatHistory::reviewTurns(chatDatabase, character, current.addSecs(-3600));
     const auto questionContext = [](QString question) {
         question = question.simplified().toCaseFolded();
         while (question.endsWith(u'?') || question.endsWith(u'？'))
@@ -346,15 +372,15 @@ QString StudyCompanion::offerIdleReview()
     };
     for (const auto &turn : turns) {
         if (!lacksSource(turn.answer) || !canSuggest(turn.question)
-            || !m_knowledge.reserveIdleReview(QStringLiteral("gap:") + questionContext(turn.question),
+            || !selectContext(QStringLiteral("gap:") + questionContext(turn.question),
                                                QStringLiteral("gap")))
             continue;
-        m_idleReview = {{QStringLiteral("character"), m_characterId},
+        result.review = {{QStringLiteral("character"), character},
             {QStringLiteral("title"), turn.question},
             {QStringLiteral("reason"), tr("上次在本地知识库里没找到足够依据，可以用现在的资料再查一次。")},
             {QStringLiteral("source"), tr("本地聊天 · %1").arg(turn.asked.toLocalTime().date().toString(Qt::ISODate))},
             {QStringLiteral("query"), turn.question}};
-        return tr("有个问题上次缺少资料。要再查一下吗？");
+        return offer(tr("有个问题上次缺少资料。要再查一下吗？"));
     }
 
     const auto prepareChat = [&] {
@@ -364,14 +390,14 @@ QString StudyCompanion::offerIdleReview()
         for (const auto &turn : turns) {
             if (turn.asked > before || turn.question.size() < 8 || turn.question.size() > 180 || turn.question.contains(u'\n')
                 || !question.match(turn.question).hasMatch() || !canSuggest(turn.question + u'\n' + turn.answer)
-                || isProjectMaintenanceRequest(turn.question)
+                || isMaintenanceRequest(turn.question)
                 || turn.answer.startsWith(QStringLiteral("这个我还没学过"))
                 || turn.answer.startsWith(QStringLiteral("本地知识库无法打开")))
                 continue;
             const auto context = QStringLiteral("chat:") + questionContext(turn.question);
-            if (!m_knowledge.reserveIdleReview(context, QStringLiteral("chat")))
+            if (!selectContext(context, QStringLiteral("chat")))
                 continue;
-            m_idleReview = {{QStringLiteral("character"), m_characterId},
+            result.review = {{QStringLiteral("character"), character},
                 {QStringLiteral("title"), turn.question},
                 {QStringLiteral("body"), turn.answer},
                 {QStringLiteral("source"), tr("本地聊天 · %1").arg(turn.asked.toLocalTime().date().toString(Qt::ISODate))}};
@@ -382,10 +408,10 @@ QString StudyCompanion::offerIdleReview()
     const auto prepareDocument = [&](const QList<KnowledgeBlock> &blocks, const QString &reason) {
         for (const auto &block : blocks) {
             if (!canSuggest(block.document + u'\n' + block.text)
-                || !m_knowledge.reserveIdleReview(QStringLiteral("document:%1").arg(block.documentId),
+                || !selectContext(QStringLiteral("document:%1").arg(block.documentId),
                                                    QStringLiteral("document")))
                 continue;
-            m_idleReview = {{QStringLiteral("character"), m_characterId},
+            result.review = {{QStringLiteral("character"), character},
                 {QStringLiteral("title"), block.heading},
                 {QStringLiteral("body"), block.text},
                 {QStringLiteral("source"), sourceLabel(block)},
@@ -398,16 +424,64 @@ QString StudyCompanion::offerIdleReview()
         return false;
     };
 
-    const bool chatFirst = m_knowledge.setting(QStringLiteral("idleReviewSource")) != QStringLiteral("chat");
+    const bool chatFirst = knowledge.setting(QStringLiteral("idleReviewSource")) != QStringLiteral("chat");
     if (chatFirst && prepareChat())
-        return tr("有个以前问过的问题，隔了一阵了。要复习一下吗？");
-    if (prepareDocument(m_knowledge.unreviewedBlocks(before), tr("这份资料的其他段落曾用于回答，这一段还没被检索用过。")))
-        return tr("有份学过的资料，还有一节没一起复习过。要看看吗？");
-    if (prepareDocument(m_knowledge.reviewBlocks(before), {}))
-        return tr("知识库里有份资料有阵子没看了。要回顾一下吗？");
+        return offer(tr("有个以前问过的问题，隔了一阵了。要复习一下吗？"));
+    if (prepareDocument(knowledge.unreviewedBlocks(before), tr("这份资料的其他段落曾用于回答，这一段还没被检索用过。")))
+        return offer(tr("有份学过的资料，还有一节没一起复习过。要看看吗？"));
+    if (prepareDocument(knowledge.reviewBlocks(before), {}))
+        return offer(tr("知识库里有份资料有阵子没看了。要回顾一下吗？"));
     if (!chatFirst && prepareChat())
-        return tr("有个以前问过的问题，隔了一阵了。要复习一下吗？");
+        return offer(tr("有个以前问过的问题，隔了一阵了。要复习一下吗？"));
     return {};
+}
+
+}
+
+bool StudyCompanion::canRequestIdleReview() const
+{
+    return m_idleReview.isEmpty() && learningPrompts() && mayInterrupt() && !busy()
+        && !voiceBusy() && !voiceListening() && !voiceSpeaking() && !voiceTrainerBusy()
+        && desktopIdleForReview();
+}
+
+void StudyCompanion::requestIdleReview()
+{
+    if (m_idleReviewThread || !m_knowledge.ready() || !canRequestIdleReview())
+        return;
+
+    const auto result = std::make_shared<IdleReviewCandidate>();
+    const auto revision = m_idleReviewRevision;
+    const auto character = m_characterId;
+    const auto chatPath = m_chatDatabaseFilePath;
+    auto *worker = QThread::create([result, character, chatPath, knowledgePath = m_knowledgePath, apiKey = m_apiKey] {
+        KnowledgeStore knowledge;
+        if (!knowledge.open(knowledgePath, true) || QThread::currentThread()->isInterruptionRequested())
+            return;
+        const auto connection = QStringLiteral("chat-review-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        {
+            auto chat = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+            chat.setDatabaseName(chatPath);
+            chat.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=1500"));
+            if (!chatPath.isEmpty())
+                chat.open();
+            *result = findIdleReview(knowledge, chat, character, apiKey, &StudyCompanion::isProjectMaintenanceRequest);
+        }
+        QSqlDatabase::removeDatabase(connection);
+    });
+    worker->setParent(this);
+    m_idleReviewThread = worker;
+    connect(worker, &QThread::finished, this, [this, worker, result, character, revision] {
+        m_idleReviewThread = nullptr;
+        worker->deleteLater();
+        if (result->message.isEmpty() || revision != m_idleReviewRevision || character != m_characterId
+            || !canRequestIdleReview() || !m_knowledge.idleReviewDue()
+            || !m_knowledge.reserveIdleReview(result->context, result->source))
+            return;
+        m_idleReview = std::move(result->review);
+        emit idleReviewReady(result->message);
+    });
+    worker->start();
 }
 
 QVariantMap StudyCompanion::takeIdleReview(bool accept)
@@ -426,6 +500,9 @@ QVariantMap StudyCompanion::takeIdleReview(bool accept)
 
 void StudyCompanion::clearIdleReview()
 {
+    ++m_idleReviewRevision;
+    if (m_idleReviewThread)
+        m_idleReviewThread->requestInterruption();
     m_idleReview.clear();
 }
 
@@ -478,6 +555,10 @@ QString StudyCompanion::learnDocumentText(const QString &name, const QString &te
 
 StudyCompanion::~StudyCompanion()
 {
+    if (m_idleReviewThread) {
+        m_idleReviewThread->requestInterruption();
+        m_idleReviewThread->wait();
+    }
     disconnect(&m_aiProofreadingClient, nullptr, this, nullptr);
     m_aiProofreadingClient.cancel();
     if (m_aiProofreadingRender) {

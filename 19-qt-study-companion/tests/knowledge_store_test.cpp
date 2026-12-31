@@ -407,7 +407,12 @@ void KnowledgeStoreTest::rotatesIdleReviewAndTracksQuizGaps()
 
     const auto key = QStringLiteral("quiz:%1").arg(block.id);
     QVERIFY(store.idleReviewDue());
+    KnowledgeStore reader;
+    QVERIFY(reader.open(path, true));
+    QVERIFY(reader.idleReviewContextAvailable(key));
+    QVERIFY(store.idleReviewDue());
     QVERIFY(store.reserveIdleReview(key, QStringLiteral("quiz")));
+    QVERIFY(!reader.idleReviewContextAvailable(key));
     QVERIFY(!store.idleReviewDue());
     QVERIFY(store.quizReviewGaps().isEmpty());
     const auto document = QStringLiteral("document:%1").arg(block.documentId);
@@ -421,6 +426,7 @@ void KnowledgeStoreTest::rotatesIdleReviewAndTracksQuizGaps()
     QVERIFY(query.exec(QStringLiteral("UPDATE blocks SET created='2020-01-01T00:00:00.000Z'")));
     QVERIFY(query.exec(QStringLiteral("UPDATE interaction_policy SET next_allowed='2020-01-01' WHERE kind='idle-review'")));
     QVERIFY(store.idleReviewDue());
+    QVERIFY(reader.idleReviewContextAvailable(document));
     QVERIFY(!store.reserveIdleReview(key, QStringLiteral("quiz")));
     QCOMPARE(store.reviewBlocks(before).first().documentId, block.documentId);
     QVERIFY(store.reserveIdleReview(document, QStringLiteral("document")));

@@ -13,6 +13,9 @@ Window {
     property var avatarAlpha
     property bool samplingAlpha: false
     property real lastAlphaSample: 0
+    property point lastMaskPoint: Qt.point(-1, -1)
+    property bool alphaRefreshNeeded: true
+    property int alphaRevision: 0
     readonly property bool searchingKnowledge: companion.knowledgeQueryPending
     readonly property bool agentActive: companion.agentBusy
     readonly property int pendingCount: companion.knowledgeConflicts.length + companion.relationshipChanges.length
@@ -143,26 +146,54 @@ Window {
         const inside = point.x >= 0 && point.x < width && point.y >= 0 && point.y < height
         const onBadge = point.x >= badge.x && point.x < badge.x + badge.width
             && point.y >= badge.y && point.y < badge.y + badge.height
+        const local = Qt.point(point.x - character.x, point.y - character.y)
+        const inAvatar = local.x >= 0 && local.x < character.width
+            && local.y >= 0 && local.y < character.height
         if (!inside || !character.avatarReady || pointer.leftDown || pointer.dragging || menuVisible || onBadge) {
+            lastMaskPoint = Qt.point(-1, -1)
             setPointerPassThrough(false)
             return
         }
+        if (!inAvatar) {
+            lastMaskPoint = Qt.point(-1, -1)
+            setPointerPassThrough(true)
+            return
+        }
+        if (local.x !== lastMaskPoint.x || local.y !== lastMaskPoint.y) {
+            lastMaskPoint = local
+            alphaRefreshNeeded = true
+        }
         const now = Date.now()
-        if (!samplingAlpha && now - lastAlphaSample >= 500) {
+        const elapsed = now - lastAlphaSample
+        if (!samplingAlpha && elapsed >= 500 && (alphaRefreshNeeded || (character.moving && elapsed >= 3000))) {
+            const revision = alphaRevision
             lastAlphaSample = now
             samplingAlpha = true
+            alphaRefreshNeeded = false
+            // GPU readback is expensive. Poll animated edges less often while
+            // the cursor is still, and refresh sooner on interaction.
             const started = character.grabToImage(function(result) {
-                pet.avatarAlpha = result.image
                 pet.samplingAlpha = false
+                if (revision === pet.alphaRevision)
+                    pet.avatarAlpha = result.image
             }, Qt.size(Math.max(1, Math.round(character.width / 2)),
                        Math.max(1, Math.round(character.height / 2))))
-            if (!started)
+            if (!started) {
                 samplingAlpha = false
+                alphaRefreshNeeded = true
+            }
         }
-        if (avatarAlpha !== undefined) {
-            const local = Qt.point(point.x - character.x, point.y - character.y)
+        if (avatarAlpha !== undefined)
             setPointerPassThrough(!companion.alphaHit(avatarAlpha, local, Qt.size(character.width, character.height)))
-        }
+        else
+            setPointerPassThrough(false)
+    }
+
+    function invalidatePointerMask() {
+        avatarAlpha = undefined
+        ++alphaRevision
+        alphaRefreshNeeded = true
+        setPointerPassThrough(false)
     }
 
     function setPointerPassThrough(enabled) {
@@ -203,8 +234,7 @@ Window {
         function onOpenFocusRequested() { pet.openFocus() }
         function onResetPositionRequested() { pet.resetPosition() }
         function onCharacterChanged() {
-            pet.avatarAlpha = undefined
-            pet.setPointerPassThrough(false)
+            pet.invalidatePointerMask()
             character.resetPerformance()
         }
         function onReplyReceived(text, tone, durationMs) {
@@ -293,6 +323,10 @@ Window {
                 pet.modelAspect = frameAspect
         }
         onRigFinished: (source, ready) => pet.companion.avatarLoadFinished(source, ready)
+        onWidthChanged: pet.invalidatePointerMask()
+        onHeightChanged: pet.invalidatePointerMask()
+        onPoseChanged: pet.alphaRefreshNeeded = true
+        onFeedbackSerialChanged: pet.alphaRefreshNeeded = true
         paused: pointer.dragging
         reducedMotion: pet.reducedMotion
         trackingCursor: cursorTracker.running && !pet.reducedMotion && !pet.companion.doNotDisturb

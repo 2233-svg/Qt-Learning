@@ -46,13 +46,14 @@ Window {
         : Math.max(workArea.y, Math.min(anchorWindow.y + 6, workArea.y + workArea.height - height))
 
     onSuspendedChanged: if (suspended) dismiss()
+    onShowingChanged: if (showing && destination !== "idle-review") companion.clearIdleReview()
     onPanelVisibleChanged: if (panelVisible && !chatReplyActive && !showReasoningPreview) dismiss()
     onHeightChanged: if (visible) companion.roundPopup(bubble, Theme.radiusBubble)
     onVisibleChanged: if (visible) companion.roundPopup(bubble, Theme.radiusBubble)
 
     function dismiss() {
+        companion.clearIdleReview()
         if (destination === "idle-review") {
-            companion.clearIdleReview()
             destination = "chat"
         }
         showing = false
@@ -121,6 +122,9 @@ Window {
 
     Connections {
         target: bubble.companion
+        function onIdleReviewReady(message) {
+            bubble.offer("idle-review", qsTr("学习建议"), message, "neutral")
+        }
         function onQuietModeChanged() {
             if (!bubble.companion.mayInterrupt())
                 bubble.dismiss()
@@ -134,6 +138,8 @@ Window {
         function onChatChanged() {
             if (bubble.destination === "idle-review")
                 bubble.dismiss()
+            else
+                bubble.companion.clearIdleReview()
         }
         function onLearningSuggestionChanged() {
             if (bubble.destination === "idle-review" && !bubble.companion.learningPrompts)
@@ -204,11 +210,7 @@ Window {
         repeat: true
         running: bubble.anchorWindow.visible && !bubble.suspended
             && !bubble.showing && bubble.companion.learningPrompts
-        onTriggered: {
-            const detail = bubble.companion.offerIdleReview()
-            if (detail.length > 0)
-                bubble.offer("idle-review", qsTr("学习建议"), detail, "neutral")
-        }
+        onTriggered: bubble.companion.requestIdleReview()
     }
     Timer {
         interval: 180

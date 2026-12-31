@@ -72,6 +72,7 @@ public:
     QList<QuizReviewGap> quizReviewGaps() const;
     bool updateQuizReviewGap(qint64 block, const QString &term, bool needsReview);
     bool idleReviewDue() const;
+    bool idleReviewContextAvailable(const QString &context) const;
     bool reserveIdleReview(const QString &context, const QString &source);
     QVariantMap correctionFor(const QString &question) const;
     QVariantMap factFor(const QString &question) const;
