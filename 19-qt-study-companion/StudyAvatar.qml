@@ -264,8 +264,10 @@ View3D {
                     0.75 * a.headYaw + (hasEyes ? 0 : frame.gazeX * 2.8))
         const eyePitch = 5.6 * frame.gazeY - 0.20 * a.headPitch
         const eyeYaw = 8.0 * frame.gazeX - 0.20 * a.headYaw
-        rotateJoint("eye_l", 0, eyePitch, eyeYaw)
-        rotateJoint("eye_r", 0, eyePitch, eyeYaw)
+        const leftEye = Motion.eyeAngles(eyeYaw, eyePitch, "l")
+        const rightEye = Motion.eyeAngles(eyeYaw, eyePitch, "r")
+        rotateJoint("eye_l", 0, leftEye.pitch, leftEye.yaw)
+        rotateJoint("eye_r", 0, rightEye.pitch, rightEye.yaw)
         applyArms(a)
         if (hair && !reducedMotion)
             Hair.move(hair, dt)

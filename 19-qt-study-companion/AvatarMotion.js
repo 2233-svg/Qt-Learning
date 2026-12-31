@@ -75,6 +75,18 @@ function smooth(t) {
     return t * t * (3 - 2 * t)
 }
 
+// VRM LookAt bone range maps limit inner and outer yaw separately, and
+// use asymmetric vertical limits. The PMX rigs keep their authored rest axes.
+function eyeAngles(yaw, pitch, side) {
+    const inner = side === "l" ? yaw > 0 : yaw < 0
+    const yawLimit = inner ? 9 : 12
+    const pitchLimit = pitch < 0 ? 8 : 10
+    return {
+        yaw: yawLimit * Math.tanh(yaw / yawLimit),
+        pitch: pitchLimit * Math.tanh(pitch / pitchLimit)
+    }
+}
+
 function envelope(time, start, peak, end) {
     return time < peak ? smooth((time - start) / (peak - start))
                        : 1 - smooth((time - peak) / (end - peak))

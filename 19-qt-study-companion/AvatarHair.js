@@ -17,10 +17,10 @@ function descendsFrom(node, ancestor) {
     return false
 }
 
-function joint(node, tuning) {
+function joint(node, tuning, parent = null) {
     const q = node.rotation
     const zero = Qt.vector3d(0, 0, 0)
-    return { node: node, rest: Qt.quaternion(q.scalar, q.x, q.y, q.z), tuning: tuning,
+    return { node: node, rest: Qt.quaternion(q.scalar, q.x, q.y, q.z), tuning: tuning, parent: parent,
         value: zero, velocity: zero }
 }
 
@@ -35,7 +35,8 @@ function bind(actor) {
             continue
         const [root, tip] = chain
         if (root && tip && descendsFrom(root, head) && descendsFrom(tip, root)) {
-            joints.push(joint(root, rootSpring), joint(tip, tipSpring))
+            const base = joint(root, rootSpring)
+            joints.push(base, joint(tip, tipSpring, base))
         }
     }
     return joints.length ? { head: head, previous: null, joints: joints } : null
@@ -58,7 +59,10 @@ function limit(vector, maximum) {
 
 function updateJoint(bone, angularVelocity, headRotation, dt) {
     const { frequency, damping, lag, limit: maximum } = bone.tuning
-    const target = limit(angularVelocity.times(lag), maximum)
+    // Like a VRM spring chain, a tip takes its motion from the upstream
+    // segment as well as its center (the head). Integrate the base first.
+    const drive = bone.parent ? angularVelocity.minus(bone.parent.velocity.times(0.65)) : angularVelocity
+    const target = limit(drive.times(lag), maximum)
     const displacement = bone.value.minus(target)
     // Exact underdamped spring step with a constant target over this frame.
     const decayRate = frequency * damping

@@ -1,4 +1,5 @@
 #include "knowledgestore.h"
+#include "reviewschedule.h"
 
 #include <QElapsedTimer>
 #include <QSqlError>
@@ -38,12 +39,90 @@ private slots:
     void confirmsOcrBatchesOutOfOrderAndRollsBackOnFailure();
     void savesPendingOcrEditsAndSourceWithoutConfirming();
     void searchFindsShortTermsAndSemanticMatches();
+    void synchronizesFullTextIndexWithImportedSources();
     void conflictLookupUsesOnlyReturnedBlocks();
     void replacesOnlyAfterSuccessfulCommit();
     void deletesDocumentsWithoutReusingCitationIds();
     void rotatesIdleReviewAndTracksQuizGaps();
+    void schedulesQuizReviewsFromAnswerHistory();
     void searchWithLargeCollection();
 };
+
+void KnowledgeStoreTest::schedulesQuizReviewsFromAnswerHistory()
+{
+    // Reference: py-fsrs 6.3.5, default weights and no learning steps or fuzz.
+    ReviewSchedule::Card state;
+    state = ReviewSchedule::review(state, 0, true);
+    QCOMPARE(ReviewSchedule::interval(state), 2);
+    state = ReviewSchedule::review(state, 2, true);
+    QVERIFY(qAbs(state.stability - 10.964332335820698) < 1e-9);
+    state = ReviewSchedule::review(state, 7, false);
+    QCOMPARE(ReviewSchedule::interval(state), 1);
+    state = ReviewSchedule::review(state, 1, true);
+    QVERIFY(qAbs(state.stability - 3.479415532166818) < 1e-9);
+
+    QTemporaryDir dir;
+    const auto path = dir.filePath(QStringLiteral("knowledge.sqlite3"));
+    KnowledgeStore store;
+    QVERIFY(store.open(path));
+    QVERIFY(store.learn(QStringLiteral("review.md"), QStringLiteral("Checkpointing copies transactions.")).saved);
+    const auto block = store.recentBlocks(1).first();
+    const auto term = QStringLiteral("Checkpointing");
+    QVERIFY(store.updateQuizReviewGap(block.id, term, true));
+    QCOMPARE(store.quizReviewGaps().size(), 1);
+    QVERIFY(store.scheduleQuizReview(block.id, term, false));
+    QVERIFY(!store.quizTermAvailable(block.id, term));
+    QVERIFY(store.quizReviewGaps().isEmpty());
+
+    FixtureDatabase fixture(path);
+    QVERIFY(fixture.db.open());
+    QSqlQuery query(fixture.db);
+    QVERIFY(query.exec(QStringLiteral("UPDATE quiz_schedule SET due='2000-01-01T00:00:00.000Z'")));
+    KnowledgeStore reopened;
+    QVERIFY(reopened.open(path, true));
+    QVERIFY(reopened.quizTermAvailable(block.id, term));
+    const auto reviews = reopened.quizReviewGaps();
+    QCOMPARE(reviews.size(), 1);
+    QVERIFY(reviews.first().missed);
+    QVERIFY(store.scheduleQuizReview(block.id, term, true));
+    QVERIFY(!reopened.quizTermAvailable(block.id, term));
+    QVERIFY(store.deleteDocument(block.documentId).has_value());
+    QVERIFY(query.exec(QStringLiteral("SELECT count(*) FROM quiz_schedule")));
+    QVERIFY(query.next());
+    QCOMPARE(query.value(0).toInt(), 0);
+}
+
+void KnowledgeStoreTest::synchronizesFullTextIndexWithImportedSources()
+{
+    QTemporaryDir dir;
+    const auto path = dir.filePath(QStringLiteral("knowledge.sqlite3"));
+    KnowledgeStore store;
+    QVERIFY(store.open(path));
+    QVERIFY(store.learn(QStringLiteral("first.cpp"), QStringLiteral("int replayCursor = 17;")).saved);
+    QVERIFY(store.learn(QStringLiteral("second.cpp"), QStringLiteral("int replayCursor = 49;")).saved);
+    const auto docs = store.recentBlocks(2);
+    QCOMPARE(docs.size(), 2);
+    const auto scope = docs.first().documentId;
+    const auto token = QStringLiteral("replayCursor");
+    auto result = store.search(token, 4, {}, {}, {scope});
+    QCOMPARE(result.size(), 1);
+    QCOMPARE(result.first().documentId, scope);
+    QCOMPARE(result.first().text, QStringLiteral("int replayCursor = 49;"));
+
+    FixtureDatabase fixture(path);
+    QVERIFY(fixture.db.open());
+    QSqlQuery query(fixture.db);
+    if (query.exec(QStringLiteral("SELECT count(*) FROM knowledge_fts_v1 WHERE knowledge_fts_v1 MATCH 'replaycursor'"))) {
+        QVERIFY(query.next());
+        QCOMPARE(query.value(0).toInt(), 2);
+    }
+    query.finish();
+    QVERIFY(store.deleteDocument(scope).has_value());
+    KnowledgeStore reader;
+    QVERIFY(reader.open(path, true));
+    QVERIFY(reader.search(token, 4, {}, {}, {scope}).isEmpty());
+    QCOMPARE(reader.search(token, 4).size(), 1);
+}
 
 void KnowledgeStoreTest::resumesOcrAfterReopenAndRecoversFromWriteFailure()
 {
@@ -95,12 +174,12 @@ void KnowledgeStoreTest::resumesOcrAfterReopenAndRecoversFromWriteFailure()
         const auto afterFailure = store.documentReviews();
         QVERIFY(afterFailure && afterFailure->size() == 1);
         QCOMPARE(afterFailure->first().pages.last(), QStringLiteral("已核对第二段"));
-        QVERIFY(!store.hasDocumentSource(name, hash, true));
+        QCOMPARE(store.documentSourceId(name, hash, true), 0);
         QVERIFY(query.exec(QStringLiteral("DROP TRIGGER reject_import")));
         QVERIFY(store.learnReviewedDocument(afterFailure->first()).saved);
         const auto afterSuccess = store.documentReviews();
         QVERIFY(afterSuccess && afterSuccess->isEmpty());
-        QVERIFY(store.hasDocumentSource(name, hash, true));
+        QVERIFY(store.documentSourceId(name, hash, true) > 0);
         const auto results = store.search(QStringLiteral("已核对第二段"), 4);
         QVERIFY(!results.isEmpty());
         QCOMPARE(results.first().page, 2);
@@ -396,6 +475,15 @@ void KnowledgeStoreTest::deletesDocumentsWithoutReusingCitationIds()
     const auto blocks = store.recentBlocks(1);
     QCOMPARE(blocks.size(), 1);
     const auto removed = blocks.first();
+    // Older versions kept import events even after removing their documents.
+    QVERIFY(store.logEvent(QStringLiteral("learn"), QStringLiteral("Already-deleted.txt")));
+    const QList<QString> currentDocuments{QStringLiteral("Remove.pdf"), QStringLiteral("Keep.txt")};
+    const QList<QString> remainingDocuments{QStringLiteral("Keep.txt")};
+    const auto recent = [&] { return store.growth().value(QStringLiteral("recent")).toStringList(); };
+    QCOMPARE(recent(), currentDocuments);
+    QVERIFY(store.setDocumentEnabled(removed.documentId, false));
+    QCOMPARE(recent(), remainingDocuments);
+    QVERIFY(store.setDocumentEnabled(removed.documentId, true));
     QVERIFY(store.updateQuizReviewGap(removed.id, QStringLiteral("quasar"), true));
     QVERIFY(store.reserveIdleReview(QStringLiteral("document:%1").arg(removed.documentId), QStringLiteral("document")));
     DocumentImport::Review draft{QStringLiteral("Replacement.pdf"), hash, {body}, {0}, 1, {}, true};
@@ -409,6 +497,7 @@ void KnowledgeStoreTest::deletesDocumentsWithoutReusingCitationIds()
                                      "BEGIN SELECT RAISE(ABORT,'fixture'); END")));
     QVERIFY(!store.deleteDocument(removed.documentId));
     QVERIFY(!store.documentPage(removed.documentId, 1).isEmpty());
+    QCOMPARE(recent(), currentDocuments);
     QCOMPARE(store.quizReviewGaps().size(), 1);
     QCOMPARE(store.documentReviews()->first().replaces, removed.documentId);
     QVERIFY(query.exec(QStringLiteral("DROP TRIGGER reject_delete")));
@@ -418,6 +507,7 @@ void KnowledgeStoreTest::deletesDocumentsWithoutReusingCitationIds()
     QVERIFY(deleted->isEmpty()); // The OCR draft still shares the PDF.
     QVERIFY(!store.deleteDocument(removed.documentId));
     QVERIFY(store.documentPage(removed.documentId, 1).isEmpty());
+    QCOMPARE(recent(), remainingDocuments);
     QVERIFY(store.quizReviewGaps().isEmpty());
     QCOMPARE(store.documentReviews()->size(), 1);
     QCOMPARE(store.documentReviews()->first().replaces, 0);

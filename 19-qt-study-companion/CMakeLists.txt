@@ -69,7 +69,12 @@ target_link_libraries(StudyCompanion PRIVATE
 )
 include(tools/bundle_keywords.cmake)
 study_companion_deploy_keywords(StudyCompanion)
+include(tools/bundle_html.cmake)
+target_link_libraries(StudyCompanion PRIVATE lexbor_static)
+install(FILES "${study_lexbor_SOURCE_DIR}/LICENSE" "${study_lexbor_SOURCE_DIR}/NOTICE"
+    DESTINATION "${CMAKE_INSTALL_BINDIR}/licenses/lexbor")
 install(DIRECTORY "${keywordRuntime}/" DESTINATION "${CMAKE_INSTALL_BINDIR}/keyword-runtime")
+install(FILES tools/fsrs-LICENSE.txt DESTINATION "${CMAKE_INSTALL_BINDIR}/licenses/fsrs")
 if(WIN32)
     target_link_libraries(StudyCompanion PRIVATE advapi32)
     if(MSVC)
@@ -147,6 +152,12 @@ qt_add_qml_module(StudyCompanion
         RequestDetails.qml
         StatusLabel.qml
 )
+if(Qt6_VERSION VERSION_GREATER_EQUAL 6.11)
+    # Local builds and private data can contain many generated files from
+    # bundled runtimes. Neither directory contributes application QML.
+    set_property(TARGET StudyCompanion APPEND PROPERTY QT_QML_IMPORT_SCANNER_EXTRA_ARGS
+        -exclude out data)
+endif()
 
 if(WIN32 AND TARGET Qt6::windeployqt)
     add_custom_command(TARGET StudyCompanion POST_BUILD
@@ -162,6 +173,16 @@ if(WIN32 AND TARGET Qt6::windeployqt)
     )
 endif()
 
+if(WIN32 AND TARGET Qt6::QOffscreenIntegrationPlugin)
+    add_custom_command(TARGET StudyCompanion POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:StudyCompanion>/platforms"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:Qt6::QOffscreenIntegrationPlugin>"
+            "$<TARGET_FILE_DIR:StudyCompanion>/platforms"
+        VERBATIM
+    )
+    install(FILES "$<TARGET_FILE:Qt6::QOffscreenIntegrationPlugin>" DESTINATION plugins/platforms)
+endif()
+
 install(TARGETS StudyCompanion RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 if(STUDY_COMPANION_CPP_IDE)
     include(tools/bundle_cpp_ide.cmake)
@@ -171,6 +192,12 @@ if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     include(tools/bundle_embeddings.cmake)
     if(NOT codexTarget MATCHES "^aarch64")
         include(tools/bundle_pdf.cmake)
+        include(tools/bundle_tika.cmake)
+        include(tools/bundle_whisper.cmake)
+        option(STUDY_COMPANION_DOCUMENT_AI "Bundle local OCR, PDF layout and reranking" ON)
+        if(STUDY_COMPANION_DOCUMENT_AI)
+            include(tools/bundle_document_ai.cmake)
+        endif()
     endif()
 endif()
 if(MSVC)

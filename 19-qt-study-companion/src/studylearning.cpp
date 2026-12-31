@@ -1,4 +1,5 @@
 #include "studycompanion.h"
+#include "documentai.h"
 #include "chathistory.h"
 #include "keywordextractor.h"
 #include "projectdata.h"
@@ -353,11 +354,14 @@ IdleReviewCandidate findIdleReview(const KnowledgeStore &knowledge, const QSqlDa
             {QStringLiteral("title"), tr("测验待复习：%1").arg(gap.terms.left(180))},
             {QStringLiteral("body"), block.text},
             {QStringLiteral("source"), sourceLabel(block)},
-            {QStringLiteral("reason"), tr("上次测验的答案与原文关键词没有匹配，建议对照原文核对。")},
+            {QStringLiteral("reason"), gap.missed
+                ? tr("上次测验的答案与原文关键词没有匹配，已到复习时间。")
+                : tr("根据上次答题记录，已到适合复习这个要点的时间。")},
             {QStringLiteral("documentId"), QString::number(block.documentId)},
             {QStringLiteral("page"), block.page},
             {QStringLiteral("line"), block.firstLine}};
-        return offer(tr("上次测验有个要点待核对。要回顾一下吗？"));
+        return offer(gap.missed ? tr("上次测验有个要点待核对。要回顾一下吗？")
+                               : tr("有个学过的要点到复习时间了。要回顾一下吗？"));
     }
 
     const auto turns = ChatHistory::reviewTurns(chatDatabase, character, current.addSecs(-3600));
@@ -1153,10 +1157,15 @@ void StudyCompanion::startDocumentTask(
             } else {
                 showLocalReply(tr("学习所选文档"), report);
             }
-            if (!chatBlocked() && !result->canceled && !result->failed && !result->pendingReviews
-                && (result->imported || result->duplicates)
-                && (followup.endsWith(u'？') || followup.endsWith(u'?')))
-                askKnowledge(followup);
+            if (!chatBlocked() && !followup.isEmpty() && !result->canceled) {
+                if (!result->documentIds.isEmpty()) {
+                    if (result->failed || result->pendingReviews || result->documentIds.size() != result->imported + result->duplicates)
+                        append(QStringLiteral("note"), tr("本次只检索已入库的附件。读取失败或待复核的内容未纳入回答。"));
+                    searchKnowledge(followup, result->documentIds);
+                } else {
+                    showLocalReply(followup, tr("本批附件没有可检索的内容。请先查看导入结果或完成 OCR 复核。"));
+                }
+            }
         }
         if (result->imported || !m_embeddingStatus.isEmpty())
             indexMoreEmbeddings();
@@ -1341,6 +1350,11 @@ void StudyCompanion::showLocalReply(const QString &input, const QString &answer,
 
 QString StudyCompanion::askKnowledge(const QString &question)
 {
+    return searchKnowledge(question, {});
+}
+
+QString StudyCompanion::searchKnowledge(const QString &question, const QList<qint64> &documentIds)
+{
     const QString input = question.trimmed().left(4000);
     if (input.isEmpty())
         return tr("请输入要查的问题。");
@@ -1350,7 +1364,7 @@ QString StudyCompanion::askKnowledge(const QString &question)
         return tr("本地知识库无法打开，这次没有检索到资料。");
     const QString model = containsPrivateCredential(input, m_apiKey) ? QString() : activeEmbeddingModel();
     QString query = input;
-    if (query.size() <= 16 && !m_lastKnowledgeBlocks.isEmpty()
+    if (documentIds.isEmpty() && query.size() <= 16 && !m_lastKnowledgeBlocks.isEmpty()
         && (query.contains(QStringLiteral("呢")) || query.contains(QStringLiteral("这一步"))
             || query.contains(QStringLiteral("第"))))
         query += u' ' + m_lastKnowledgeBlocks.first().heading;
@@ -1359,33 +1373,77 @@ QString StudyCompanion::askKnowledge(const QString &question)
     emit busyChanged();
     const QString character = m_characterId;
     const QString database = QDir(ProjectData::persistentDataDirectory()).filePath(QStringLiteral("knowledge.sqlite3"));
-    const auto completed = [this, model, input, character, query, database, serial](const LocalEmbeddings::Vectors &vectors) {
+    const auto completed = [this, model, input, character, query, database, serial, documentIds](const LocalEmbeddings::Vectors &vectors) {
         if (serial != m_knowledgeQuerySerial)
             return;
         m_knowledgeReply.clear();
         struct Result { bool opened = false; QList<KnowledgeBlock> blocks; QVariantMap conflict; };
         const auto result = std::make_shared<Result>();
         const auto vector = vectors.value(0);
-        auto *worker = QThread::create([database, query, model, vector, result] {
+        auto *worker = QThread::create([database, query, model, vector, result, documentIds] {
             KnowledgeStore store;
             result->opened = store.open(database, true);
             if (!result->opened || QThread::currentThread()->isInterruptionRequested())
                 return;
-            result->blocks = store.search(query, 4, model, vector);
-            if (!result->blocks.isEmpty())
+            const bool rerank = DocumentAi::available();
+            result->blocks = store.search(query, rerank ? 12 : 4, model, vector, documentIds);
+            if (rerank && result->blocks.size() > 4) {
+                QJsonArray passages;
+                for (const auto &block : result->blocks)
+                    passages.append(block.heading + u'\n' + block.text.left(3000));
+                const auto scores = DocumentAi::run(QStringLiteral("rerank"), {
+                    {QStringLiteral("question"), query.left(2000)}, {QStringLiteral("passages"), passages}},
+                    65536, 120000).value(QStringLiteral("scores")).toArray();
+                if (scores.size() == result->blocks.size() && std::all_of(scores.cbegin(), scores.cend(),
+                    [](const QJsonValue &value) { return value.isDouble() && value.toDouble() >= 0 && value.toDouble() <= 1; })) {
+                    QList<qsizetype> order;
+                    for (qsizetype i = 0; i < scores.size(); ++i)
+                        order.append(i);
+                    // Keep the lexical/semantic relevance signal and only refine candidate order.
+                    const auto combined = [&](qsizetype i) {
+                        return result->blocks[i].score + 0.24 * scores[i].toDouble();
+                    };
+                    std::stable_sort(order.begin(), order.end(), [&](qsizetype a, qsizetype b) {
+                        return combined(a) > combined(b);
+                    });
+                    QList<KnowledgeBlock> sorted;
+                    for (const auto i : std::as_const(order))
+                        sorted.append(result->blocks[i]);
+                    result->blocks = std::move(sorted);
+                }
+            }
+            if (result->blocks.size() > 4)
+                result->blocks.resize(4);
+            if (documentIds.isEmpty() && !result->blocks.isEmpty())
                 result->conflict = store.conflicts(result->blocks).value(0).toMap();
         });
         worker->setParent(this);
         m_knowledgeSearchThread = worker;
         connect(worker, &QThread::finished, this, [this, worker, result, input, model, character, serial,
-                                                   semantic = !vector.isEmpty()] {
+                                                   semantic = !vector.isEmpty(), fromAttachments = !documentIds.isEmpty()] {
             m_knowledgeSearchThread = nullptr;
             worker->deleteLater();
             if (serial == m_knowledgeQuerySerial && character == m_characterId) {
                 m_knowledgeQueryPending = false;
                 QString answer = tr("本地知识库无法打开，这次没有检索到资料。");
                 if (result->opened) {
-                    answer = knowledgeAnswer(input, result->blocks, result->conflict);
+                    if (fromAttachments) {
+                        m_lastKnowledgeReply = true;
+                        m_lastKnowledgeQuestion = input;
+                        m_lastKnowledgeBlocks = result->blocks;
+                        m_knowledge.markUsed(result->blocks);
+                        emit knowledgeChanged();
+                        if (result->blocks.isEmpty()) {
+                            answer = tr("本次附件中没有找到足以回答的片段。可以换个具体的问题，或打开资料核对。");
+                        } else {
+                            QStringList passages;
+                            for (const auto &block : result->blocks)
+                                passages.append(sourceLabel(block) + u'\n' + block.text);
+                            answer = tr("本次附件中与问题相关的原文片段\n\n%1").arg(passages.join(QStringLiteral("\n\n")));
+                        }
+                    } else {
+                        answer = knowledgeAnswer(input, result->blocks, result->conflict);
+                    }
                     if (!model.isEmpty() && !semantic)
                         answer += tr("\n本机语义检索不可用，已用关键词和文本向量核对。");
                 } else {
@@ -1448,9 +1506,15 @@ QString StudyCompanion::startKnowledgeQuiz()
     m_quizRevealed = false;
     QStringList questions;
     QSet<QString> used;
-    for (const auto &block : m_knowledge.recentBlocks(12)) {
+    QList<KnowledgeBlock> candidates;
+    for (const auto &gap : m_knowledge.quizReviewGaps())
+        candidates.append(gap.block);
+    candidates.append(m_knowledge.recentBlocks(24));
+    for (const auto &block : std::as_const(candidates)) {
         for (const QString &term : block.keywords) {
             if (term.size() < 2 || used.contains(term) || !block.summary.contains(term, Qt::CaseInsensitive))
+                continue;
+            if (!m_knowledge.quizTermAvailable(block.id, term))
                 continue;
             QString prompt = block.summary;
             const auto start = prompt.indexOf(term, Qt::CaseInsensitive);
@@ -1471,7 +1535,7 @@ QString StudyCompanion::startKnowledgeQuiz()
     }
     m_quizBlocks.clear();
     m_quizAnswers.clear();
-    return tr("现有资料还不够出两道题。导入更多文档后再试。");
+    return tr("当前可出题的要点不足两道。可以稍后复习，或导入更多资料。");
 }
 
 QString StudyCompanion::finishKnowledgeQuiz(const QString &answers)
@@ -1487,14 +1551,14 @@ QString StudyCompanion::finishKnowledgeQuiz(const QString &answers)
     for (qsizetype i = 0; i < m_quizAnswers.size(); ++i) {
         const bool correct = lines[i].contains(m_quizAnswers[i], Qt::CaseInsensitive);
         saved = m_knowledge.adjustConfidence(m_quizBlocks[i].id, correct ? 1 : -1, tr("本地测验反馈")) && saved;
-        saved = m_knowledge.updateQuizReviewGap(m_quizBlocks[i].id, m_quizAnswers[i], !correct) && saved;
+        saved = m_knowledge.scheduleQuizReview(m_quizBlocks[i].id, m_quizAnswers[i], correct) && saved;
         results.append(tr("%1. %2 · 原文答案：%3 · %4").arg(i + 1)
             .arg(correct ? tr("匹配") : tr("待核对"), m_quizAnswers[i], sourceLabel(m_quizBlocks[i])));
     }
     m_knowledge.logEvent(QStringLiteral("quiz"), tr("完成一轮文档测验"));
     emit knowledgeChanged();
     if (!saved)
-        results.append(tr("有测验结果未能写入置信度记录。"));
+        results.append(tr("有测验结果未能写入置信度或复习计划。"));
     return results.join(u'\n');
 }
 
@@ -1510,7 +1574,7 @@ QString StudyCompanion::rateKnowledgeQuiz(bool correct)
         saved = m_knowledge.adjustConfidence(id, correct ? 1 : -1, tr("用户确认测验依据")) && saved;
     if (!correct) {
         for (qsizetype i = 0; i < m_quizAnswers.size(); ++i)
-            saved = m_knowledge.updateQuizReviewGap(m_quizBlocks[i].id, m_quizAnswers[i], false) && saved;
+            saved = m_knowledge.discardQuizReview(m_quizBlocks[i].id, m_quizAnswers[i]) && saved;
     }
     m_quizRevealed = false;
     m_quizBlocks.clear();

@@ -1,4 +1,5 @@
 #include "knowledgestore.h"
+#include "reviewschedule.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -38,6 +39,52 @@ bool exec(const QSqlDatabase &db, const QString &sql, const QVariantList &values
     for (const auto &value : values)
         query.addBindValue(value);
     return query.exec();
+}
+
+bool hasFtsIndex(const QSqlDatabase &db)
+{
+    return exec(db, QStringLiteral("SELECT rowid FROM knowledge_fts_v1 WHERE knowledge_fts_v1 MATCH 'probe' LIMIT 0"));
+}
+
+const QStringList ftsTriggers{QStringLiteral("knowledge_fts_insert_v1"),
+    QStringLiteral("knowledge_fts_delete_v1"), QStringLiteral("knowledge_fts_update_v1")};
+
+bool ftsTriggersPresent(const QSqlDatabase &db)
+{
+    QSqlQuery query(db);
+    return query.exec(QStringLiteral("SELECT count(*) FROM sqlite_master WHERE type='trigger' "
+        "AND name IN ('knowledge_fts_insert_v1','knowledge_fts_delete_v1','knowledge_fts_update_v1')"))
+        && query.next() && query.value(0).toInt() == ftsTriggers.size();
+}
+
+bool initializeFtsIndex(QSqlDatabase &db)
+{
+    if (hasFtsIndex(db) && ftsTriggersPresent(db))
+        return true;
+    if (!db.transaction())
+        return false;
+    const QStringList statements{
+        QStringLiteral("CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts_v1 USING fts5(document,heading,excerpt,tokenize='trigram')"),
+        QStringLiteral("DELETE FROM knowledge_fts_v1"),
+        QStringLiteral("INSERT INTO knowledge_fts_v1(rowid,document,heading,excerpt) "
+                       "SELECT b.id,d.name,b.heading,b.excerpt FROM blocks b JOIN documents d ON d.id=b.document_id"),
+        QStringLiteral("CREATE TRIGGER IF NOT EXISTS knowledge_fts_insert_v1 AFTER INSERT ON blocks BEGIN "
+                       "INSERT INTO knowledge_fts_v1(rowid,document,heading,excerpt) "
+                       "SELECT new.id,name,new.heading,new.excerpt FROM documents WHERE id=new.document_id; END"),
+        QStringLiteral("CREATE TRIGGER IF NOT EXISTS knowledge_fts_delete_v1 AFTER DELETE ON blocks BEGIN "
+                       "DELETE FROM knowledge_fts_v1 WHERE rowid=old.id; END"),
+        QStringLiteral("CREATE TRIGGER IF NOT EXISTS knowledge_fts_update_v1 AFTER UPDATE OF heading,excerpt ON blocks BEGIN "
+                       "UPDATE knowledge_fts_v1 SET heading=new.heading,excerpt=new.excerpt WHERE rowid=old.id; END")};
+    for (const auto &statement : statements) {
+        if (!exec(db, statement)) {
+            db.rollback();
+            return false;
+        }
+    }
+    if (db.commit())
+        return true;
+    db.rollback();
+    return false;
 }
 
 QHash<QString, int> terms(const QString &input)
@@ -240,6 +287,7 @@ void KnowledgeStore::close()
 bool KnowledgeStore::open(const QString &path, bool readOnly)
 {
     close();
+    m_ftsReady = false;
     if (path.isEmpty() || (!readOnly && !QDir().mkpath(QFileInfo(path).absolutePath())))
         return false;
     m_connection = QStringLiteral("knowledge-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -251,6 +299,7 @@ bool KnowledgeStore::open(const QString &path, bool readOnly)
         return false;
     if (readOnly) {
         m_ready = exec(m_db, QStringLiteral("SELECT id FROM blocks LIMIT 0"));
+        m_ftsReady = m_ready && hasFtsIndex(m_db) && ftsTriggersPresent(m_db);
         return m_ready;
     }
     const QStringList schema{
@@ -307,6 +356,10 @@ bool KnowledgeStore::open(const QString &path, bool readOnly)
         QStringLiteral("CREATE TABLE IF NOT EXISTS idle_review_history(context TEXT PRIMARY KEY,next_allowed TEXT NOT NULL)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS quiz_review_gaps(block_id INTEGER NOT NULL REFERENCES blocks,"
                        "term TEXT NOT NULL,updated TEXT NOT NULL,PRIMARY KEY(block_id,term)) WITHOUT ROWID"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS quiz_schedule(block_id INTEGER NOT NULL REFERENCES blocks,"
+                       "term TEXT NOT NULL,stability REAL NOT NULL,difficulty REAL NOT NULL,reviewed TEXT NOT NULL,"
+                       "due TEXT NOT NULL,recalled INTEGER NOT NULL,PRIMARY KEY(block_id,term)) WITHOUT ROWID"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS quiz_schedule_due ON quiz_schedule(due)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,kind TEXT,detail TEXT,created TEXT)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY,value TEXT)")};
     for (const QString &sql : schema) {
@@ -318,6 +371,23 @@ bool KnowledgeStore::open(const QString &path, bool readOnly)
         && !exec(m_db, QStringLiteral("ALTER TABLE documents ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1"))
         && !columns.exec(QStringLiteral("SELECT enabled FROM documents LIMIT 0")))
         return false;
+    m_ftsReady = initializeFtsIndex(m_db);
+    if (!m_ftsReady) {
+        // A copy of this database can be opened with a Qt SQLite build without FTS5.
+        // Remove index writers so imports remain usable. Rebuild when FTS5 is available again.
+        if (!m_db.transaction())
+            return false;
+        for (const auto &trigger : ftsTriggers) {
+            if (!exec(m_db, QStringLiteral("DROP TRIGGER IF EXISTS ") + trigger)) {
+                m_db.rollback();
+                return false;
+            }
+        }
+        if (!m_db.commit()) {
+            m_db.rollback();
+            return false;
+        }
+    }
     m_ready = true;
     return true;
 }
@@ -393,6 +463,7 @@ std::optional<QString> KnowledgeStore::deleteDocument(qint64 id)
     for (const auto &statement : {
              QStringLiteral("DELETE FROM patches WHERE block_id IN (SELECT id FROM blocks WHERE document_id=?)"),
              QStringLiteral("DELETE FROM quiz_review_gaps WHERE block_id IN (SELECT id FROM blocks WHERE document_id=?)"),
+             QStringLiteral("DELETE FROM quiz_schedule WHERE block_id IN (SELECT id FROM blocks WHERE document_id=?)"),
              QStringLiteral("DELETE FROM block_pages WHERE block_id IN (SELECT id FROM blocks WHERE document_id=?)"),
              QStringLiteral("DELETE FROM blocks WHERE document_id=?"),
              QStringLiteral("DELETE FROM document_review_replacements WHERE document_id=?"),
@@ -546,17 +617,17 @@ QVariantMap KnowledgeStore::keywordDocument(qint64 id) const
             {QStringLiteral("paged"), query.value(2).toInt() > 0}};
 }
 
-bool KnowledgeStore::hasDocumentSource(const QString &name, const QString &sha256, bool pdfImagesChecked) const
+qint64 KnowledgeStore::documentSourceId(const QString &name, const QString &sha256, bool pdfImagesChecked) const
 {
     QSqlQuery query(m_db);
-    if (!m_ready || !query.prepare(QStringLiteral("SELECT 1 FROM documents d JOIN document_sources s "
-            "ON s.document_id=d.id WHERE d.name=? AND s.sha256=? AND (?=0 OR d.digest=?) LIMIT 1")))
-        return false;
+    if (!m_ready || !query.prepare(QStringLiteral("SELECT d.id FROM documents d JOIN document_sources s "
+            "ON s.document_id=d.id WHERE d.name=? AND s.sha256=? AND (?=0 OR d.digest=?) ORDER BY d.id DESC LIMIT 1")))
+        return 0;
     query.addBindValue(name);
     query.addBindValue(sha256);
     query.addBindValue(pdfImagesChecked);
     query.addBindValue(checkedPdfPrefix + sha256);
-    return query.exec() && query.next();
+    return query.exec() && query.next() ? query.value(0).toLongLong() : 0;
 }
 
 KnowledgeImport KnowledgeStore::learn(const QString &name, const QString &text, int pages,
@@ -584,15 +655,15 @@ KnowledgeImport KnowledgeStore::learnDocument(const QString &name, const QString
     // Check a repeated file before chunking. The unique constraint is checked
     // again on insert because another connection can learn the same file.
     QSqlQuery existing(m_db);
-    existing.prepare(QStringLiteral("SELECT 1 FROM documents WHERE name=? AND digest=?"));
+    existing.prepare(QStringLiteral("SELECT id FROM documents WHERE name=? AND digest=?"));
     existing.addBindValue(name);
     existing.addBindValue(fingerprint);
     if (!existing.exec())
         return {};
-    const bool duplicate = existing.next();
+    const qint64 duplicate = existing.next() ? existing.value(0).toLongLong() : 0;
     existing.finish();
     if (duplicate && reviewId == 0 && !replaces)
-        return {true, true};
+        return {true, true, 0, 0, {}, duplicate};
 
     QList<KnowledgeBlock> blocks;
     if (pages > 0) {
@@ -642,9 +713,15 @@ KnowledgeImport KnowledgeStore::learnDocument(const QString &name, const QString
         document.finish();
         if (replaces)
             return fail();
+        existing.bindValue(0, name);
+        existing.bindValue(1, fingerprint);
+        if (!existing.exec() || !existing.next())
+            return fail();
+        const auto documentId = existing.value(0).toLongLong();
+        existing.finish();
         if (!m_db.commit())
             return fail();
-        return {true, true};
+        return {true, true, 0, 0, {}, documentId};
     }
     const qint64 source = document.lastInsertId().toLongLong();
     document.finish();
@@ -775,6 +852,7 @@ KnowledgeImport KnowledgeStore::learnDocument(const QString &name, const QString
     if (QThread::currentThread()->isInterruptionRequested() || !logEvent(QStringLiteral("learn"), name) || !m_db.commit())
         return fail();
     result.saved = true;
+    result.documentId = source;
     return result;
 }
 
@@ -973,7 +1051,8 @@ bool KnowledgeStore::discardDocumentReview(qint64 id)
 }
 
 QList<KnowledgeBlock> KnowledgeStore::search(const QString &question, int limit,
-                                           const QString &model, const QVector<float> &embedding) const
+                                           const QString &model, const QVector<float> &embedding,
+                                           const QList<qint64> &documentIds) const
 {
     const auto queryTerms = terms(question);
     if (queryTerms.isEmpty() || !m_ready)
@@ -982,10 +1061,16 @@ QList<KnowledgeBlock> KnowledgeStore::search(const QString &question, int limit,
     const auto attention = memories(QStringLiteral("structured"), QStringLiteral("high_attention"), 40);
     QHash<QString, double> weights;
     double total = 0;
+    double unindexedWeight = 0;
+    QStringList indexedTerms;
     for (auto it = queryTerms.constBegin(); it != queryTerms.constEnd(); ++it) {
         const double weight = it.key().size() > 1 ? qMin(5, int(it.key().size())) : 0.08;
         weights.insert(it.key(), weight);
         total += weight;
+        if (it.key().size() >= 3)
+            indexedTerms.append(u'"' + it.key() + u'"');
+        else
+            unindexedWeight += weight;
     }
     if (total < 1.0 && embedding.isEmpty())
         return {};
@@ -999,19 +1084,29 @@ QList<KnowledgeBlock> KnowledgeStore::search(const QString &question, int limit,
         return found;
     };
 
-    // A rare lexical query can find all eligible candidates using just text.
-    // Keep both reads on one SQLite snapshot. Dense and semantic queries use
-    // the full scorer directly, with no candidate cutoff.
+    // Keep the shortlist and full scorer on the same SQLite snapshot.
     QSqlDatabase database = m_db;
-    const bool canShortlist = embedding.isEmpty() && database.transaction();
+    const QString scope = documentIds.isEmpty() ? QString()
+        : QStringLiteral(" AND b.document_id IN (") + QStringList(documentIds.size(), QStringLiteral("?")).join(u',') + u')';
+    const bool indexed = m_ftsReady && !indexedTerms.isEmpty() && unindexedWeight < 1.0;
+    const bool canShortlist = (indexed || embedding.isEmpty()) && database.transaction();
     bool shortlisted = false;
     QList<qint64> candidateIds;
     if (canShortlist) {
         constexpr qsizetype MaxCandidates = 256;
         QSqlQuery candidates(database);
         candidates.setForwardOnly(true);
-        if (candidates.exec(QStringLiteral("SELECT b.id,d.name,b.heading,b.excerpt "
-                "FROM blocks b NOT INDEXED JOIN documents d ON d.id=b.document_id WHERE b.active=1 AND d.enabled=1"))) {
+        const QString source = indexed ? QStringLiteral(" FROM knowledge_fts_v1 "
+            "JOIN blocks b ON b.id=knowledge_fts_v1.rowid JOIN documents d ON d.id=b.document_id "
+            "WHERE knowledge_fts_v1 MATCH ? AND b.active=1 AND d.enabled=1")
+            : QStringLiteral(" FROM blocks b JOIN documents d ON d.id=b.document_id WHERE b.active=1 AND d.enabled=1");
+        if (candidates.prepare(QStringLiteral("SELECT b.id,d.name,b.heading,b.excerpt") + source + scope)) {
+            if (indexed)
+                candidates.addBindValue(indexedTerms.join(QStringLiteral(" OR ")));
+            for (const auto id : documentIds)
+                candidates.addBindValue(id);
+        }
+        if (candidates.exec()) {
             while (!QThread::currentThread()->isInterruptionRequested() && candidates.next()) {
                 if (matchedWeight(candidates, candidates.value(2).toString()) >= 1.0) {
                     candidateIds.append(candidates.value(0).toLongLong());
@@ -1021,6 +1116,29 @@ QList<KnowledgeBlock> KnowledgeStore::search(const QString &question, int limit,
             }
             shortlisted = !candidates.lastError().isValid() && candidateIds.size() <= MaxCandidates;
         }
+        candidates.finish();
+        if (shortlisted && !embedding.isEmpty()) {
+            QSet<qint64> known(candidateIds.cbegin(), candidateIds.cend());
+            QSqlQuery dense(database);
+            dense.setForwardOnly(true);
+            if (!dense.prepare(QStringLiteral("SELECT b.id,b.embedding") + blocksFrom
+                + QStringLiteral("WHERE b.active=1 AND d.enabled=1 AND b.embedding_model=?") + scope)) {
+                shortlisted = false;
+            } else {
+                dense.addBindValue(model);
+                for (const auto id : documentIds)
+                    dense.addBindValue(id);
+                shortlisted = dense.exec();
+                while (shortlisted && !QThread::currentThread()->isInterruptionRequested() && dense.next()) {
+                    const auto id = dense.value(0).toLongLong();
+                    if (!known.contains(id) && cosine(embedding, dense.value(1).toByteArray()) >= 0.64) {
+                        candidateIds.append(id);
+                        shortlisted = candidateIds.size() <= MaxCandidates;
+                    }
+                }
+                shortlisted = shortlisted && !dense.lastError().isValid();
+            }
+        }
     }
     if ((shortlisted && candidateIds.isEmpty()) || QThread::currentThread()->isInterruptionRequested()) {
         if (canShortlist)
@@ -1028,12 +1146,17 @@ QList<KnowledgeBlock> KnowledgeStore::search(const QString &question, int limit,
         return {};
     }
     QString sql = selectBlocks + QStringLiteral("WHERE b.active=1 AND d.enabled=1");
+    sql += scope;
     if (shortlisted)
         sql += QStringLiteral(" AND b.id IN (") + QStringList(candidateIds.size(), QStringLiteral("?")).join(u',') + u')';
     sql += QStringLiteral(" ORDER BY b.id DESC");
     QSqlQuery query(database);
     query.setForwardOnly(true);
     const bool prepared = query.prepare(sql);
+    if (prepared) {
+        for (const auto id : documentIds)
+            query.addBindValue(id);
+    }
     if (prepared && shortlisted) {
         for (const qint64 id : std::as_const(candidateIds))
             query.addBindValue(id);
@@ -1052,7 +1175,7 @@ QList<KnowledgeBlock> KnowledgeStore::search(const QString &question, int limit,
             ? cosine(embedding, query.value(10).toByteArray()) : 0.0;
         if (found < 1.0 && semantic < 0.64)
             continue;
-        double score = found / total * 0.67 + qMax(0.0, cosine(vector, query.value(9).toByteArray())) * 0.22
+        double score = found / qMax(1.0, total) * 0.67 + qMax(0.0, cosine(vector, query.value(9).toByteArray())) * 0.22
             + qMax(0.0, semantic) * 0.42 + query.value(8).toInt() * 0.018
             + (query.value(13).toBool() ? 0.14 : 0.0) - (query.value(14).toBool() ? 0.12 : 0.0);
         if (attention.contains(heading))
@@ -1174,18 +1297,22 @@ QList<KnowledgeBlock> KnowledgeStore::unreviewedBlocks(const QDateTime &before) 
 QList<QuizReviewGap> KnowledgeStore::quizReviewGaps() const
 {
     QSqlQuery query(m_db);
-    if (!m_ready || !query.prepare(blockColumns + QStringLiteral(",gap.terms") + blocksFrom + QStringLiteral(
-        "JOIN (SELECT block_id,group_concat(term,'、') AS terms,max(updated) AS updated FROM quiz_review_gaps "
+    if (!m_ready || !query.prepare(blockColumns + QStringLiteral(",gap.terms,gap.missed") + blocksFrom + QStringLiteral(
+        "JOIN (SELECT block_id,group_concat(term,'、') AS terms,min(due) AS due,max(missed) AS missed FROM ("
+        "SELECT block_id,term,due,1-recalled AS missed FROM quiz_schedule WHERE due<=? "
+        "UNION ALL SELECT block_id,term,updated,1 FROM quiz_review_gaps g WHERE NOT EXISTS("
+        "SELECT 1 FROM quiz_schedule s WHERE s.block_id=g.block_id AND s.term=g.term)) "
         "GROUP BY block_id) gap ON gap.block_id=b.id WHERE b.active=1 AND d.enabled=1 "
         "AND NOT EXISTS(SELECT 1 FROM idle_review_history h "
         "WHERE h.context='quiz:' || b.id AND h.next_allowed>?) "
-        "ORDER BY gap.updated DESC,b.id DESC LIMIT 16")))
+        "ORDER BY gap.missed DESC,gap.due,b.id DESC LIMIT 16")))
         return {};
+    query.addBindValue(now());
     query.addBindValue(now());
     QList<QuizReviewGap> gaps;
     if (query.exec()) {
         while (query.next())
-            gaps.append({blockFromQuery(query), query.value(18).toString()});
+            gaps.append({blockFromQuery(query), query.value(18).toString(), query.value(19).toBool()});
     }
     return query.lastError().isValid() ? QList<QuizReviewGap>{} : gaps;
 }
@@ -1198,6 +1325,66 @@ bool KnowledgeStore::updateQuizReviewGap(qint64 block, const QString &term, bool
         return exec(m_db, QStringLiteral("DELETE FROM quiz_review_gaps WHERE block_id=? AND term=?"), {block, term});
     return exec(m_db, QStringLiteral("INSERT INTO quiz_review_gaps(block_id,term,updated) VALUES(?,?,?) "
         "ON CONFLICT(block_id,term) DO UPDATE SET updated=excluded.updated"), {block, term, now()});
+}
+
+bool KnowledgeStore::scheduleQuizReview(qint64 block, const QString &term, bool recalled)
+{
+    if (!m_ready || term.isEmpty() || !m_db.transaction())
+        return false;
+    const auto save = [&] {
+        QSqlQuery query(m_db);
+        if (!query.prepare(QStringLiteral("SELECT stability,difficulty,reviewed FROM quiz_schedule "
+                                          "WHERE block_id=? AND term=?")))
+            return false;
+        query.addBindValue(block);
+        query.addBindValue(term);
+        if (!query.exec())
+            return false;
+        ReviewSchedule::Card card;
+        const auto current = QDateTime::currentDateTimeUtc();
+        int elapsedDays = 0;
+        if (query.next()) {
+            card = {query.value(0).toDouble(), query.value(1).toDouble()};
+            elapsedDays = int(qMax<qint64>(0, QDateTime::fromString(query.value(2).toString(),
+                Qt::ISODateWithMs).secsTo(current) / 86400));
+        }
+        query.finish();
+        card = ReviewSchedule::review(card, elapsedDays, recalled);
+        QSqlQuery update(m_db);
+        if (!update.prepare(QStringLiteral("INSERT INTO quiz_schedule(block_id,term,stability,difficulty,reviewed,due,recalled) "
+            "SELECT id,?,?,?,?,?,? FROM blocks WHERE id=? "
+            "ON CONFLICT(block_id,term) DO UPDATE SET stability=excluded.stability,difficulty=excluded.difficulty,"
+            "reviewed=excluded.reviewed,due=excluded.due,recalled=excluded.recalled")))
+            return false;
+        const QVariantList values{term, card.stability, card.difficulty, current.toString(Qt::ISODateWithMs),
+             current.addDays(ReviewSchedule::interval(card)).toString(Qt::ISODateWithMs), recalled, block};
+        for (const auto &value : values)
+            update.addBindValue(value);
+        return update.exec() && update.numRowsAffected() == 1 && updateQuizReviewGap(block, term, false)
+            && exec(m_db, QStringLiteral("DELETE FROM idle_review_history WHERE context=?"),
+                    {QStringLiteral("quiz:%1").arg(block)});
+    };
+    if (save() && m_db.commit())
+        return true;
+    m_db.rollback();
+    return false;
+}
+
+bool KnowledgeStore::discardQuizReview(qint64 block, const QString &term)
+{
+    return m_ready && exec(m_db, QStringLiteral("DELETE FROM quiz_schedule WHERE block_id=? AND term=?"), {block, term});
+}
+
+bool KnowledgeStore::quizTermAvailable(qint64 block, const QString &term) const
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || !query.prepare(QStringLiteral("SELECT NOT EXISTS(SELECT 1 FROM quiz_schedule "
+                                                 "WHERE block_id=? AND term=? AND due>?)")))
+        return false;
+    query.addBindValue(block);
+    query.addBindValue(term);
+    query.addBindValue(now());
+    return query.exec() && query.next() && query.value(0).toBool();
 }
 
 bool KnowledgeStore::idleReviewDue() const
@@ -1234,7 +1421,8 @@ bool KnowledgeStore::reserveIdleReview(const QString &context, const QString &so
                 "ON CONFLICT(context) DO UPDATE SET next_allowed=excluded.next_allowed WHERE next_allowed<=?")))
             return false;
         query.addBindValue(context);
-        query.addBindValue(QDateTime::currentDateTimeUtc().addDays(14).toString(Qt::ISODateWithMs));
+        query.addBindValue(QDateTime::currentDateTimeUtc()
+            .addDays(context.startsWith(QStringLiteral("quiz:")) ? 1 : 14).toString(Qt::ISODateWithMs));
         query.addBindValue(current);
         if (!query.exec() || query.numRowsAffected() != 1)
             return false;
@@ -1652,7 +1840,7 @@ QVariantMap KnowledgeStore::growth() const
         while (query.next())
             topics.append(query.value(0).toString());
     }
-    if (query.exec(QStringLiteral("SELECT detail FROM events WHERE kind='learn' ORDER BY id DESC LIMIT 5"))) {
+    if (query.exec(QStringLiteral("SELECT name FROM documents WHERE enabled=1 ORDER BY id DESC LIMIT 5"))) {
         while (query.next())
             recent.append(query.value(0).toString());
     }

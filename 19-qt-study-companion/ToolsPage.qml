@@ -250,6 +250,32 @@ Flickable {
                     stateName: root.companion.agentBusy ? "busy" : "neutral"
                 }
 
+                Column {
+                    width: parent.width
+                    spacing: Theme.space8
+                    visible: root.companion.agentApproval.length > 0
+
+                    PaperNotice {
+                        width: parent.width
+                        text: root.companion.agentApproval
+                        stateName: "pending"
+                    }
+                    Row {
+                        width: parent.width
+                        spacing: Theme.space8
+                        PaperButton {
+                            width: (parent.width - parent.spacing) / 2
+                            text: "拒绝"
+                            onClicked: root.companion.decideAgentApproval(false)
+                        }
+                        PaperButton {
+                            width: (parent.width - parent.spacing) / 2
+                            text: "批准本次"
+                            onClicked: root.companion.decideAgentApproval(true)
+                        }
+                    }
+                }
+
                 Rectangle {
                     width: parent.width
                     height: 1

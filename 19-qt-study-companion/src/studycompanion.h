@@ -106,6 +106,7 @@ class StudyCompanion : public QObject
     Q_PROPERTY(bool agentBusy READ agentBusy NOTIFY agentChanged)
     Q_PROPERTY(QString agentStatus READ agentStatus NOTIFY agentChanged)
     Q_PROPERTY(QVariantList agentEvents READ agentEvents NOTIFY agentChanged)
+    Q_PROPERTY(QString agentApproval READ agentApproval NOTIFY agentChanged)
     Q_PROPERTY(QString agentThreadId READ agentThreadId NOTIFY agentChanged)
     Q_PROPERTY(bool canResumeAgent READ canResumeAgent NOTIFY agentChanged)
     Q_PROPERTY(QString agentSandboxMode READ agentSandboxMode WRITE setAgentSandboxMode NOTIFY agentChanged)
@@ -229,6 +230,7 @@ public:
     bool agentBusy() const;
     QString agentStatus() const;
     QVariantList agentEvents() const;
+    QString agentApproval() const;
     QString agentThreadId() const;
     bool canResumeAgent() const;
     QString agentSandboxMode() const;
@@ -358,6 +360,7 @@ public:
     Q_INVOKABLE void prepareCharacterVoiceTraining();
     Q_INVOKABLE bool launchVoiceTrainer();
     Q_INVOKABLE void cancelAgentTask();
+    Q_INVOKABLE void decideAgentApproval(bool approved);
     Q_INVOKABLE void startFocus(const QString &goal, int minutes);
     Q_INVOKABLE void stopFocus();
     Q_INVOKABLE void toggleFocusPause();
@@ -439,6 +442,7 @@ private:
     void cancelKnowledgeSearch();
     void showLocalReply(const QString &input, const QString &answer, const QVariantList &evidence = {});
     QString knowledgeAnswer(const QString &question, const QList<KnowledgeBlock> &blocks, const QVariantMap &conflict);
+    QString searchKnowledge(const QString &question, const QList<qint64> &documentIds);
     bool send(const QString &input, bool newBubble);
     void append(const QString &kind, const QString &text, const QString &reasoning = {}, const QVariantList &evidence = {});
     void setError(const QString &reason);
@@ -462,6 +466,9 @@ private:
     bool rememberPreference(const QString &request);
     bool prepareVoiceTraining();
     void readAgentOutput();
+    void handleAgentRpc(const QJsonObject &message);
+    void sendAgentRpc(const QJsonObject &message);
+    void stopAgentProcess();
     void readAgentErrorOutput();
     void handleAgentItem(const QJsonObject &item, const QString &eventType);
     void appendAgentEvent(const QString &id, const QString &type, const QString &title,
@@ -601,6 +608,13 @@ private:
     QString m_agentFailure;
     QString m_agentStderrDetail;
     QString m_agentPrompt;
+    QString m_agentTurnId;
+    QString m_agentPartialItem;
+    QString m_agentPartialText;
+    QString m_agentApproval;
+    QJsonValue m_agentApprovalId;
+    bool m_agentResume = false;
+    bool m_agentTurnSucceeded = false;
     QString m_agentTaskMode;
     QString m_agentThreadId;
     QString m_agentCharacterId;
@@ -608,6 +622,7 @@ private:
     QString m_agentSandboxMode;
     QVariantList m_agentEvents;
     int m_agentEventSequence = 0;
+    quint64 m_agentRunSerial = 0;
     bool m_agentBusy = false;
     bool m_agentCanceled = false;
     QTimer m_agentUiTimer;

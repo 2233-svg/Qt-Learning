@@ -1,10 +1,13 @@
 #include "documentimport.h"
 #include "documentarchive.h"
 #include "documentocr.h"
+#include "documentai.h"
 #include "knowledgestore.h"
 #include "officedocument.h"
 
 #include <QCoreApplication>
+#include <QJsonArray>
+#include <QUrl>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -55,6 +58,7 @@ struct Parsed {
     bool existingReview = false;
     std::shared_ptr<QTemporaryDir> scratch;
     QString snapshot;
+    qint64 documentId = 0;
 };
 
 const QSet<QString> textFormats{QStringLiteral("txt"), QStringLiteral("text"), QStringLiteral("md"), QStringLiteral("markdown"),
@@ -63,6 +67,25 @@ const QSet<QString> textFormats{QStringLiteral("txt"), QStringLiteral("text"), Q
     QStringLiteral("yaml"), QStringLiteral("yml"), QStringLiteral("toml"), QStringLiteral("ini"),
     QStringLiteral("cfg"), QStringLiteral("conf"), QStringLiteral("tex"), QStringLiteral("sql"),
     QStringLiteral("srt"), QStringLiteral("vtt")};
+const QSet<QString> htmlFormats{QStringLiteral("html"), QStringLiteral("htm"), QStringLiteral("xhtml")};
+const QSet<QString> legacyOfficeFormats{QStringLiteral("doc"), QStringLiteral("xls"), QStringLiteral("ppt")};
+const QSet<QString> codeFormats{
+    QStringLiteral("c"), QStringLiteral("h"), QStringLiteral("cc"), QStringLiteral("cpp"), QStringLiteral("cxx"),
+    QStringLiteral("hh"), QStringLiteral("hpp"), QStringLiteral("hxx"), QStringLiteral("inl"), QStringLiteral("ipp"),
+    QStringLiteral("ixx"), QStringLiteral("cppm"), QStringLiteral("m"), QStringLiteral("mm"),
+    QStringLiteral("py"), QStringLiteral("pyw"), QStringLiteral("pyi"), QStringLiteral("java"), QStringLiteral("kt"),
+    QStringLiteral("kts"), QStringLiteral("cs"), QStringLiteral("fs"), QStringLiteral("fsx"), QStringLiteral("go"),
+    QStringLiteral("rs"), QStringLiteral("swift"), QStringLiteral("rb"), QStringLiteral("php"), QStringLiteral("lua"),
+    QStringLiteral("js"), QStringLiteral("jsx"), QStringLiteral("mjs"), QStringLiteral("cjs"), QStringLiteral("ts"),
+    QStringLiteral("tsx"), QStringLiteral("vue"), QStringLiteral("svelte"), QStringLiteral("css"),
+    QStringLiteral("scss"), QStringLiteral("less"), QStringLiteral("qml"), QStringLiteral("qrc"),
+    QStringLiteral("sh"), QStringLiteral("bash"), QStringLiteral("zsh"), QStringLiteral("fish"), QStringLiteral("ps1"),
+    QStringLiteral("psm1"), QStringLiteral("psd1"), QStringLiteral("bat"), QStringLiteral("cmd"),
+    QStringLiteral("cmake"), QStringLiteral("mk"), QStringLiteral("gradle"), QStringLiteral("props"),
+    QStringLiteral("targets"), QStringLiteral("vcxproj"), QStringLiteral("sln"), QStringLiteral("patch"),
+    QStringLiteral("diff"), QStringLiteral("dockerfile"), QStringLiteral("makefile"),
+    QStringLiteral("gitignore"), QStringLiteral("gitattributes"), QStringLiteral("editorconfig")
+};
 const QSet<QString> officeFormats{QStringLiteral("docx"), QStringLiteral("docm"), QStringLiteral("pptx"),
     QStringLiteral("pptm"), QStringLiteral("xlsx"), QStringLiteral("xlsm"), QStringLiteral("vsdx"),
     QStringLiteral("odt"), QStringLiteral("ods"), QStringLiteral("odp"), QStringLiteral("epub")};
@@ -75,6 +98,10 @@ const QSet<QString> archiveFormats{QStringLiteral("zip"), QStringLiteral("rar"),
 QString format(const QFileInfo &file)
 {
     const QString name = file.fileName().toLower();
+    if (name == QStringLiteral("makefile") || name == QStringLiteral("gnumakefile"))
+        return QStringLiteral("makefile");
+    if (name == QStringLiteral("dockerfile") || name.startsWith(QStringLiteral("dockerfile.")))
+        return QStringLiteral("dockerfile");
     for (const auto &suffix : {QStringLiteral("tar.gz"), QStringLiteral("tar.xz"), QStringLiteral("tar.bz2")}) {
         if (name.endsWith(u'.' + suffix))
             return suffix;
@@ -84,9 +111,9 @@ QString format(const QFileInfo &file)
 
 bool supported(const QString &suffix)
 {
-    return textFormats.contains(suffix) || officeFormats.contains(suffix) || imageFormats.contains(suffix)
-        || archiveFormats.contains(suffix) || suffix == QStringLiteral("pdf")
-        || suffix == QStringLiteral("html") || suffix == QStringLiteral("htm");
+    return textFormats.contains(suffix) || codeFormats.contains(suffix) || officeFormats.contains(suffix) || imageFormats.contains(suffix)
+        || archiveFormats.contains(suffix) || suffix == QStringLiteral("pdf") || htmlFormats.contains(suffix)
+        || legacyOfficeFormats.contains(suffix);
 }
 
 bool expandArchive(const Entry &entry, const QDir &temporary, QList<Entry> &expanded,
@@ -245,6 +272,71 @@ QString decode(const QByteArray &bytes)
         ? decoded : QString();
 }
 
+QList<DocumentOcr::Result> rapidOcr(const QStringList &images)
+{
+    const auto files = DocumentAi::run(QStringLiteral("ocr"), {{QStringLiteral("paths"), QJsonArray::fromStringList(images)}},
+                                      ExtractLimit, qMin(180000, 20000 + int(images.size()) * 12000))
+                           .value(QStringLiteral("files")).toArray();
+    QList<DocumentOcr::Result> results;
+    for (const auto &file : files) {
+        QStringList pages;
+        for (const auto &page : file.toArray()) {
+            const auto text = page.toString();
+            if (text.trimmed().isEmpty() || text.contains(u'\f') || text.contains(QChar::Null)
+                || text.contains(QChar::ReplacementCharacter)) {
+                pages.clear();
+                break;
+            }
+            pages.append(text);
+        }
+        results.append({pages, pages.isEmpty() ? tr("未取得可复核的 RapidOCR 文字。") : QString()});
+    }
+    return results;
+}
+
+DocumentOcr::Result recognizeImage(const QString &image, DocumentOcr::Result rapid)
+{
+    if (!rapid.pages.isEmpty())
+        return rapid;
+    return DocumentOcr::read(image);
+}
+
+bool complexPdfLayout(const QString &page)
+{
+    static const QRegularExpression alignedColumns(QStringLiteral(R"(\S {4,}\S)"));
+    int rowsWithColumns = 0;
+    for (const auto &line : QStringView(page).split(u'\n')) {
+        if (alignedColumns.matchView(line.trimmed()).hasMatch() && ++rowsWithColumns >= 4)
+            return true;
+    }
+    return false;
+}
+
+Parsed readLegacyOffice(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)
+        || file.read(8) != QByteArray::fromHex("d0cf11e0a1b11ae1"))
+        return {{}, {}, tr("旧版 Office 文件的 OLE 文件头无效。")};
+    file.close();
+    const QDir runtime(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("tika-runtime")));
+    const auto java = runtime.filePath(QStringLiteral("java/bin/java.exe"));
+    const auto jar = runtime.filePath(QStringLiteral("tika-app.jar"));
+    if (!QFileInfo(java).isFile() || !QFileInfo(jar).isFile())
+        return {{}, {}, tr("缺少随程序部署的旧版 Office 解析器。")};
+    const auto result = extract(java,
+        {QStringLiteral("-Xmx384m"), QStringLiteral("-Dfile.encoding=UTF-8"),
+         QStringLiteral("-Djava.io.tmpdir=") + QFileInfo(path).absolutePath(),
+         QStringLiteral("-Dlog4j2.configurationFile=") + QUrl::fromLocalFile(
+            runtime.filePath(QStringLiteral("tika-logging.xml"))).toString(),
+         QStringLiteral("-jar"), jar,
+         QStringLiteral("--config=") + runtime.filePath(QStringLiteral("tika-legacy.xml")),
+         QStringLiteral("--text"), QStringLiteral("--encoding=UTF-8"), path}, ExtractLimit, 120000);
+    if (!result.error.isEmpty())
+        return {{}, {}, result.error};
+    return {decode(result.output)};
+}
+
 std::optional<QList<bool>> pdfImagePages(const QByteArray &listing, int expected)
 {
     const auto lines = listing.split('\n');
@@ -336,23 +428,57 @@ Parsed readPdf(const QString &path, const DocumentImport::Progress &progress)
         return {{}, {}, tr("提取页数与原文件不一致。")};
     auto pages = text.split(u'\f');
     QList<int> needsReview;
+    QList<int> layoutPages;
     for (qsizetype index = 0; index < pages.size(); ++index) {
         const auto &page = pages.at(index);
         if (imagePages->at(index) || !std::any_of(page.cbegin(), page.cend(), [](QChar c) {
                 return c.isLetterOrNumber() || c.isHighSurrogate();
             }))
             needsReview.append(int(index));
+        else if (complexPdfLayout(page))
+            layoutPages.append(int(index));
     }
-    if (needsReview.isEmpty())
+    QHash<int, QString> selectableText;
+    QList<int> reviewPages;
+    if (!layoutPages.isEmpty() && DocumentAi::available()) {
+        progress(68, tr("正在核对 PDF 的栏位和表格"));
+        // Reuse one converter per PDF. Keep each page range bounded to limit
+        // raster and document-object memory while the models stay loaded.
+        QJsonArray ranges;
+        for (qsizetype i = 0; i < layoutPages.size();) {
+            const int first = layoutPages[i++];
+            int last = first;
+            while (i < layoutPages.size() && last - first < 23 && layoutPages[i] == last + 1)
+                last = layoutPages[i++];
+            ranges.append(QJsonArray{first + 1, last + 1});
+        }
+        const auto result = DocumentAi::run(QStringLiteral("layout"), {{QStringLiteral("path"), path},
+            {QStringLiteral("ranges"), ranges}}, ExtractLimit, 600000).value(QStringLiteral("pages")).toObject();
+        for (const int page : std::as_const(layoutPages)) {
+            const auto draft = result.value(QString::number(page + 1)).toString();
+            const bool valid = !draft.trimmed().isEmpty() && !draft.contains(u'\f') && !draft.contains(QChar::Null)
+                && !draft.contains(QChar::ReplacementCharacter);
+            if (valid && draft.simplified() == pages[page].simplified())
+                continue;
+            if (valid) {
+                selectableText.insert(page, pages[page]);
+                pages[page] = draft;
+            }
+            reviewPages.append(page);
+        }
+    }
+    if (interrupted())
+        return {{}, {}, tr("已取消。")};
+    if (needsReview.isEmpty() && reviewPages.isEmpty())
         return {text, {}, {}, expected};
+    if (needsReview.isEmpty())
+        return {pages.join(u'\f'), {}, {}, expected, false, reviewPages, selectableText};
 
     QTemporaryDir rasters;
     if (!rasters.isValid())
         return {{}, {}, tr("无法创建扫描页的本地识别目录。")};
     const QString prefix = rasters.filePath(QStringLiteral("page"));
     const int digits = QString::number(expected).size();
-    QHash<int, QString> selectableText;
-    QList<int> reviewPages;
     int blankPages = 0;
     for (qsizetype start = 0; start < needsReview.size();) {
         progress(70 + int(18 * start / needsReview.size()), tr("正在准备 PDF 图片页识别"));
@@ -365,13 +491,21 @@ Parsed readPdf(const QString &path, const DocumentImport::Progress &progress)
              QStringLiteral("220"), QStringLiteral("-scale-to"), QStringLiteral("3200"),
              QStringLiteral("-tiff"), QStringLiteral("-tiffcompression"), QStringLiteral("packbits"),
              path, prefix}, 64 * 1024, 120000, DiagnosticPolicy::RasterForReview);
+        const auto rasterPath = [&](int page) {
+            return prefix + u'-' + QString::number(page + 1).rightJustified(digits, u'0') + QStringLiteral(".tif");
+        };
+        const auto batchStart = start;
+        QStringList images;
+        for (auto index = start; index < end; ++index)
+            images.append(rasterPath(needsReview[index]));
+        const auto rapid = raster.error.isEmpty() ? rapidOcr(images) : QList<DocumentOcr::Result>{};
         for (; start < end; ++start) {
             const int page = needsReview.at(start);
             progress(70 + int(18 * start / needsReview.size()), tr("正在识别 PDF 第 %1 页").arg(page + 1));
-            const auto image = prefix + u'-' + QString::number(page + 1).rightJustified(digits, u'0') + QStringLiteral(".tif");
+            const auto image = rasterPath(page);
             if (interrupted())
                 return {{}, {}, tr("已取消。")};
-            const auto recognized = raster.error.isEmpty() ? DocumentOcr::read(image)
+            const auto recognized = raster.error.isEmpty() ? recognizeImage(image, rapid.value(start - batchStart))
                 : DocumentOcr::Result{{}, raster.error};
             QFile::remove(image);
             if (!recognized.error.isEmpty()) {
@@ -393,6 +527,7 @@ Parsed readPdf(const QString &path, const DocumentImport::Progress &progress)
             reviewPages.append(page);
         }
     }
+    std::sort(reviewPages.begin(), reviewPages.end());
     return {pages.join(u'\f'), {}, {}, expected, false, reviewPages, selectableText, blankPages};
 }
 
@@ -413,11 +548,12 @@ Parsed read(const Entry &entry, const KnowledgeStore &store, const DocumentImpor
     const QString suffix = format(info);
     const bool pdf = suffix == QStringLiteral("pdf");
     const bool office = officeFormats.contains(suffix);
+    const bool legacyOffice = legacyOfficeFormats.contains(suffix);
     const bool image = imageFormats.contains(suffix);
-    const bool html = suffix == QStringLiteral("html") || suffix == QStringLiteral("htm");
-    const bool needsSnapshot = pdf || office || image;
-    if (!needsSnapshot && !html && !textFormats.contains(suffix))
-        return {{}, {}, tr("不支持此文件格式。旧版 DOC、XLS、PPT 可先另存为新版 Office 格式。")};
+    const bool html = htmlFormats.contains(suffix);
+    const bool needsSnapshot = pdf || office || legacyOffice || image;
+    if (!needsSnapshot && !html && !textFormats.contains(suffix) && !codeFormats.contains(suffix))
+        return {{}, {}, tr("不支持此文件格式。")};
     if (!info.isFile() || !info.isReadable() || info.size() < 1 || info.size() > FileLimit)
         return {{}, {}, tr("文件为空、不可读取或超过 512 MiB。")};
 
@@ -473,8 +609,9 @@ Parsed read(const Entry &entry, const KnowledgeStore &store, const DocumentImpor
         return {{}, {}, tr("无法完成临时解析副本。")};
     snapshot.close();
     const QString sha256 = QString::fromLatin1(digest.result().toHex());
-    if (!replacement && store.hasDocumentSource(entry.label, sha256, pdf)) {
+    if (const auto id = replacement ? 0 : store.documentSourceId(entry.label, sha256, pdf); id > 0) {
         Parsed existing{{}, sha256, {}, 0, true};
+        existing.documentId = id;
         if (pdf) {
             existing.scratch = std::move(scratch);
             existing.snapshot = snapshot.fileName();
@@ -496,14 +633,17 @@ Parsed read(const Entry &entry, const KnowledgeStore &store, const DocumentImpor
     Parsed document;
     if (pdf) {
         document = readPdf(snapshot.fileName(), progress);
-        if (!replacement && document.error.isEmpty() && document.reviewPages.isEmpty()
-            && store.hasDocumentSource(entry.label, sha256))
-            document.duplicate = true;
+        if (!replacement && document.error.isEmpty() && document.reviewPages.isEmpty()) {
+            document.documentId = store.documentSourceId(entry.label, sha256);
+            document.duplicate = document.documentId > 0;
+        }
     } else if (office) {
         const auto converted = OfficeDocument::read(snapshot.fileName(), suffix);
         document = {converted.text, {}, converted.error, converted.pages};
+    } else if (legacyOffice) {
+        document = readLegacyOffice(snapshot.fileName());
     } else if (image) {
-        const auto recognized = DocumentOcr::read(snapshot.fileName());
+        const auto recognized = recognizeImage(snapshot.fileName(), rapidOcr({snapshot.fileName()}).value(0));
         const int count = int(recognized.pages.size());
         QList<int> reviewPages(count);
         std::iota(reviewPages.begin(), reviewPages.end(), 0);
@@ -664,6 +804,8 @@ DocumentImport::Result DocumentImport::run(const QString &database, const QStrin
             addedOriginal = !existed;
         }
         if (document.duplicate) {
+            if (document.documentId > 0)
+                result.documentIds.append(document.documentId);
             ++result.duplicates;
             details.append((document.existingReview ? tr("《%1》已有待复核草稿。") : tr("《%1》已在库中。")).arg(entry.label));
             continue;
@@ -705,6 +847,8 @@ DocumentImport::Result DocumentImport::run(const QString &database, const QStrin
             QFile::remove(original);
         if (!saved.saved && interrupted())
             break;
+        if (saved.saved && saved.documentId > 0)
+            result.documentIds.append(saved.documentId);
         if (!saved.saved) {
             ++result.failed;
             details.append(tr("《%1》未入库 · 无法完成写入，已回滚本文件。").arg(entry.label));
@@ -803,7 +947,7 @@ DocumentImport::PageRecognition DocumentImport::retryPdfOcr(const QString &sourc
          QStringLiteral("packbits"), snapshot, prefix}, 64 * 1024, 45000, DiagnosticPolicy::RasterForReview);
     if (!raster.error.isEmpty())
         return {{}, raster.error};
-    const auto recognized = DocumentOcr::read(image);
+    const auto recognized = recognizeImage(image, rapidOcr({image}).value(0));
     QFile::remove(image);
     return {recognized.pages.value(0), recognized.error};
 }

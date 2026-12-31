@@ -16,7 +16,7 @@ for stream in (sys.stdin, sys.stdout, sys.stderr):
 
 
 ROOT = Path(__file__).resolve().parent
-MODEL_CACHE = ROOT / "models" / "whisper"
+MODEL_CACHE = Path(os.environ.get("STUDY_COMPANION_ASR_CACHE", ROOT / "models" / "whisper"))
 SPEECH_RATE = {
     "dracaena": (1.03, 0),
     "remielle": (0.90, 1),
@@ -226,6 +226,40 @@ try {
         raise RuntimeError(detail[-600:] if detail else "Windows 系统语音合成失败。")
 
 
+def whisper_cpp(samples, language="auto"):
+    import soundfile
+
+    runtime = ROOT.parent / "whisper-runtime"
+    executable = runtime / "whisper-cli.exe"
+    model = runtime / "ggml-base.bin"
+    if not executable.is_file() or not model.is_file():
+        raise FileNotFoundError("whisper.cpp runtime unavailable")
+    with tempfile.TemporaryDirectory(prefix="study-dictation-") as directory:
+        audio = Path(directory) / "speech.wav"
+        output = Path(directory) / "transcript"
+        soundfile.write(audio, samples, 16000, subtype="PCM_16")
+        completed = subprocess.run(
+            [str(executable), "-m", str(model), "-f", str(audio), "-l", language,
+             "-t", str(max(1, min(6, os.cpu_count() or 2))), "-bs", "4", "-ng", "-nt",
+             "-otxt", "-of", str(output)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            cwd=runtime, timeout=90, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        textfile = output.with_suffix(".txt")
+        if completed.returncode or not textfile.is_file() or textfile.stat().st_size > 64 * 1024:
+            raise RuntimeError("whisper.cpp did not produce a valid transcript")
+        return "".join(textfile.read_text(encoding="utf-8-sig").splitlines()).strip()
+
+
+def faster_whisper(samples, language=None):
+    from faster_whisper import WhisperModel
+
+    model = WhisperModel("base", device="cpu", compute_type="int8", download_root=str(MODEL_CACHE))
+    segments, _ = model.transcribe(samples, beam_size=4, vad_filter=True,
+                                   condition_on_previous_text=False, language=language)
+    return "".join(segment.text for segment in segments).strip()
+
+
 def listen():
     try:
         import numpy as np
@@ -276,19 +310,18 @@ def listen():
         return 1
 
     emit("status", message="正在本机识别…")
+    samples = np.concatenate(blocks, axis=0).reshape(-1)
     try:
-        from faster_whisper import WhisperModel
-
-        emit("status", message="正在加载本机 ASR 模型（首次使用会下载）…")
-        model = WhisperModel("base", device="cpu", compute_type="int8",
-                             download_root=str(MODEL_CACHE))
-        samples = np.concatenate(blocks, axis=0).reshape(-1)
-        segments, _ = model.transcribe(samples, beam_size=4, vad_filter=True,
-                                       condition_on_previous_text=False)
-        transcript = "".join(segment.text for segment in segments).strip()
-    except Exception as error:
-        emit("error", message=f"本机识别失败：{error}")
-        return 1
+        transcript = whisper_cpp(samples)
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+        transcript = ""
+    if not transcript:
+        emit("status", message="正在用备用听写引擎识别（首次使用可能下载模型）…")
+        try:
+            transcript = faster_whisper(samples)
+        except Exception as error:
+            emit("error", message=f"本机识别失败：{error}")
+            return 1
 
     if not transcript:
         emit("error", message="没有识别出文字，可以再说一次。")

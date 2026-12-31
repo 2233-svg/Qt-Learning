@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 project(StudyCompanionTests LANGUAGES CXX)
 
 enable_testing()
+include(../tools/bundle_html.cmake)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Network Sql Test)
 qt_standard_project_setup()
 
@@ -34,7 +35,7 @@ qt_add_executable(document_import_test document_import_test.cpp ../src/documenti
     ../src/ocrproofreading.cpp)
 target_include_directories(document_import_test PRIVATE ../src)
 target_compile_features(document_import_test PRIVATE cxx_std_17)
-target_link_libraries(document_import_test PRIVATE Qt6::Gui Qt6::Sql Qt6::Test)
+target_link_libraries(document_import_test PRIVATE Qt6::Gui Qt6::Sql Qt6::Test lexbor_static)
 if(MSVC)
     target_compile_options(document_import_test PRIVATE /utf-8)
     if(WIN32)

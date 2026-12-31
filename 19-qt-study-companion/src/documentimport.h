@@ -41,6 +41,7 @@ struct Result {
     int failed = 0;
     bool canceled = false;
     int pendingReviews = 0;
+    QList<qint64> documentIds;
 };
 
 Result run(const QString &database, const QStringList &paths, const Progress &progress, qint64 replaces = 0);

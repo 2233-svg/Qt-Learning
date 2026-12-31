@@ -9,6 +9,8 @@
 #include <QTextDocument>
 #include <QUrl>
 #include <QXmlStreamReader>
+#include <lexbor/html/html.h>
+#include <memory>
 
 namespace
 {
@@ -292,12 +294,32 @@ QString sheet(const QByteArray &bytes, const QStringList &shared, bool &valid)
 
 QString OfficeDocument::htmlText(const QString &html)
 {
+    using HtmlDocument = std::unique_ptr<lxb_html_document_t, decltype(&lxb_html_document_destroy)>;
+    HtmlDocument document(lxb_html_document_create(), lxb_html_document_destroy);
+    const QByteArray utf8 = html.toUtf8();
+    if (!document || lxb_html_document_parse(document.get(),
+            reinterpret_cast<const lxb_char_t *>(utf8.constData()), size_t(utf8.size())) != LXB_STATUS_OK)
+        return {};
+    auto *body = lxb_html_document_body_element(document.get());
+    if (!body)
+        return {};
+    QByteArray normalized;
+    const auto append = [](const lxb_char_t *data, size_t length, void *context) -> lxb_status_t {
+        auto &output = *static_cast<QByteArray *>(context);
+        constexpr qsizetype ByteLimit = DocumentImport::TextLimit * 4;
+        if (length > size_t(ByteLimit - output.size()))
+            return LXB_STATUS_ERROR_OVERFLOW;
+        output.append(reinterpret_cast<const char *>(data), qsizetype(length));
+        return LXB_STATUS_OK;
+    };
+    if (lxb_html_serialize_tree_cb(lxb_dom_interface_node(body), append, &normalized) != LXB_STATUS_OK)
+        return {};
     class LocalHtml final : public QTextDocument
     {
         QVariant loadResource(int, const QUrl &) override { return {}; }
     } converted;
-    converted.setHtml(html);
-    return converted.toPlainText();
+    converted.setHtml(QString::fromUtf8(normalized));
+    return converted.toPlainText().remove(QChar::ObjectReplacementCharacter);
 }
 
 Result OfficeDocument::read(const QString &snapshot, const QString &suffix)

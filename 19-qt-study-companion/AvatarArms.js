@@ -85,6 +85,26 @@ function perpendicular(vector) {
     return vector.crossProduct(reference).normalized()
 }
 
+// The ozz blending job sign-aligns quaternion layers before normalized
+// accumulation. Blend the contact correction against the authored pose.
+function applyRotationLayer(node, axis, angle, weight) {
+    const amount = Math.max(0, Math.min(1, weight))
+    if (amount < 0.0001 || Math.abs(angle) < 0.0001)
+        return
+    const half = angle * 0.5
+    const scalar = Math.cos(half)
+    const sine = Math.sin(half) * (scalar < 0 ? -1 : 1)
+    const blended = Qt.quaternion(1 - amount + amount * Math.abs(scalar),
+        amount * axis.x * sine, amount * axis.y * sine, amount * axis.z * sine).normalized()
+    const parent = node.parent
+    if (parent) {
+        const rotation = parent.sceneRotation
+        node.rotation = rotation.inverted().times(blended).times(rotation).times(node.rotation).normalized()
+    } else {
+        node.rotation = blended.times(node.rotation).normalized()
+    }
+}
+
 function aim(node, from, to, weight, helper = null, share = 0) {
     const a = from.normalized()
     const b = to.normalized()
@@ -94,10 +114,10 @@ function aim(node, from, to, weight, helper = null, share = 0) {
     if (length < 0.0001 && dot >= 0)
         return
     const axis = length >= 0.0001 ? cross.times(1 / length) : perpendicular(a)
-    const degrees = weight * Math.atan2(length, dot) * 180 / Math.PI
-    node.rotate(degrees, axis, Quick3D.Node.SceneSpace)
+    const angle = Math.atan2(length, dot)
+    applyRotationLayer(node, axis, angle, weight)
     if (helper)
-        helper.rotate(degrees * share, axis, Quick3D.Node.SceneSpace)
+        applyRotationLayer(helper, axis, angle, weight * share)
 }
 
 function orientHand(arm, forward, palm, weight) {
@@ -113,8 +133,7 @@ function orientHand(arm, forward, palm, weight) {
     if (desired.length() < 0.5)
         return
     const sine = pin.dotProduct(current.crossProduct(desired))
-    const degrees = weight * Math.atan2(sine, current.dotProduct(desired)) * 180 / Math.PI
-    arm.wrist.rotate(degrees, pin, Quick3D.Node.SceneSpace)
+    applyRotationLayer(arm.wrist, pin, Math.atan2(sine, current.dotProduct(desired)), weight)
 
     // Share the added palm turn with the forearm while keeping the wrist's
     // contact orientation and position. Roll is around the elbow-wrist line.

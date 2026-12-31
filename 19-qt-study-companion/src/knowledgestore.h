@@ -31,9 +31,10 @@ struct KnowledgeImport {
     int blocks = 0;
     int conflicts = 0;
     QStringList topics;
+    qint64 documentId = 0;
 };
 
-struct QuizReviewGap { KnowledgeBlock block; QString terms; };
+struct QuizReviewGap { KnowledgeBlock block; QString terms; bool missed = true; };
 
 enum class RelationshipResult { Unavailable, AlreadyKnown, Saved, NeedsConfirmation, Suppressed };
 
@@ -51,7 +52,7 @@ public:
     QVariantList keywordDocuments(const QString &filter) const;
     std::optional<qsizetype> documentLength(qint64 id) const;
     QVariantMap keywordDocument(qint64 id) const;
-    bool hasDocumentSource(const QString &name, const QString &sha256, bool pdfImagesChecked = false) const;
+    qint64 documentSourceId(const QString &name, const QString &sha256, bool pdfImagesChecked = false) const;
     std::optional<QList<DocumentImport::Review>> documentReviews() const;
     bool addDocumentReview(const DocumentImport::Review &review);
     bool hasDocumentReview(const QString &name, const QString &hash) const;
@@ -64,7 +65,8 @@ public:
                           const QString &sourceHash = {}, bool pdfImagesChecked = false, qint64 replaces = 0);
     KnowledgeImport learnReviewedDocument(const DocumentImport::Review &review);
     QList<KnowledgeBlock> search(const QString &question, int limit,
-                                 const QString &model = {}, const QVector<float> &embedding = {}) const;
+                                 const QString &model = {}, const QVector<float> &embedding = {},
+                                 const QList<qint64> &documentIds = {}) const;
     QVariantList conflicts(const QList<KnowledgeBlock> &related = {}) const;
     int pendingConflictCount() const;
     QList<KnowledgeBlock> recentBlocks(int limit) const;
@@ -72,6 +74,9 @@ public:
     QList<KnowledgeBlock> unreviewedBlocks(const QDateTime &before) const;
     QList<QuizReviewGap> quizReviewGaps() const;
     bool updateQuizReviewGap(qint64 block, const QString &term, bool needsReview);
+    bool scheduleQuizReview(qint64 block, const QString &term, bool recalled);
+    bool discardQuizReview(qint64 block, const QString &term);
+    bool quizTermAvailable(qint64 block, const QString &term) const;
     bool idleReviewDue() const;
     bool idleReviewContextAvailable(const QString &context) const;
     bool reserveIdleReview(const QString &context, const QString &source);
@@ -115,4 +120,5 @@ private:
     QSqlDatabase m_db;
     QString m_connection;
     bool m_ready = false;
+    bool m_ftsReady = false;
 };

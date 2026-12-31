@@ -3,8 +3,10 @@
 #include "ocrproofreading.h"
 
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -12,6 +14,16 @@
 
 namespace
 {
+bool hasPoppler()
+{
+    for (const auto &tool : {QStringLiteral("pdfinfo"), QStringLiteral("pdfimages"),
+                            QStringLiteral("pdftotext"), QStringLiteral("pdftoppm")}) {
+        if (QStandardPaths::findExecutable(tool).isEmpty())
+            return false;
+    }
+    return true;
+}
+
 bool writePdf(const QString &path, bool scannedBlank, bool withMark)
 {
     // Keep the text layer independent of fonts installed on the test host.
@@ -54,7 +66,9 @@ class DocumentImportTest : public QObject
 {
     Q_OBJECT
 private slots:
-    void initTestCase();
+    void importsLocalHtml_data();
+    void importsLocalHtml();
+    void importsCodeFromFilesAndArchives();
     void preservesPageAfterBlank_data();
     void preservesPageAfterBlank();
     void nonBlankPageIsNotSkipped();
@@ -63,12 +77,103 @@ private slots:
     void aiReviewAcceptsOnlyExactSafeEdits();
 };
 
-void DocumentImportTest::initTestCase()
+void DocumentImportTest::importsLocalHtml_data()
 {
-    for (const auto &tool : {QStringLiteral("pdfinfo"), QStringLiteral("pdfimages"),
-                            QStringLiteral("pdftotext"), QStringLiteral("pdftoppm")}) {
-        if (QStandardPaths::findExecutable(tool).isEmpty())
-            QSKIP("This test requires the local Poppler tools on PATH.");
+    QTest::addColumn<QString>("extension");
+    QTest::newRow("html") << QStringLiteral("html");
+    QTest::newRow("htm") << QStringLiteral("htm");
+    QTest::newRow("xhtml") << QStringLiteral("xhtml");
+}
+
+void DocumentImportTest::importsLocalHtml()
+{
+    QFETCH(QString, extension);
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto filename = QStringLiteral("local-manual.") + extension;
+    const auto path = directory.filePath(filename);
+    const auto html = QStringLiteral(
+        "<html xmlns='http://www.w3.org/1999/xhtml'><head><meta charset='utf-8' />"
+        "<title>METADATA381</title><style>body { color: red; }</style></head>"
+        "<body><h1>中文网页手册</h1><p>HTMLGENERATOR873 &amp; 正文</p>"
+        "<script>var INTERNALSCRIPT572 = true;</script>"
+        "<ul><li>第一项</li><li>第二项</li></ul>"
+        "<table><tr><td>表格字段</td><td>表格内容</td></tr></table>"
+        "<img src='https://example.invalid/image.png' /></body></html>").toUtf8();
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write(html), html.size());
+    file.close();
+
+    const auto database = directory.filePath(QStringLiteral("knowledge.sqlite3"));
+    const auto result = DocumentImport::run(database, {path}, [](int, const QString &) {});
+    QVERIFY2(result.imported == 1, qPrintable(result.report));
+    QCOMPARE(result.pendingReviews, 0);
+    QCOMPARE(result.documentIds.size(), 1);
+    const auto duplicate = DocumentImport::run(database, {path}, [](int, const QString &) {});
+    QCOMPARE(duplicate.duplicates, 1);
+    QCOMPARE(duplicate.documentIds, result.documentIds);
+    KnowledgeStore store;
+    QVERIFY(store.open(database));
+    QVERIFY(store.learn(QStringLiteral("Unrelated.html"),
+        QStringLiteral("HTMLGENERATOR873 is described in this other file too.")).saved);
+    const auto matches = store.search(QStringLiteral("HTMLGENERATOR873"), 4, {}, {}, result.documentIds);
+    QVERIFY(!matches.isEmpty());
+    QCOMPARE(matches.first().document, filename);
+    const auto text = store.keywordDocument(matches.first().documentId).value(QStringLiteral("text")).toString();
+    QVERIFY(text.contains(QStringLiteral("中文网页手册")));
+    QVERIFY(text.contains(QStringLiteral("HTMLGENERATOR873 & 正文")));
+    QVERIFY(text.contains(QStringLiteral("第一项\n第二项")));
+    QVERIFY(text.contains(QStringLiteral("表格字段")));
+    QVERIFY(text.contains(QStringLiteral("表格内容")));
+    QVERIFY2(!text.contains(QStringLiteral("INTERNALSCRIPT572")), qPrintable(text));
+    QVERIFY(!text.contains(QStringLiteral("METADATA381")));
+    QVERIFY(!text.contains(QStringLiteral("color: red")));
+    QVERIFY(!text.contains(QChar::ObjectReplacementCharacter));
+    const auto unrelated = store.search(QStringLiteral("other file"), 4, {}, {}, result.documentIds);
+    QVERIFY(unrelated.isEmpty());
+}
+
+void DocumentImportTest::importsCodeFromFilesAndArchives()
+{
+    const auto cmake = QStandardPaths::findExecutable(QStringLiteral("cmake"));
+    if (cmake.isEmpty())
+        QSKIP("This test uses CMake to create a local ZIP fixture.");
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(QDir(directory.path()).mkpath(QStringLiteral("project")));
+    const auto cpp = directory.filePath(QStringLiteral("project/source.cpp"));
+    const auto makefile = directory.filePath(QStringLiteral("project/Makefile"));
+    const QByteArray source = "// 中文注释\nint exactCode913() {\n    return 42;\n}\n";
+    for (const auto &path : {cpp, makefile}) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        const QByteArray bytes = path == cpp ? source : QByteArray("target:\n\t@echo fixture\n");
+        QCOMPARE(file.write(bytes), bytes.size());
+    }
+    QProcess compressor;
+    compressor.setWorkingDirectory(directory.path());
+    compressor.start(cmake, {QStringLiteral("-E"), QStringLiteral("tar"), QStringLiteral("cf"),
+        QStringLiteral("code.zip"), QStringLiteral("--format=zip"), QStringLiteral("project")});
+    QVERIFY(compressor.waitForFinished(10000));
+    QCOMPARE(compressor.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(compressor.exitCode(), 0);
+
+    const auto database = directory.filePath(QStringLiteral("knowledge.sqlite3"));
+    const auto result = DocumentImport::run(database, {cpp, directory.filePath(QStringLiteral("code.zip"))},
+                                            [](int, const QString &) {});
+    QVERIFY2(result.imported == 3, qPrintable(result.report));
+    QCOMPARE(result.failed, 0);
+    KnowledgeStore store;
+    QVERIFY(store.open(database));
+    const auto zipRows = store.documents(QStringLiteral("code.zip!/project/"), 0);
+    QCOMPARE(zipRows.size(), 2);
+    for (const auto &row : zipRows) {
+        const auto id = row.toMap().value(QStringLiteral("id")).toLongLong();
+        const auto document = store.keywordDocument(id);
+        const auto expected = document.value(QStringLiteral("name")).toString().endsWith(QStringLiteral("source.cpp"))
+            ? source : QByteArray("target:\n\t@echo fixture\n");
+        QCOMPARE(document.value(QStringLiteral("text")).toString(), QString::fromUtf8(expected));
     }
 }
 
@@ -81,6 +186,8 @@ void DocumentImportTest::preservesPageAfterBlank_data()
 
 void DocumentImportTest::preservesPageAfterBlank()
 {
+    if (!hasPoppler())
+        QSKIP("This test requires the local Poppler tools on PATH.");
     QFETCH(bool, scannedBlank);
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
@@ -112,6 +219,8 @@ void DocumentImportTest::preservesPageAfterBlank()
 
 void DocumentImportTest::nonBlankPageIsNotSkipped()
 {
+    if (!hasPoppler())
+        QSKIP("This test requires the local Poppler tools on PATH.");
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     const auto pdf = directory.filePath(QStringLiteral("marked-middle.pdf"));
@@ -141,6 +250,8 @@ void DocumentImportTest::nonBlankPageIsNotSkipped()
 
 void DocumentImportTest::previewRequiresTheMatchingPdfAndRendersOriginalPage()
 {
+    if (!hasPoppler())
+        QSKIP("This test requires the local Poppler tools on PATH.");
     QTemporaryDir directory;
     QTemporaryDir snapshots;
     QVERIFY(directory.isValid() && snapshots.isValid());
@@ -168,6 +279,8 @@ void DocumentImportTest::previewRequiresTheMatchingPdfAndRendersOriginalPage()
 
 void DocumentImportTest::retriesOnlyOnePage()
 {
+    if (!hasPoppler())
+        QSKIP("This test requires the local Poppler tools on PATH.");
 #ifdef Q_OS_WIN
     QTemporaryDir directory;
     QTemporaryDir cache;

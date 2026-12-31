@@ -170,7 +170,9 @@ ScrollView {
         title: "选择要学习的资料"
         fileMode: FileDialog.OpenFiles
         nameFilters: [
-            "资料 (*.pdf *.docx *.docm *.pptx *.pptm *.xlsx *.xlsm *.vsdx *.odt *.ods *.odp *.epub *.html *.htm *.txt *.text *.md *.markdown *.csv *.tsv *.json *.jsonl *.ndjson *.xml *.log *.rst *.yaml *.yml *.toml *.ini *.cfg *.conf *.tex *.sql *.srt *.vtt *.png *.jpg *.jpeg *.bmp *.gif *.tif *.tiff *.webp *.zip *.rar *.7z *.tar *.tar.gz *.tgz *.tar.xz *.txz *.tar.bz2 *.tbz2)",
+            "资料 (*.pdf *.doc *.docx *.docm *.ppt *.pptx *.pptm *.xls *.xlsx *.xlsm *.vsdx *.odt *.ods *.odp *.epub *.html *.htm *.xhtml *.txt *.text *.md *.markdown *.csv *.tsv *.json *.jsonl *.ndjson *.xml *.log *.rst *.yaml *.yml *.toml *.ini *.cfg *.conf *.tex *.sql *.srt *.vtt *.png *.jpg *.jpeg *.bmp *.gif *.tif *.tiff *.webp *.zip *.rar *.7z *.tar *.tar.gz *.tgz *.tar.xz *.txz *.tar.bz2 *.tbz2)",
+            "网页 (*.html *.htm *.xhtml)",
+            "源码与构建文件 (*.c *.h *.cc *.cpp *.cxx *.hpp *.ixx *.cppm *.py *.js *.jsx *.mjs *.ts *.tsx *.java *.cs *.go *.rs *.qml *.cmake *.mk *.sh *.ps1 *.bat *.css *.vue CMakeLists.txt Makefile GNUmakefile Dockerfile)",
             "所有文件 (*)"
         ]
         onAccepted: root.companion.learnDocumentFiles(Array.from(selectedFiles))
