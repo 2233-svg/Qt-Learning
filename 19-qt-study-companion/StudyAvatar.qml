@@ -71,6 +71,7 @@ View3D {
 
     Loader3D {
         id: rig
+        asynchronous: true
         source: view.rigSource
         onLoaded: {
             view.joints = {}
@@ -89,14 +90,19 @@ View3D {
                 view.advance(1 / 60)
             }
             const loadedSource = source
-            Qt.callLater(() => view.rigFinished(loadedSource, compatible))
+            Qt.callLater(view.reportRigResult, loadedSource, compatible)
         }
         onStatusChanged: {
             if (status === Loader3D.Error) {
                 const failedSource = source
-                Qt.callLater(() => view.rigFinished(failedSource, false))
+                Qt.callLater(view.reportRigResult, failedSource, false)
             }
         }
+    }
+
+    function reportRigResult(source, compatible) {
+        if (source.toString() === rigSource.toString())
+            rigFinished(source, compatible)
     }
 
     FrameAnimation {

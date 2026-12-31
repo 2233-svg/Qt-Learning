@@ -322,6 +322,7 @@ Window {
             if (frameAspect > 0)
                 pet.modelAspect = frameAspect
         }
+        onRigSourceChanged: pet.invalidatePointerMask()
         onRigFinished: (source, ready) => pet.companion.avatarLoadFinished(source, ready)
         onWidthChanged: pet.invalidatePointerMask()
         onHeightChanged: pet.invalidatePointerMask()
