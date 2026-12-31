@@ -25,11 +25,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
-        with:
-          version: '6.11.1'
-          arch: win64_msvc2022_64
-          cache: true
+      - name: Install the verified Qt kit
+        run: .\19-qt-study-companion\tools\install_ci_qt.ps1
       - name: Configure Windows regression tests
         run: >-
           cmake -S 19-qt-study-companion/tests -B build/studycompanion-tests
@@ -55,30 +52,8 @@ jobs:
         with:
           lfs: true
           sparse-checkout: 19-qt-study-companion
-      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
-        with:
-          version: '6.11.1'
-          arch: win64_msvc2022_64
-          modules: qtquick3d qtshadertools qtwebchannel qtpositioning
-          cache: true
-      - name: Install the matching Qt WebEngine extension
-        run: |
-          $repo = 'https://download.qt.io/online/qtsdkrepository/windows_x86/extensions/qtwebengine/6111/msvc2022_64'
-          $package = 'extensions.qtwebengine.6111.win64_msvc2022_64'
-          $file = '6.11.1-0-202605090527qtwebengine-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z'
-          $archive = Join-Path $env:RUNNER_TEMP 'qtwebengine-6.11.1-msvc2022-x64.7z'
-          curl.exe --fail --silent --show-error --location --retry 3 --output $archive "$repo/$package/$file"
-          if ($LASTEXITCODE -ne 0) { throw 'Qt WebEngine download failed' }
-          if ((Get-FileHash -LiteralPath $archive).Hash -ne 'C9447EF7AC148A6BFE1E3B31A79492C63741A819E087F3AD27C9AF27CD2951C8') {
-              throw 'Qt WebEngine archive checksum mismatch'
-          }
-          Push-Location -LiteralPath $env:QT_ROOT_DIR
-          try {
-              cmake -E tar xf $archive
-              if ($LASTEXITCODE -ne 0) { throw 'Qt WebEngine archive extraction failed' }
-          } finally {
-              Pop-Location
-          }
+      - name: Install the verified Qt kit with WebEngine
+        run: .\19-qt-study-companion\tools\install_ci_qt.ps1 -Full
       - name: Build and install from the clean checkout
         working-directory: 19-qt-study-companion
         run: .\tools\reconfigure_cmake.ps1 -Install
