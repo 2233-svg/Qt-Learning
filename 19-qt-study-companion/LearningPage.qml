@@ -147,6 +147,17 @@ ScrollView {
             root.evidence = answer === "检索已取消。" ? [] : Array.from(root.companion.knowledgeEvidence)
         }
         function onKnowledgeChanged() { root.refreshKeywordSources() }
+        function onLibraryDocumentDeleted(id) {
+            if (root.idleReview.documentId === id)
+                root.idleReview = ({})
+            if (!root.historicalAnswer && root.evidence.some(item => item.documentId === id)) {
+                root.answer = ""
+                root.evidence = []
+                root.evidenceVisible = false
+            }
+            if (root.libraryPage.id === id)
+                root.libraryPage = ({})
+        }
         function onLibraryDocumentsChanged() {
             root.refreshLibrary()
             if (root.libraryPage.id)
@@ -184,6 +195,28 @@ ScrollView {
                 root.libraryNotice = "暂时无法开始替换，请等当前任务完成后重试。"
             else
                 root.libraryNotice = "正在导入新版本。结果见本页导入状态。"
+        }
+    }
+
+    PaperDialog {
+        id: deleteConfirmation
+        title: qsTr("永久删除资料")
+        implicitHeight: 258
+        destructive: true
+        acceptLabel: qsTr("永久删除")
+        returnFocus: libraryToggle
+        property string documentId: ""
+        property string documentName: ""
+        contentItem: Label {
+            text: qsTr("将从知识库删除《%1》的正文和检索索引。此操作无法撤销，磁盘上的原始文件会保留。")
+                .arg(deleteConfirmation.documentName)
+            wrapMode: Text.Wrap
+            color: Theme.ink
+        }
+        onAccepted: {
+            root.libraryOffset = 0
+            root.libraryNotice = root.companion.deleteLibraryDocument(documentId)
+            root.refreshLibrary()
         }
     }
 
@@ -453,6 +486,11 @@ ScrollView {
                     Layout.fillWidth: true
                     visible: root.libraryVisible
                     spacing: Theme.space8
+                    PaperNotice {
+                        Layout.fillWidth: true
+                        visible: root.libraryNotice.length > 0
+                        text: root.libraryNotice
+                    }
                     PaperField {
                         id: libraryFilter
                         Layout.fillWidth: true
@@ -541,15 +579,21 @@ ScrollView {
                                     onClicked: replaceConfirmation.open()
                                 }
                                 PaperButton {
+                                    objectName: "deleteLibraryDocument"
+                                    text: qsTr("删除资料")
+                                    danger: true
+                                    enabled: !root.companion.busy && !root.companion.documentPreview.loading
+                                    onClicked: {
+                                        deleteConfirmation.documentId = root.libraryPage.id
+                                        deleteConfirmation.documentName = root.libraryPage.name
+                                        deleteConfirmation.open()
+                                    }
+                                }
+                                PaperButton {
                                     id: closeLibraryReading
                                     text: "收起阅读"
                                     onClicked: root.libraryPage = ({})
                                 }
-                            }
-                            PaperNotice {
-                                Layout.fillWidth: true
-                                visible: root.libraryNotice.length > 0
-                                text: root.libraryNotice
                             }
                             Flow {
                                 Layout.fillWidth: true

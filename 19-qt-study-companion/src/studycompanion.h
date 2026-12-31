@@ -282,6 +282,7 @@ public:
     Q_INVOKABLE QVariantMap libraryDocumentPage(const QString &id, int page) const;
     Q_INVOKABLE int libraryPageForLine(const QString &id, int line) const;
     Q_INVOKABLE bool setLibraryDocumentEnabled(const QString &id, bool enabled);
+    Q_INVOKABLE QString deleteLibraryDocument(const QString &id);
     Q_INVOKABLE bool replaceLibraryDocument(const QString &id, const QUrl &file);
     Q_INVOKABLE void requestLibraryPdf(const QString &id, int page, const QUrl &file);
     Q_INVOKABLE void retryDocumentOcr(const QString &id, int page);
@@ -363,6 +364,7 @@ public:
     Q_INVOKABLE void requestReview();
 
 signals:
+    void libraryDocumentDeleted(const QString &id);
     void idleReviewReady(const QString &message);
     void documentImportChanged();
     void documentPreviewChanged();

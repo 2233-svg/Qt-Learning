@@ -828,6 +828,42 @@ bool StudyCompanion::replaceLibraryDocument(const QString &id, const QUrl &file)
         && startDocumentImport({file}, false, {}, document);
 }
 
+QString StudyCompanion::deleteLibraryDocument(const QString &id)
+{
+    if (busy() || m_documentPreviewThread || !flushDocumentReviewEdits())
+        return tr("请等当前任务结束并保存草稿后重试。");
+    const auto document = id.toLongLong();
+    const auto removed = m_knowledge.deleteDocument(document);
+    if (!removed)
+        return tr("无法删除资料，请检查知识库后重试。");
+
+    const QString cachedPdf = DocumentImport::originalPdf(m_knowledgePath, *removed);
+    const bool cacheRemoved = cachedPdf.isEmpty() || !QFileInfo::exists(cachedPdf) || QFile::remove(cachedPdf);
+    if (m_documentPreview.value(QStringLiteral("id")).toString() == QStringLiteral("library:") + id) {
+        m_documentPreview.clear();
+        m_documentPreviewKey.clear();
+        m_documentPreviewDirectory.reset();
+        emit documentPreviewChanged();
+    }
+    if (std::any_of(m_quizBlocks.cbegin(), m_quizBlocks.cend(), [document](const KnowledgeBlock &block) {
+            return block.documentId == document;
+        })) {
+        m_quizBlocks.clear();
+        m_quizAnswers.clear();
+        m_quizRevealed = false;
+    }
+    m_lastKnowledgeBlocks.clear();
+    m_lastKnowledgeQuestion.clear();
+    m_lastKnowledgeReply = false;
+    clearIdleReview();
+    reloadDocumentReviews();
+    emit documentImportChanged();
+    emit libraryDocumentDeleted(id);
+    emit libraryDocumentsChanged();
+    emit knowledgeChanged();
+    return cacheRemoved ? tr("资料已删除。") : tr("资料已删除，缓存的 PDF 副本未能移除。");
+}
+
 void StudyCompanion::requestLibraryPdf(const QString &id, int page, const QUrl &file)
 {
     if (m_documentPreviewThread || (!file.isEmpty() && !file.isLocalFile()))

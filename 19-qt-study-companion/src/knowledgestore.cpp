@@ -366,6 +366,58 @@ bool KnowledgeStore::setDocumentEnabled(qint64 id, bool enabled)
     return query.exec() && query.numRowsAffected() == 1;
 }
 
+std::optional<QString> KnowledgeStore::deleteDocument(qint64 id)
+{
+    if (!m_ready || id <= 0 || !m_db.transaction())
+        return std::nullopt;
+    const auto fail = [this]() -> std::optional<QString> { m_db.rollback(); return std::nullopt; };
+    QSqlQuery source(m_db);
+    if (!source.prepare(QStringLiteral("SELECT coalesce(s.sha256,'') FROM documents d "
+            "LEFT JOIN document_sources s ON s.document_id=d.id WHERE d.id=?")))
+        return fail();
+    source.addBindValue(id);
+    if (!source.exec() || !source.next())
+        return fail();
+    const QString hash = source.value(0).toString();
+    source.finish();
+
+    // Historical citations and queued embeddings must never point at newly imported rows.
+    if (!exec(m_db, QStringLiteral("INSERT INTO state(key,value) VALUES "
+            "('deletedDocumentId',?),('deletedBlockId',(SELECT coalesce(max(id),0) FROM blocks WHERE document_id=?)) "
+            "ON CONFLICT(key) DO UPDATE SET value=max(cast(state.value AS INTEGER),cast(excluded.value AS INTEGER))"), {id, id})
+        || !exec(m_db, QStringLiteral("DELETE FROM conflicts WHERE old_block IN (SELECT id FROM blocks WHERE document_id=?) "
+            "OR new_block IN (SELECT id FROM blocks WHERE document_id=?)"), {id, id})
+        || !exec(m_db, QStringLiteral("DELETE FROM idle_review_history WHERE context='document:' || ? "
+            "OR context IN (SELECT 'quiz:' || id FROM blocks WHERE document_id=?)"), {id, id}))
+        return fail();
+    for (const auto &statement : {
+             QStringLiteral("DELETE FROM patches WHERE block_id IN (SELECT id FROM blocks WHERE document_id=?)"),
+             QStringLiteral("DELETE FROM quiz_review_gaps WHERE block_id IN (SELECT id FROM blocks WHERE document_id=?)"),
+             QStringLiteral("DELETE FROM block_pages WHERE block_id IN (SELECT id FROM blocks WHERE document_id=?)"),
+             QStringLiteral("DELETE FROM blocks WHERE document_id=?"),
+             QStringLiteral("DELETE FROM document_review_replacements WHERE document_id=?"),
+             QStringLiteral("DELETE FROM document_pages WHERE document_id=?"),
+             QStringLiteral("DELETE FROM document_sources WHERE document_id=?"),
+             QStringLiteral("DELETE FROM documents WHERE id=?")}) {
+        if (!exec(m_db, statement, {id}))
+            return fail();
+    }
+    QString unreferencedHash;
+    if (!hash.isEmpty()) {
+        if (!source.prepare(QStringLiteral("SELECT NOT EXISTS(SELECT 1 FROM document_sources WHERE sha256=?) "
+                "AND NOT EXISTS(SELECT 1 FROM document_reviews WHERE sha256=?)")))
+            return fail();
+        source.addBindValue(hash);
+        source.addBindValue(hash);
+        if (!source.exec() || !source.next())
+            return fail();
+        if (source.value(0).toBool())
+            unreferencedHash = hash;
+        source.finish();
+    }
+    return m_db.commit() ? std::optional<QString>(unreferencedHash) : fail();
+}
+
 QVariantMap KnowledgeStore::documentPage(qint64 id, int page) const
 {
     if (!m_ready || page < 1)
@@ -575,7 +627,9 @@ KnowledgeImport KnowledgeStore::learnDocument(const QString &name, const QString
         return fail();
     const QString created = now();
     QSqlQuery document(m_db);
-    if (!document.prepare(QStringLiteral("INSERT INTO documents(name,digest,original,created) VALUES (?,?,?,?) "
+    if (!document.prepare(QStringLiteral("INSERT INTO documents(id,name,digest,original,created) VALUES ("
+                                         "max(coalesce((SELECT max(id) FROM documents),0),"
+                                         "coalesce((SELECT cast(value AS INTEGER) FROM state WHERE key='deletedDocumentId'),0))+1,?,?,?,?) "
                                          "ON CONFLICT(name,digest) DO NOTHING")))
         return fail();
     document.addBindValue(name);
@@ -623,8 +677,10 @@ KnowledgeImport KnowledgeStore::learnDocument(const QString &name, const QString
         return fail();
 
     QSqlQuery saved(m_db), located(m_db), identical(m_db), sameTopic(m_db), otherTopic(m_db);
-    if (!saved.prepare(QStringLiteral("INSERT INTO blocks(document_id,heading,excerpt,summary,keywords,first_line,"
-            "last_line,digest,lexical,created) VALUES (?,?,?,?,?,?,?,?,?,?)"))
+    if (!saved.prepare(QStringLiteral("INSERT INTO blocks(id,document_id,heading,excerpt,summary,keywords,first_line,"
+            "last_line,digest,lexical,created) VALUES ("
+            "max(coalesce((SELECT max(id) FROM blocks),0),"
+            "coalesce((SELECT cast(value AS INTEGER) FROM state WHERE key='deletedBlockId'),0))+1,?,?,?,?,?,?,?,?,?,?)"))
         || !located.prepare(QStringLiteral("INSERT INTO block_pages(block_id,page) VALUES (?,?)"))
         || !identical.prepare(QStringLiteral("SELECT 1 FROM blocks WHERE digest IN (?,?) AND excerpt=? "
                                              "AND document_id!=? AND active=1 AND document_id IN (SELECT id FROM documents WHERE enabled=1) LIMIT 1"))

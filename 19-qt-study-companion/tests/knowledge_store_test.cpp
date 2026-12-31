@@ -40,6 +40,7 @@ private slots:
     void searchFindsShortTermsAndSemanticMatches();
     void conflictLookupUsesOnlyReturnedBlocks();
     void replacesOnlyAfterSuccessfulCommit();
+    void deletesDocumentsWithoutReusingCitationIds();
     void rotatesIdleReviewAndTracksQuizGaps();
     void searchWithLargeCollection();
 };
@@ -379,6 +380,59 @@ void KnowledgeStoreTest::replacesOnlyAfterSuccessfulCommit()
     QVERIFY(!store.search(QStringLiteral("versionrevised905"), 3).isEmpty());
     QCOMPARE(store.documents({}, 0).size(), 2);
     QCOMPARE(store.documentPage(original, 1).value(QStringLiteral("text")).toString(), old);
+}
+
+void KnowledgeStoreTest::deletesDocumentsWithoutReusingCitationIds()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString path = directory.filePath(QStringLiteral("knowledge.sqlite3"));
+    KnowledgeStore store;
+    QVERIFY(store.open(path));
+    const QString body = QStringLiteral("Independent source. This keeps the fixture separate.");
+    const QString hash(64, u'a');
+    QVERIFY(store.learn(QStringLiteral("Keep.txt"), body).saved);
+    QVERIFY(store.learn(QStringLiteral("Remove.pdf"), QStringLiteral("A quasar emits radiation."), 1, hash).saved);
+    const auto blocks = store.recentBlocks(1);
+    QCOMPARE(blocks.size(), 1);
+    const auto removed = blocks.first();
+    QVERIFY(store.updateQuizReviewGap(removed.id, QStringLiteral("quasar"), true));
+    QVERIFY(store.reserveIdleReview(QStringLiteral("document:%1").arg(removed.documentId), QStringLiteral("document")));
+    DocumentImport::Review draft{QStringLiteral("Replacement.pdf"), hash, {body}, {0}, 1, {}, true};
+    draft.replaces = removed.documentId;
+    QVERIFY(store.addDocumentReview(draft));
+
+    FixtureDatabase writer(path);
+    QVERIFY(writer.db.open());
+    QSqlQuery query(writer.db);
+    QVERIFY(query.exec(QStringLiteral("CREATE TRIGGER reject_delete BEFORE DELETE ON documents "
+                                     "BEGIN SELECT RAISE(ABORT,'fixture'); END")));
+    QVERIFY(!store.deleteDocument(removed.documentId));
+    QVERIFY(!store.documentPage(removed.documentId, 1).isEmpty());
+    QCOMPARE(store.quizReviewGaps().size(), 1);
+    QCOMPARE(store.documentReviews()->first().replaces, removed.documentId);
+    QVERIFY(query.exec(QStringLiteral("DROP TRIGGER reject_delete")));
+
+    const auto deleted = store.deleteDocument(removed.documentId);
+    QVERIFY(deleted);
+    QVERIFY(deleted->isEmpty()); // The OCR draft still shares the PDF.
+    QVERIFY(!store.deleteDocument(removed.documentId));
+    QVERIFY(store.documentPage(removed.documentId, 1).isEmpty());
+    QVERIFY(store.quizReviewGaps().isEmpty());
+    QCOMPARE(store.documentReviews()->size(), 1);
+    QCOMPARE(store.documentReviews()->first().replaces, 0);
+    QCOMPARE(store.documents({}, 0).size(), 1);
+    QVERIFY(query.exec(QStringLiteral("PRAGMA foreign_key_check")));
+    QVERIFY(!query.next());
+
+    const QString nextHash(64, u'b');
+    QVERIFY(store.learn(QStringLiteral("Next.pdf"), QStringLiteral("Saturn has a system of rings."), 1, nextHash).saved);
+    const auto next = store.recentBlocks(1).first();
+    QVERIFY(next.documentId > removed.documentId);
+    QVERIFY(next.id > removed.id);
+    const auto unusedPdf = store.deleteDocument(next.documentId);
+    QVERIFY(unusedPdf);
+    QCOMPARE(*unusedPdf, nextHash);
 }
 
 void KnowledgeStoreTest::rotatesIdleReviewAndTracksQuizGaps()

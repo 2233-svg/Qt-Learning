@@ -47,6 +47,7 @@ public:
     QVariantMap documentPage(qint64 id, int page) const;
     int documentPageForLine(qint64 id, int line) const;
     bool setDocumentEnabled(qint64 id, bool enabled);
+    std::optional<QString> deleteDocument(qint64 id);
     QVariantList keywordDocuments(const QString &filter) const;
     std::optional<qsizetype> documentLength(qint64 id) const;
     QVariantMap keywordDocument(qint64 id) const;
