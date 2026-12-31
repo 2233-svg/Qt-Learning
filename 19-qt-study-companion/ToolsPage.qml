@@ -791,8 +791,7 @@ Flickable {
                         height: parent.height
                         text: "恢复迁移备份"
                         enabled: !root.companion.busy
-                        onClicked: root.confirm("重启时将启用备份里的聊天、知识库、素材和设置。原数据目录会保留。继续？",
-                                                restoreBundleButton, function() { root.companion.restoreDataBundle() })
+                        onClicked: root.companion.restoreDataBundle()
                     }
                 }
 
@@ -802,6 +801,27 @@ Flickable {
                     visible: text.length > 0
                 }
 
+                PaperNotice {
+                    width: parent.width
+                    visible: root.companion.dataRestorePreview.length > 0
+                    text: root.companion.dataRestorePreview
+                }
+                Row {
+                    visible: root.companion.dataRestorePreview.length > 0
+                    spacing: Theme.space8
+                    PaperButton {
+                        text: "确认恢复"
+                        primary: true
+                        enabled: !root.companion.busy && !root.companion.importingAvatar
+                            && !root.companion.voiceBusy && !root.companion.voiceBuildBusy
+                            && !root.companion.officialVoiceBuildBusy && !root.companion.voiceTrainerBusy
+                        onClicked: root.companion.confirmDataRestore()
+                    }
+                    PaperButton {
+                        text: "取消恢复"
+                        onClicked: root.companion.discardDataRestorePreview()
+                    }
+                }
                 PaperButton {
                     text: "退出桌宠以完成恢复"
                     visible: root.companion.dataRestorePending

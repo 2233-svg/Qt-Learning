@@ -18,8 +18,18 @@ ScrollView {
     property string sectionNotice: ""
     property bool pasteVisible: false
     property bool evidenceVisible: false
+    property bool historicalAnswer: false
     property bool patchesVisible: false
     property bool keywordsVisible: false
+    property bool libraryVisible: false
+    property int libraryOffset: 0
+    property var libraryRows: []
+    property var libraryPage: ({})
+    property string libraryPdfFile: ""
+    property bool libraryOriginal: false
+    property string libraryNotice: ""
+    readonly property var libraryPreview: companion.documentPreview.id === "library:" + libraryPage.id
+        && companion.documentPreview.page === libraryPage.page ? companion.documentPreview : ({})
     property string keywordFilter: ""
     property var keywordSources: []
     readonly property var keywordResult: companion.keywordExtraction
@@ -33,6 +43,7 @@ ScrollView {
     function showEvidence(message, snapshot) {
         sectionTabs.currentIndex = 0
         if (message) {
+            root.historicalAnswer = true
             root.answer = message.text
             root.evidence = snapshot
         }
@@ -49,9 +60,41 @@ ScrollView {
         Qt.callLater(function() { sectionTabs.forceActiveFocus() })
     }
 
+    function refreshLibrary() {
+        if (libraryVisible)
+            libraryRows = companion.libraryDocuments(libraryFilter.text, libraryOffset)
+    }
+
+    function openLibraryPage(id, page, preferOriginal) {
+        const previousId = libraryPage.id
+        libraryPage = companion.libraryDocumentPage(id, page)
+        if (previousId !== id)
+            libraryPdfFile = ""
+        libraryOriginal = Boolean(libraryPage.pdf && preferOriginal)
+        if (libraryOriginal)
+            companion.requestLibraryPdf(id, page, libraryPdfFile)
+    }
+
+    function openEvidencePage(id, page) {
+        sectionTabs.currentIndex = 0
+        libraryVisible = true
+        refreshLibrary()
+        openLibraryPage(id, page, true)
+        Qt.callLater(function() {
+            if (!libraryReading.visible)
+                return
+            closeLibraryReading.forceActiveFocus()
+            const flickable = root.contentItem
+            const target = libraryReading.mapToItem(flickable.contentItem, 0, 0)
+            flickable.contentY = Math.max(0, Math.min(target.y - Theme.space8,
+                flickable.contentHeight - flickable.height))
+        })
+    }
+
     function search() {
         const text = searchField.text.trim()
-        if (text.length > 0 && !root.companion.busy) {
+        if (text.length > 0 && !root.companion.chatBlocked) {
+            root.historicalAnswer = false
             root.evidence = []
             root.answer = root.companion.askKnowledge(text)
         }
@@ -79,12 +122,20 @@ ScrollView {
             root.answer = ""
             root.evidence = []
             root.evidenceVisible = false
+            root.historicalAnswer = false
         }
         function onKnowledgeAnswerReady(answer) {
+            if (root.historicalAnswer)
+                return
             root.answer = answer
             root.evidence = answer === "检索已取消。" ? [] : Array.from(root.companion.knowledgeEvidence)
         }
         function onKnowledgeChanged() { root.refreshKeywordSources() }
+        function onLibraryDocumentsChanged() {
+            root.refreshLibrary()
+            if (root.libraryPage.id)
+                root.libraryPage = root.companion.libraryDocumentPage(root.libraryPage.id, root.libraryPage.page)
+        }
     }
 
     FileDialog {
@@ -96,6 +147,44 @@ ScrollView {
             "所有文件 (*)"
         ]
         onAccepted: root.companion.learnDocumentFiles(Array.from(selectedFiles))
+    }
+
+    FileDialog {
+        id: librarySourcePicker
+        title: "选择此资料的原始 PDF"
+        nameFilters: ["PDF (*.pdf)"]
+        onAccepted: {
+            root.libraryPdfFile = selectedFile
+            root.companion.requestLibraryPdf(root.libraryPage.id, root.libraryPage.page, selectedFile)
+        }
+    }
+
+    FileDialog {
+        id: replacementPicker
+        property string targetId: ""
+        title: "为这份资料选择新版本"
+        onAccepted: {
+            if (!root.companion.replaceLibraryDocument(targetId, selectedFile))
+                root.libraryNotice = "暂时无法开始替换，请等当前任务完成后重试。"
+            else
+                root.libraryNotice = "正在导入新版本。结果见本页导入状态。"
+        }
+    }
+
+    PaperDialog {
+        id: replaceConfirmation
+        title: "替换资料版本"
+        implicitHeight: 238
+        acceptLabel: "选择新版本"
+        contentItem: Label {
+            text: "《" + (root.libraryPage.name || "") + "》的旧版本会在新版本成功入库后停用，并可随时恢复。扫描资料需要先完成复核。"
+            wrapMode: Text.Wrap
+            color: Theme.ink
+        }
+        onAccepted: {
+            replacementPicker.targetId = root.libraryPage.id
+            replacementPicker.open()
+        }
     }
 
     FolderDialog {
@@ -272,6 +361,213 @@ ScrollView {
         }
 
         Card {
+            id: libraryCard
+            visible: root.section === 0
+            ColumnLayout {
+                width: parent.width
+                PaperButton {
+                    id: libraryToggle
+                    objectName: "libraryToggle"
+                    text: root.libraryVisible ? "收起已入库资料" : "管理已入库资料"
+                    leadingGlyph: root.libraryVisible ? "down" : "right"
+                    onClicked: {
+                        root.libraryVisible = !root.libraryVisible
+                        if (root.libraryVisible)
+                            root.refreshLibrary()
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: root.libraryVisible
+                    spacing: Theme.space8
+                    PaperField {
+                        id: libraryFilter
+                        Layout.fillWidth: true
+                        placeholderText: "按资料名称筛选"
+                        Accessible.name: placeholderText
+                        onTextChanged: libraryFilterTimer.restart()
+                        Timer {
+                            id: libraryFilterTimer
+                            interval: 180
+                            onTriggered: {
+                                root.libraryOffset = 0
+                                root.refreshLibrary()
+                            }
+                        }
+                    }
+                    PaperNotice {
+                        Layout.fillWidth: true
+                        visible: root.libraryRows.length === 0
+                        text: libraryFilter.text.length ? "未找到符合名称的资料。" : "还没有已入库资料。"
+                    }
+                    Repeater {
+                        model: root.libraryRows.slice(0, 12)
+                        delegate: RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Wrapped {
+                                Layout.fillWidth: true
+                                text: modelData.label
+                            }
+                            StatusLabel {
+                                text: modelData.enabled ? "参与检索" : "已停用"
+                                stateName: modelData.enabled ? "done" : "neutral"
+                            }
+                            PaperButton {
+                                compact: true
+                                text: "阅读"
+                                enabled: !root.companion.documentPreview.loading
+                                onClicked: root.openEvidencePage(modelData.id, 1)
+                            }
+                        }
+                    }
+                    RowLayout {
+                        PaperButton {
+                            text: "上一批"
+                            enabled: root.libraryOffset > 0
+                            onClicked: {
+                                root.libraryOffset -= 12
+                                root.refreshLibrary()
+                            }
+                        }
+                        PaperButton {
+                            text: "下一批"
+                            enabled: root.libraryRows.length > 12
+                            onClicked: {
+                                root.libraryOffset += 12
+                                root.refreshLibrary()
+                            }
+                        }
+                    }
+                    Card {
+                        id: libraryReading
+                        visible: !!root.libraryPage.id
+                        ColumnLayout {
+                            width: parent.width
+                            CardTitle { text: root.libraryPage.name || "" }
+                            Wrapped {
+                                text: root.libraryPage.created ? "入库时间  "
+                                    + new Date(root.libraryPage.created).toLocaleString(Qt.locale(), "yyyy-MM-dd HH:mm") : ""
+                            }
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: Theme.space8
+                                PaperButton {
+                                    text: root.libraryPage.enabled ? "停用检索" : "恢复检索"
+                                    enabled: !root.companion.busy
+                                    onClicked: {
+                                        if (root.companion.setLibraryDocumentEnabled(root.libraryPage.id, !root.libraryPage.enabled))
+                                            root.libraryNotice = ""
+                                        else
+                                            root.libraryNotice = "无法更新资料状态，请重试。"
+                                    }
+                                }
+                                PaperButton {
+                                    text: "替换版本"
+                                    enabled: !root.companion.busy
+                                    onClicked: replaceConfirmation.open()
+                                }
+                                PaperButton {
+                                    id: closeLibraryReading
+                                    text: "收起阅读"
+                                    onClicked: root.libraryPage = ({})
+                                }
+                            }
+                            PaperNotice {
+                                Layout.fillWidth: true
+                                visible: root.libraryNotice.length > 0
+                                text: root.libraryNotice
+                            }
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: Theme.space8
+                                PaperButton {
+                                    text: "上一页"
+                                    enabled: root.libraryPage.page > 1 && !root.companion.documentPreview.loading
+                                    onClicked: root.openLibraryPage(root.libraryPage.id, root.libraryPage.page - 1, root.libraryOriginal)
+                                }
+                                StatusLabel {
+                                    text: (root.libraryPage.paged ? "原页 " : "文本段 ")
+                                        + (root.libraryPage.page || 1) + " / " + (root.libraryPage.pageCount || 1)
+                                }
+                                PaperButton {
+                                    text: "下一页"
+                                    enabled: root.libraryPage.page < root.libraryPage.pageCount && !root.companion.documentPreview.loading
+                                    onClicked: root.openLibraryPage(root.libraryPage.id, root.libraryPage.page + 1, root.libraryOriginal)
+                                }
+                                PaperButton {
+                                    visible: !!root.libraryPage.pdf
+                                    text: root.libraryOriginal ? "查看入库文字" : "查看 PDF 原页"
+                                    enabled: !root.companion.documentPreview.loading
+                                    onClicked: root.openLibraryPage(root.libraryPage.id, root.libraryPage.page, !root.libraryOriginal)
+                                }
+                            }
+                            Image {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 360
+                                visible: root.libraryOriginal && !!root.libraryPreview.image
+                                source: visible ? root.libraryPreview.image : ""
+                                fillMode: Image.PreserveAspectFit
+                                asynchronous: true
+                                cache: false
+                                Accessible.name: "资料 PDF 原页"
+                            }
+                            PaperButton {
+                                visible: root.libraryOriginal && !!root.libraryPreview.image
+                                text: "放大原页"
+                                onClicked: {
+                                    fullPage.image = root.libraryPreview.image
+                                    fullPage.open()
+                                }
+                            }
+                            PaperNotice {
+                                visible: root.libraryOriginal && !root.libraryPreview.image
+                                Layout.fillWidth: true
+                                text: root.libraryPreview.loading ? "正在读取 PDF 原页…"
+                                    : root.libraryPreview.error || "暂无 PDF 原页。"
+                            }
+                            PaperButton {
+                                visible: root.libraryOriginal && !root.libraryPreview.image && !root.libraryPreview.loading
+                                text: "选择原 PDF"
+                                onClicked: librarySourcePicker.open()
+                            }
+                            ScrollView {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: Math.min(360, libraryBody.implicitHeight + 6)
+                                visible: !root.libraryOriginal
+                                clip: true
+                                ScrollBar.vertical: PaperScrollBar {}
+                                DocumentInput {
+                                    id: libraryBody
+                                    text: root.libraryPage.text || ""
+                                    placeholderText: "本页没有入库文字"
+                                    font.family: "Consolas"
+                                    readOnly: true
+                                    wrapMode: TextEdit.NoWrap
+                                    Accessible.name: "入库文字"
+                                }
+                            }
+                            Repeater {
+                                model: root.libraryPage.blocks || []
+                                delegate: ColumnLayout {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    Wrapped {
+                                        text: "第 " + modelData.firstLine + "–" + modelData.lastLine + " 行 · "
+                                            + (modelData.active && root.libraryPage.enabled
+                                                ? "置信度" + (modelData.confidence > 0 ? "高" : modelData.confidence < 0 ? "低" : "中")
+                                                : "未参与检索")
+                                    }
+                                    Wrapped { text: modelData.summary || modelData.heading || "" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Card {
             id: reviewCard
             objectName: "ocrReviewCard"
             visible: root.section === 0 && !!root.review.name
@@ -292,6 +588,7 @@ ScrollView {
                 ? root.companion.documentReviewBatch(draftId, pending[batchStart], batchSize) : []
             readonly property var selectedPages: batch.filter(entry => !isDeferred(entry))
             readonly property bool usable: !root.companion.busy && pending.length > 0
+                && !(root.companion.documentPreview.loading && root.companion.documentPreview.retrying)
 
             onDraftIdChanged: {
                 startPage = 1
@@ -432,6 +729,11 @@ ScrollView {
                 width: parent.width
                 spacing: Theme.space8
                 CardTitle { text: "OCR 文字复核" }
+                PaperNotice {
+                    Layout.fillWidth: true
+                    visible: !!root.review.replacement
+                    text: "正在复核替换版本。全部确认并入库后，旧资料才会停用。"
+                }
                 PaperChoice {
                     id: reviewSource
                     objectName: "ocrReviewSource"
@@ -557,6 +859,14 @@ ScrollView {
                                             }
                                         }
                                     }
+                                    PaperNotice {
+                                        Layout.fillWidth: true
+                                        visible: reviewEntry.modelData.ocrMissing
+                                            && (!reviewText.text.trim().length || !!reviewEntry.pagePreview.notice)
+                                        text: reviewEntry.pagePreview.retrying && reviewEntry.pagePreview.loading ? "正在重试本页 OCR…"
+                                            : reviewEntry.pagePreview.retrying && reviewEntry.pagePreview.error ? reviewEntry.pagePreview.error
+                                            : reviewEntry.pagePreview.notice || "这一页尚未识别到文字，可重试或对照原页补录。"
+                                    }
                                     Flow {
                                         Layout.fillWidth: true
                                         visible: root.review.pdf || !!reviewEntry.modelData.selectableText
@@ -571,6 +881,15 @@ ScrollView {
                                                     reviewCard.previewPage = 0
                                                 else
                                                     reviewCard.showPreview(reviewEntry.modelData.page)
+                                            }
+                                        }
+                                        PaperButton {
+                                            visible: !!root.review.pdf && reviewEntry.modelData.ocrMissing && !reviewText.text.trim().length
+                                            text: "重试本页 OCR"
+                                            enabled: reviewCard.usable && !root.companion.documentPreview.loading
+                                            onClicked: {
+                                                delete reviewCard.edits[reviewEntry.modelData.page]
+                                                root.companion.retryDocumentOcr(reviewCard.draftId, reviewEntry.modelData.page)
                                             }
                                         }
                                         PaperButton {
@@ -649,6 +968,7 @@ ScrollView {
                                         }
                                         DocumentInput {
                                             id: reviewText
+                                            font.family: "Consolas"
                                             objectName: "ocrReviewText" + reviewEntry.modelData.page
                                             Layout.fillWidth: true
                                             Layout.alignment: Qt.AlignTop
@@ -678,7 +998,8 @@ ScrollView {
                     PaperButton {
                         text: reviewCard.pending.length ? "确认本批 " + reviewCard.selectedPages.length + " 页" : "重试保存"
                         primary: true
-                        enabled: !root.companion.busy && (!reviewCard.pending.length || reviewCard.selectedPages.length > 0)
+                        enabled: !root.companion.busy && (!reviewCard.pending.length
+                            || (reviewCard.usable && reviewCard.selectedPages.length > 0))
                         onClicked: {
                             if (reviewCard.pending.length)
                                 reviewCard.confirmBatch()
@@ -862,7 +1183,7 @@ ScrollView {
                     PaperButton {
                         text: "提问"
                         primary: true
-                        enabled: root.companion.knowledgeReady && !root.companion.busy && searchField.text.trim().length > 0
+                        enabled: root.companion.knowledgeReady && !root.companion.chatBlocked && searchField.text.trim().length > 0
                         onClicked: root.search()
                     }
                 }
@@ -896,6 +1217,14 @@ ScrollView {
                                 readOnly: true
                                 selectByMouse: true
                                 wrapMode: TextEdit.Wrap
+                            }
+                            PaperButton {
+                                compact: true
+                                visible: !!modelData.documentId && modelData.documentId !== "0"
+                                text: "查看来源页"
+                                enabled: !root.companion.documentPreview.loading
+                                onClicked: root.openEvidencePage(modelData.documentId, modelData.page
+                                    || root.companion.libraryPageForLine(modelData.documentId, modelData.firstLine || 1))
                             }
                             StatusLabel {
                                 text: "置信度" + modelData.confidence

@@ -28,9 +28,11 @@ struct Review {
     qint64 id = 0;
     QString sourcePath;
     QHash<int, ReviewEdit> edits;
+    qint64 replaces = 0;
 };
 
 struct PagePreview { QString image; QString error; };
+struct PageRecognition { QString text; QString error; };
 
 struct Result {
     QString report;
@@ -41,7 +43,9 @@ struct Result {
     int pendingReviews = 0;
 };
 
-Result run(const QString &database, const QStringList &paths, const Progress &progress);
+Result run(const QString &database, const QStringList &paths, const Progress &progress, qint64 replaces = 0);
 Result commitReview(const QString &database, const Review &review);
+QString originalPdf(const QString &database, const QString &hash);
+PageRecognition retryPdfOcr(const QString &source, const QString &hash, int page, const QTemporaryDir &directory);
 PagePreview previewPdf(const QString &source, const QString &hash, int page, const QTemporaryDir &directory);
 }

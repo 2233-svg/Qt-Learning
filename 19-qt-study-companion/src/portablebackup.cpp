@@ -176,6 +176,33 @@ void StudyCompanion::restoreDataBundle()
         startDataMigration(bundle, true);
 }
 
+void StudyCompanion::discardDataRestorePreview()
+{
+    m_dataRestoreStaging.reset();
+    m_dataRestorePreview.clear();
+    m_dataRestoreTarget.clear();
+    if (!m_dataRestorePending)
+        m_dataMigrationStatus = tr("已取消恢复，当前数据已保留。");
+    emit dataMigrationChanged();
+}
+
+void StudyCompanion::confirmDataRestore()
+{
+    if (!m_dataRestoreStaging || busy() || importingAvatar() || voiceBusy() || voiceBuildBusy()
+        || officialVoiceBuildBusy() || voiceTrainerBusy())
+        return;
+    const auto result = DataMigration::scheduleRestore(m_dataRestoreStaging, m_dataRestoreTarget);
+    if (result.ok) {
+        m_dataRestoreStaging.reset();
+        m_dataRestorePreview.clear();
+        m_dataRestoreTarget.clear();
+        m_dataRestorePending = true;
+    }
+    m_dataMigrationStatus = result.message;
+    emit dataMigrationChanged();
+    emit busyChanged();
+}
+
 void StudyCompanion::startDataMigration(const QString &path, bool restore)
 {
     if (busy() || importingAvatar() || voiceBusy() || voiceBuildBusy() || officialVoiceBuildBusy() || voiceTrainerBusy()) {
@@ -206,7 +233,9 @@ void StudyCompanion::startDataMigration(const QString &path, bool restore)
         settings = QJsonDocument(QJsonObject{{QStringLiteral("format"), SettingsFormat},
             {QStringLiteral("settings"), values}}).toJson(QJsonDocument::Compact);
     }
-    const auto result = std::make_shared<DataMigration::Result>();
+    if (restore && m_dataRestoreStaging)
+        discardDataRestorePreview();
+    const auto result = std::make_shared<DataMigration::RestorePreview>();
     auto *worker = QThread::create([this, directory, path, restore, settings, chat = m_chatDatabaseFilePath, result] {
         auto *thread = QThread::currentThread();
         const auto progress = [this, thread](const QString &status) {
@@ -217,18 +246,24 @@ void StudyCompanion::startDataMigration(const QString &path, bool restore)
                 }
             }, Qt::QueuedConnection);
         };
-        *result = restore ? DataMigration::prepareRestore(path, directory, progress)
-                          : DataMigration::exportBundle(directory, chat, settings, path, progress);
+        if (restore)
+            *result = DataMigration::previewRestore(path, directory, progress);
+        else
+            result->result = DataMigration::exportBundle(directory, chat, settings, path, progress);
     });
     worker->setParent(this);
     m_dataMigrationThread = worker;
     m_dataMigrationStatus = tr("正在准备数据迁移…");
-    connect(worker, &QThread::finished, this, [this, worker, result, restore] {
+    connect(worker, &QThread::finished, this, [this, worker, result, restore, directory] {
         m_dataMigrationThread = nullptr;
         worker->deleteLater();
-        m_dataMigrationStatus = result->message;
-        if (restore && result->ok)
-            m_dataRestorePending = true;
+        m_dataMigrationStatus = result->result.message;
+        if (restore && result->result.ok) {
+            m_dataRestoreStaging = std::move(result->staging);
+            m_dataRestoreTarget = directory;
+            m_dataRestorePreview = result->result.message;
+            m_dataMigrationStatus = tr("备份校验通过，等待确认。");
+        }
         emit dataMigrationChanged();
         emit busyChanged();
         indexMoreEmbeddings();

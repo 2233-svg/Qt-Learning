@@ -18,6 +18,17 @@ bool ChatDatabaseBackup::ensureReasoningColumn(QSqlDatabase &database)
         || database.record(QStringLiteral("chat_messages")).contains(QStringLiteral("reasoning")));
 }
 
+bool ChatDatabaseBackup::ensureEvidenceColumn(QSqlDatabase &database)
+{
+    const auto columns = database.record(QStringLiteral("chat_messages"));
+    if (columns.contains(QStringLiteral("evidence_json")))
+        return true;
+    QSqlQuery query(database);
+    return !columns.isEmpty() && (query.exec(QStringLiteral("ALTER TABLE chat_messages "
+        "ADD COLUMN evidence_json TEXT NOT NULL DEFAULT '[]'"))
+        || database.record(QStringLiteral("chat_messages")).contains(QStringLiteral("evidence_json")));
+}
+
 bool ChatDatabaseBackup::save(const QSqlDatabase &database, const QString &path)
 {
     if (!database.isOpen() || path.isEmpty() || QFileInfo(path) == QFileInfo(database.databaseName()))
@@ -59,8 +70,12 @@ bool ChatDatabaseBackup::restore(QSqlDatabase &database, const QString &source, 
         if (!query.exec(QStringLiteral("PRAGMA chat_backup.table_info(chat_messages)")))
             return false;
         bool hasReasoning = false;
-        while (query.next())
-            hasReasoning |= query.value(1).toString().compare(QStringLiteral("reasoning"), Qt::CaseInsensitive) == 0;
+        bool hasEvidence = false;
+        while (query.next()) {
+            const auto column = query.value(1).toString().toCaseFolded();
+            hasReasoning |= column == QStringLiteral("reasoning");
+            hasEvidence |= column == QStringLiteral("evidence_json");
+        }
         if (query.lastError().isValid())
             return false;
         query.finish();
@@ -71,17 +86,18 @@ bool ChatDatabaseBackup::restore(QSqlDatabase &database, const QString &source, 
             return false;
         query.finish();
 
-        if (!save(database, previous) || !database.transaction())
+        if (!save(database, previous) || !ensureEvidenceColumn(database) || !database.transaction())
             return false;
         const QString reasoning = hasReasoning ? QStringLiteral("COALESCE(reasoning,'')") : QStringLiteral("''");
+        const QString evidence = hasEvidence ? QStringLiteral("COALESCE(evidence_json,'[]')") : QStringLiteral("'[]'");
         const bool restored = query.exec(QStringLiteral("DELETE FROM main.chat_messages"))
             && query.exec(QStringLiteral("DELETE FROM main.conversations"))
             && query.exec(QStringLiteral("INSERT INTO main.conversations "
                 "(character_id, context_json, request_context_json, updated_at) "
                 "SELECT character_id, context_json, request_context_json, updated_at FROM chat_backup.conversations"))
             && query.exec(QStringLiteral("INSERT INTO main.chat_messages "
-                "(character_id, sequence, kind, text, reasoning, created_at) "
-                "SELECT character_id, sequence, kind, text, %1, created_at FROM chat_backup.chat_messages").arg(reasoning))
+                "(character_id, sequence, kind, text, reasoning, created_at, evidence_json) "
+                "SELECT character_id, sequence, kind, text, %1, created_at, %2 FROM chat_backup.chat_messages").arg(reasoning, evidence))
             && database.commit();
         if (!restored)
             database.rollback();

@@ -28,9 +28,6 @@ Window {
     property bool collapsed: false
     property bool detailsOpen: false
     property bool liveDetailsOpen: false
-    property var evidenceMessage: null
-    property int evidenceIndex: -1
-    property var evidenceSnapshot: []
     readonly property bool narrow: width < 900
     readonly property bool compactNav: collapsed || width < 760
     readonly property var pages: [
@@ -41,7 +38,7 @@ Window {
     property var expandedReasoning: ({})
     property int currentPage: 0
     property var selectedAttachments: []
-    readonly property string currentStatus: companion.focusing ? "专注中"
+    readonly property string currentStatus: companion.focusPaused ? "专注已暂停" : companion.focusing ? "专注中"
         : companion.doNotDisturb ? "勿扰"
         : companion.importingDocuments ? "正在导入资料"
         : companion.agentBusy ? "Agent 执行中"
@@ -121,9 +118,9 @@ Window {
             pageHeading.forceActiveFocus()
     }
 
-    function showKnowledgeEvidence() {
+    function showKnowledgeEvidence(message) {
         present(1)
-        knowledgePage.showEvidence(evidenceMessage, evidenceSnapshot)
+        knowledgePage.showEvidence(message, message.evidence)
     }
 
     function showKnowledgeReview() {
@@ -233,6 +230,51 @@ Window {
         onAccepted: {
             chatWindow.addAttachmentPaths([chatWindow.localPath(selectedFolder)], "folder")
         }
+    }
+
+    PaperDialog {
+        id: confirmAgent
+        title: "运行本机 Agent 任务？"
+        implicitHeight: 285
+        acceptLabel: "运行 Agent"
+        returnFocus: composer
+        property string request: ""
+        property string directory: ""
+        property string sandbox: ""
+        contentItem: ColumnLayout {
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WrapAnywhere
+                text: "工作目录\n" + confirmAgent.directory + "\n权限  "
+                    + (confirmAgent.sandbox === "read-only" ? "只读" : "可写入工作区")
+                textFormat: Text.PlainText
+                color: Theme.ink
+            }
+            ScrollView {
+                id: agentRequestScroll
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(112, agentRequestText.implicitHeight + 16)
+                contentWidth: availableWidth
+                clip: true
+                Label {
+                    id: agentRequestText
+                    width: agentRequestScroll.availableWidth
+                    text: confirmAgent.request
+                    wrapMode: Text.WrapAnywhere
+                    textFormat: Text.PlainText
+                    color: Theme.muted
+                }
+            }
+        }
+        onAccepted: {
+            if (chatWindow.companion.agentSandboxMode === sandbox && chatWindow.companion.agentWorkspace === directory
+                    && chatWindow.companion.maintainProject(request)) {
+                composer.clear()
+                chatWindow.selectedAttachments = []
+            }
+            request = ""
+        }
+        onRejected: request = ""
     }
 
     PaperDialog {
@@ -542,13 +584,8 @@ Window {
                                         compact: true
                                         quiet: true
                                         text: "查看依据"
-                                        visible: chatWindow.evidenceMessage !== null
-                                            && row.index === chatWindow.evidenceIndex
-                                            && row.modelData.time === chatWindow.evidenceMessage.time
-                                            && row.modelData.kind === "local-assistant"
-                                            && row.modelData.text === chatWindow.evidenceMessage.text
-                                            && chatWindow.evidenceSnapshot.length > 0
-                                        onClicked: chatWindow.showKnowledgeEvidence()
+                                        visible: (row.modelData.evidence || []).length > 0
+                                        onClicked: chatWindow.showKnowledgeEvidence(row.modelData)
                                     }
                                     PaperButton {
                                         compact: true
@@ -810,13 +847,12 @@ Window {
                         PaperButton {
                             objectName: "sendButton"
                             primary: true
-                            text: chatWindow.companion.busy ? "取消" : "发送"
-                            enabled: chatWindow.companion.busy
-                                || composer.text.trim().length > 0
-                                || chatWindow.selectedAttachments.length > 0
+                            text: chatWindow.companion.chatBusy ? "取消" : "发送"
+                            enabled: chatWindow.companion.chatBusy || (!chatWindow.companion.chatBlocked
+                                && (composer.text.trim().length > 0 || chatWindow.selectedAttachments.length > 0))
                             onClicked: {
-                                if (chatWindow.companion.busy)
-                                    chatWindow.companion.cancelReply()
+                                if (chatWindow.companion.chatBusy)
+                                    chatWindow.companion.cancelChatReply()
                                 else
                                     chatWindow.send()
                             }
@@ -931,29 +967,11 @@ Window {
 
     Connections {
         target: chatWindow.companion
-        function onCharacterChanged() {
-            chatWindow.evidenceMessage = null
-            chatWindow.evidenceIndex = -1
-            chatWindow.evidenceSnapshot = []
-        }
-        function onChatChanged() {
-            if (chatWindow.evidenceMessage === null)
-                return
-            const row = chatWindow.companion.chat[chatWindow.evidenceIndex]
-            if (!row || row.kind !== "local-assistant" || row.time !== chatWindow.evidenceMessage.time
-                    || row.text !== chatWindow.evidenceMessage.text) {
-                chatWindow.evidenceMessage = null
-                chatWindow.evidenceIndex = -1
-                chatWindow.evidenceSnapshot = []
-            }
-        }
-        function onKnowledgeAnswerReady(answer) {
-            const last = chatWindow.companion.chat[chatWindow.companion.chat.length - 1]
-            if (last && last.kind === "local-assistant" && last.text === answer) {
-                chatWindow.evidenceMessage = last
-                chatWindow.evidenceIndex = chatWindow.companion.chat.length - 1
-                chatWindow.evidenceSnapshot = Array.from(chatWindow.companion.knowledgeEvidence)
-            }
+        function onAgentConfirmationRequested(request, directory, sandbox) {
+            confirmAgent.request = request
+            confirmAgent.directory = directory
+            confirmAgent.sandbox = sandbox
+            confirmAgent.open()
         }
         function onTranscriptionReady(text) {
             composer.text = composer.text.trim().length > 0

@@ -59,6 +59,7 @@ class StudyCompanion : public QObject
     Q_PROPERTY(bool hasOlderChat READ hasOlderChat NOTIFY chatChanged)
     Q_PROPERTY(QString chatStorageStatus READ chatStorageStatus NOTIFY chatChanged)
     Q_PROPERTY(QString dataMigrationStatus READ dataMigrationStatus NOTIFY dataMigrationChanged)
+    Q_PROPERTY(QString dataRestorePreview READ dataRestorePreview NOTIFY dataMigrationChanged)
     Q_PROPERTY(bool dataRestorePending READ dataRestorePending NOTIFY dataMigrationChanged)
     Q_PROPERTY(QVariantList requestContext READ requestContext NOTIFY contextChanged)
     Q_PROPERTY(int contextTokenEstimate READ contextTokenEstimate NOTIFY contextChanged)
@@ -67,6 +68,8 @@ class StudyCompanion : public QObject
     Q_PROPERTY(int totalInputTokens READ totalInputTokens NOTIFY usageChanged)
     Q_PROPERTY(int totalOutputTokens READ totalOutputTokens NOTIFY usageChanged)
     Q_PROPERTY(bool usageEstimated READ usageEstimated NOTIFY usageChanged)
+    Q_PROPERTY(bool chatBusy READ chatBusy NOTIFY busyChanged)
+    Q_PROPERTY(bool chatBlocked READ chatBlocked NOTIFY busyChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QString chatError READ chatError NOTIFY chatErrorChanged)
     Q_PROPERTY(bool canRetry READ canRetry NOTIFY chatErrorChanged)
@@ -76,6 +79,7 @@ class StudyCompanion : public QObject
     Q_PROPERTY(bool alwaysOnTop READ alwaysOnTop WRITE setAlwaysOnTop NOTIFY alwaysOnTopChanged)
     Q_PROPERTY(bool gameCompanionMode READ gameCompanionMode WRITE setGameCompanionMode NOTIFY gameCompanionModeChanged)
     Q_PROPERTY(int avatarSize READ avatarSize WRITE setAvatarSize NOTIFY avatarSizeChanged)
+    Q_PROPERTY(bool focusPaused READ focusPaused NOTIFY focusChanged)
     Q_PROPERTY(bool focusing READ focusing NOTIFY focusChanged)
     Q_PROPERTY(bool reviewPending READ reviewPending NOTIFY focusChanged)
     Q_PROPERTY(int remainingSeconds READ remainingSeconds NOTIFY focusChanged)
@@ -164,6 +168,7 @@ public:
     QString chatStorageStatus() const;
     QString dataMigrationStatus() const;
     bool dataRestorePending() const;
+    QString dataRestorePreview() const { return m_dataRestorePreview; }
     static bool applyMigratedSettings(const QString &path);
     QVariantList requestContext() const;
     int contextTokenEstimate() const;
@@ -173,6 +178,8 @@ public:
     int totalOutputTokens() const;
     bool usageEstimated() const;
     bool busy() const;
+    bool chatBusy() const;
+    bool chatBlocked() const;
     QString chatError() const;
     bool canRetry() const;
     ReplyStage replyStage() const;
@@ -185,6 +192,7 @@ public:
     int avatarSize() const;
     void setAvatarSize(int percent);
     bool focusing() const;
+    bool focusPaused() const;
     bool reviewPending() const;
     int remainingSeconds() const;
     int totalSeconds() const;
@@ -237,6 +245,7 @@ public:
     Q_INVOKABLE void roundPopup(QWindow *window, int radius) const;
     Q_INVOKABLE bool sendMessage(const QString &text);
     Q_INVOKABLE void cancelReply();
+    Q_INVOKABLE void cancelChatReply();
     Q_INVOKABLE void retry();
     Q_INVOKABLE void clearChat();
     Q_INVOKABLE int loadOlderChat();
@@ -248,12 +257,21 @@ public:
     Q_INVOKABLE QString migratePersonalAssets();
     Q_INVOKABLE void exportDataBundle();
     Q_INVOKABLE void restoreDataBundle();
+    Q_INVOKABLE void confirmDataRestore();
+    Q_INVOKABLE void discardDataRestorePreview();
     Q_INVOKABLE void quitForDataRestore();
     bool importingDocuments() const;
     QString documentImportStatus() const;
     int documentImportPercent() const;
     QVariantMap documentReview() const;
     QVariantList documentReviewQueue() const;
+    Q_INVOKABLE QVariantList libraryDocuments(const QString &filter, int offset) const;
+    Q_INVOKABLE QVariantMap libraryDocumentPage(const QString &id, int page) const;
+    Q_INVOKABLE int libraryPageForLine(const QString &id, int line) const;
+    Q_INVOKABLE bool setLibraryDocumentEnabled(const QString &id, bool enabled);
+    Q_INVOKABLE bool replaceLibraryDocument(const QString &id, const QUrl &file);
+    Q_INVOKABLE void requestLibraryPdf(const QString &id, int page, const QUrl &file);
+    Q_INVOKABLE void retryDocumentOcr(const QString &id, int page);
     QVariantMap documentPreview() const { return m_documentPreview; }
     QString documentReviewSaveError() const { return m_documentReviewSaveError; }
     Q_INVOKABLE void selectDocumentReview(const QString &id);
@@ -320,6 +338,7 @@ public:
     Q_INVOKABLE void cancelAgentTask();
     Q_INVOKABLE void startFocus(const QString &goal, int minutes);
     Q_INVOKABLE void stopFocus();
+    Q_INVOKABLE void toggleFocusPause();
     Q_INVOKABLE void requestReview();
 
 signals:
@@ -327,6 +346,8 @@ signals:
     void documentPreviewChanged();
     void documentReviewSaveChanged();
     void knowledgeChanged();
+    void libraryDocumentsChanged();
+    void agentConfirmationRequested(const QString &request, const QString &directory, const QString &sandbox);
     void knowledgeAnswerReady(const QString &answer);
     void localTaskFeedback(const QString &kind, const QString &outcome);
     void learningSuggestionChanged();
@@ -366,7 +387,7 @@ signals:
 
 private:
     void startDataMigration(const QString &path, bool restore);
-    bool startDocumentImport(const QVariantList &paths, bool fromChat, const QString &followup = {});
+    bool startDocumentImport(const QVariantList &paths, bool fromChat, const QString &followup = {}, qint64 replaces = 0);
     void startDocumentTask(std::function<DocumentImport::Result(const QString &, const DocumentImport::Progress &)> work,
                            bool fromChat, const QString &followup, bool reviewed = false);
     void initializeKnowledge();
@@ -381,10 +402,10 @@ private:
     void indexMoreEmbeddings();
     QString activeEmbeddingModel() const;
     void cancelKnowledgeSearch();
-    void showLocalReply(const QString &input, const QString &answer);
+    void showLocalReply(const QString &input, const QString &answer, const QVariantList &evidence = {});
     QString knowledgeAnswer(const QString &question, const QList<KnowledgeBlock> &blocks, const QVariantMap &conflict);
     bool send(const QString &input, bool newBubble);
-    void append(const QString &kind, const QString &text, const QString &reasoning = {});
+    void append(const QString &kind, const QString &text, const QString &reasoning = {}, const QVariantList &evidence = {});
     void setError(const QString &reason);
     void setReplyFeedback(ReplyStage stage, const QString &tone = {}, const QString &summary = {});
     void finishReply(const QString &text);
@@ -421,6 +442,7 @@ private:
 
     QSettings m_settings;
     KnowledgeStore m_knowledge;
+    QString m_knowledgePath;
     QThread *m_documentImportThread = nullptr;
     QString m_documentImportStatus;
     int m_documentImportPercent = -1;
@@ -432,6 +454,7 @@ private:
     QString m_documentReviewSaveError;
     QThread *m_documentPreviewThread = nullptr;
     QVariantMap m_documentPreview;
+    void startPdfPreview(const QString &id, int page, const QString &path, const QString &hash, bool retry);
     QString m_documentPreviewKey;
     std::shared_ptr<QTemporaryDir> m_documentPreviewDirectory;
     QNetworkAccessManager m_embeddingNetwork;
@@ -493,6 +516,9 @@ private:
     QThread *m_dataMigrationThread = nullptr;
     QString m_dataMigrationStatus;
     bool m_dataRestorePending = false;
+    QString m_dataRestorePreview;
+    QString m_dataRestoreTarget;
+    std::shared_ptr<QTemporaryDir> m_dataRestoreStaging;
     QVariantList m_requestContext;
     QJsonArray m_history;
     QString m_pendingInput;
@@ -544,6 +570,7 @@ private:
     int m_officialVoiceClipCount = 0;
     QTimer m_focusTimer;
     QDateTime m_focusDeadline;
+    qint64 m_focusPausedMilliseconds = 0;
     QString m_focusGoal;
     QString m_reviewGoal;
     bool m_reviewPending = false;

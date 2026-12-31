@@ -146,8 +146,10 @@ void StudyCompanion::initializeKnowledge()
 {
     const QString directory = ProjectData::persistentDataDirectory();
     m_embeddingNetwork.setProxy(QNetworkProxy::NoProxy);
-    if (!directory.isEmpty())
-        m_knowledge.open(QDir(directory).filePath(QStringLiteral("knowledge.sqlite3")));
+    if (!directory.isEmpty()) {
+        m_knowledgePath = QDir(directory).filePath(QStringLiteral("knowledge.sqlite3"));
+        m_knowledge.open(m_knowledgePath);
+    }
     m_documentReviewSaveTimer.setSingleShot(true);
     m_documentReviewSaveTimer.setInterval(450);
     connect(&m_documentReviewSaveTimer, &QTimer::timeout, this, [this] { flushDocumentReviewEdits(); });
@@ -189,6 +191,10 @@ QVariantList StudyCompanion::knowledgeEvidence() const
     for (const auto &block : m_lastKnowledgeBlocks)
         result.append(QVariantMap{{QStringLiteral("source"), sourceLabel(block)},
                                   {QStringLiteral("excerpt"), block.text},
+                                  {QStringLiteral("documentId"), QString::number(block.documentId)},
+                                  {QStringLiteral("page"), block.page},
+                                  {QStringLiteral("firstLine"), block.firstLine},
+                                  {QStringLiteral("created"), block.created},
                                   {QStringLiteral("confidence"), confidenceLabel(block.confidence)},
                                   {QStringLiteral("keywords"), block.keywords}});
     return result;
@@ -325,6 +331,7 @@ QString StudyCompanion::learnDocumentText(const QString &name, const QString &te
         && m_knowledge.offerInteraction(QStringLiteral("quiz"), title + u'\n' + text.left(200), 24))
         report += tr("\n要不要做两道简短测验？");
     emit knowledgeChanged();
+    emit libraryDocumentsChanged();
     if (!activeEmbeddingModel().isEmpty())
         indexMoreEmbeddings();
     return report;
@@ -499,6 +506,7 @@ QVariantMap StudyCompanion::documentReview() const
         {QStringLiteral("text"), page < 0 ? QString() : review.pages.value(page)},
         {QStringLiteral("selectableText"), review.selectableText.value(page)},
         {QStringLiteral("pdf"), review.pdfImagesChecked},
+        {QStringLiteral("replacement"), review.replaces > 0},
         {QStringLiteral("confirmed"), usable - pendingWithText},
         {QStringLiteral("remaining"), review.checks.size()}, {QStringLiteral("files"), m_documentReviews.size()}};
 }
@@ -519,6 +527,7 @@ QVariantList StudyCompanion::documentReviewBatch(const QString &id, int startPag
         batch.append(QVariantMap{{QStringLiteral("page"), *pending + 1},
             {QStringLiteral("text"), edit == review.edits.cend() ? review.pages.at(*pending) : edit->text},
             {QStringLiteral("deferred"), edit != review.edits.cend() && edit->deferred},
+            {QStringLiteral("ocrMissing"), review.pages.at(*pending).trimmed().isEmpty()},
             {QStringLiteral("selectableText"), review.selectableText.value(*pending)}});
     }
     return batch;
@@ -557,48 +566,141 @@ bool StudyCompanion::flushDocumentReviewEdits()
     return saved;
 }
 
+QVariantList StudyCompanion::libraryDocuments(const QString &filter, int offset) const
+{
+    return m_knowledge.documents(filter, offset);
+}
+
+QVariantMap StudyCompanion::libraryDocumentPage(const QString &id, int page) const
+{
+    return m_knowledge.documentPage(id.toLongLong(), page);
+}
+
+int StudyCompanion::libraryPageForLine(const QString &id, int line) const
+{
+    return m_knowledge.documentPageForLine(id.toLongLong(), line);
+}
+
+bool StudyCompanion::setLibraryDocumentEnabled(const QString &id, bool enabled)
+{
+    if (busy() || !m_knowledge.setDocumentEnabled(id.toLongLong(), enabled))
+        return false;
+    m_lastKnowledgeBlocks.clear();
+    m_lastKnowledgeQuestion.clear();
+    m_lastKnowledgeReply = false;
+    emit knowledgeChanged();
+    emit libraryDocumentsChanged();
+    if (enabled)
+        indexMoreEmbeddings();
+    return true;
+}
+
+bool StudyCompanion::replaceLibraryDocument(const QString &id, const QUrl &file)
+{
+    const auto document = id.toLongLong();
+    return file.isLocalFile() && document > 0 && m_knowledge.documentLength(document)
+        && startDocumentImport({file}, false, {}, document);
+}
+
+void StudyCompanion::requestLibraryPdf(const QString &id, int page, const QUrl &file)
+{
+    if (m_documentPreviewThread || (!file.isEmpty() && !file.isLocalFile()))
+        return;
+    const auto info = libraryDocumentPage(id, page);
+    if (!info.value(QStringLiteral("pdf")).toBool())
+        return;
+    const auto hash = info.value(QStringLiteral("sha256")).toString();
+    const auto path = file.isEmpty() ? DocumentImport::originalPdf(m_knowledgePath, hash) : file.toLocalFile();
+    startPdfPreview(QStringLiteral("library:") + id, page, path, hash, false);
+}
+
 void StudyCompanion::requestDocumentPreview(const QString &id, int page, const QUrl &file)
 {
     const auto index = activeDocumentReviewIndex();
-    if (m_documentPreviewThread || index < 0)
+    if (m_documentPreviewThread || index < 0 || (!file.isEmpty() && !file.isLocalFile()))
         return;
     const auto &review = m_documentReviews.at(index);
-    if (id != QString::number(review.id) || !review.pdfImagesChecked || page < 1 || page > review.pages.size()
-        || (!file.isEmpty() && !file.isLocalFile()))
+    if (id != QString::number(review.id) || !review.pdfImagesChecked || page < 1 || page > review.pages.size())
         return;
-    const auto path = file.isEmpty() ? review.sourcePath : file.toLocalFile();
-    m_documentPreview = {{QStringLiteral("id"), id}, {QStringLiteral("page"), page}};
+    const auto original = DocumentImport::originalPdf(m_knowledgePath, review.hash);
+    const auto path = !file.isEmpty() ? file.toLocalFile()
+        : QFileInfo(original).isFile() ? original : review.sourcePath;
+    startPdfPreview(id, page, path, review.hash, false);
+}
+
+void StudyCompanion::retryDocumentOcr(const QString &id, int page)
+{
+    const auto index = activeDocumentReviewIndex();
+    if (m_documentPreviewThread || busy() || index < 0 || !flushDocumentReviewEdits())
+        return;
+    const auto &review = m_documentReviews.at(index);
+    const int offset = page - 1;
+    if (id != QString::number(review.id) || !review.pdfImagesChecked
+        || !std::binary_search(review.checks.cbegin(), review.checks.cend(), offset)
+        || !review.pages.at(offset).trimmed().isEmpty() || !review.edits.value(offset).text.trimmed().isEmpty())
+        return;
+    const auto original = DocumentImport::originalPdf(m_knowledgePath, review.hash);
+    const auto path = QFileInfo(original).isFile() ? original : review.sourcePath;
+    startPdfPreview(id, page, path, review.hash, true);
+}
+
+void StudyCompanion::startPdfPreview(const QString &id, int page, const QString &path, const QString &hash, bool retry)
+{
+    m_documentPreview = {{QStringLiteral("id"), id}, {QStringLiteral("page"), page}, {QStringLiteral("retrying"), retry}};
     if (path.isEmpty()) {
-        m_documentPreview.insert(QStringLiteral("error"), tr("请先选择生成此草稿的原 PDF。"));
+        m_documentPreview.insert(QStringLiteral("error"), tr("请先选择生成此记录的原 PDF。"));
         emit documentPreviewChanged();
         return;
     }
 
-    const auto cacheKey = id + u'\n' + review.hash + u'\n' + path;
+    const auto cacheKey = id + u'\n' + hash + u'\n' + path;
     if (m_documentPreviewKey != cacheKey || !m_documentPreviewDirectory) {
         m_documentPreviewDirectory = std::make_shared<QTemporaryDir>();
         m_documentPreviewKey = cacheKey;
     }
     const auto result = std::make_shared<DocumentImport::PagePreview>();
-    auto *worker = QThread::create([result, path, hash = review.hash, page, directory = m_documentPreviewDirectory] {
-        *result = DocumentImport::previewPdf(path, hash, page, *directory);
+    const auto recognized = std::make_shared<DocumentImport::PageRecognition>();
+    auto *worker = QThread::create([result, recognized, path, hash, page, retry, directory = m_documentPreviewDirectory] {
+        if (retry)
+            *recognized = DocumentImport::retryPdfOcr(path, hash, page, *directory);
+        else
+            *result = DocumentImport::previewPdf(path, hash, page, *directory);
     });
     m_documentPreviewThread = worker;
     worker->setParent(this);
     m_documentPreview.insert(QStringLiteral("loading"), true);
-    connect(worker, &QThread::finished, this, [this, worker, result, id, path] {
+    connect(worker, &QThread::finished, this, [this, worker, result, recognized, id, page, retry, path] {
         m_documentPreviewThread = nullptr;
         worker->deleteLater();
         m_documentPreview.remove(QStringLiteral("loading"));
-        if (!result->image.isEmpty()) {
-            m_documentPreview.insert(QStringLiteral("image"), QUrl::fromLocalFile(result->image));
-            const auto index = activeDocumentReviewIndex();
-            if (index >= 0) {
-                auto &review = m_documentReviews[index];
-                if (QString::number(review.id) == id && review.sourcePath != path
-                    && m_knowledge.setDocumentReviewSource(review.id, path))
-                    review.sourcePath = path;
+        const auto index = std::find_if(m_documentReviews.begin(), m_documentReviews.end(),
+            [&id](const auto &review) { return QString::number(review.id) == id; });
+        if (retry) {
+            auto error = recognized->error;
+            const int offset = page - 1;
+            if (error.isEmpty() && index != m_documentReviews.end()
+                && std::binary_search(index->checks.cbegin(), index->checks.cend(), offset)) {
+                const auto saved = index->edits.value(offset);
+                const DocumentImport::ReviewEdit edit{recognized->text, saved.deferred};
+                if (!saved.text.trimmed().isEmpty()) {
+                    error = tr("检测到人工编辑，保留了你的文字。");
+                } else if (!recognized->text.trimmed().isEmpty()
+                           && m_knowledge.saveDocumentReviewEdits(index->id, {{offset, edit}})) {
+                    index->edits.insert(offset, edit);
+                    m_documentPreview.insert(QStringLiteral("notice"), tr("已写入该页重试结果，请核对后确认。"));
+                    emit documentImportChanged();
+                } else {
+                    error = tr("未能保存本次 OCR 草稿。");
+                }
             }
+            if (!error.isEmpty())
+                m_documentPreview.insert(QStringLiteral("error"), error);
+        } else if (!result->image.isEmpty()) {
+            m_documentPreview.insert(QStringLiteral("image"), QUrl::fromLocalFile(result->image));
+            if (index != m_documentReviews.end() && index->sourcePath != path
+                && path != DocumentImport::originalPdf(m_knowledgePath, index->hash)
+                && m_knowledge.setDocumentReviewSource(index->id, path))
+                index->sourcePath = path;
         } else {
             m_documentPreview.insert(QStringLiteral("error"), result->error);
         }
@@ -611,7 +713,8 @@ void StudyCompanion::requestDocumentPreview(const QString &id, int page, const Q
 bool StudyCompanion::confirmDocumentReviewBatch(const QString &id, const QVariantList &pages)
 {
     const auto index = activeDocumentReviewIndex();
-    if (busy() || index < 0 || pages.isEmpty() || pages.size() > 50 || !flushDocumentReviewEdits())
+    if (busy() || (m_documentPreviewThread && m_documentPreview.value(QStringLiteral("retrying")).toBool())
+        || index < 0 || pages.isEmpty() || pages.size() > 50 || !flushDocumentReviewEdits())
         return false;
     auto &review = m_documentReviews[index];
     if (QString::number(review.id) != id)
@@ -707,10 +810,14 @@ bool StudyCompanion::learnDocumentFiles(const QVariantList &paths)
     return startDocumentImport(paths, false);
 }
 
-bool StudyCompanion::startDocumentImport(const QVariantList &paths, bool fromChat, const QString &followup)
+bool StudyCompanion::startDocumentImport(const QVariantList &paths, bool fromChat, const QString &followup, qint64 replaces)
 {
-    if (busy() || paths.isEmpty() || !flushDocumentReviewEdits())
+    if (busy() || (m_documentPreviewThread && m_documentPreview.value(QStringLiteral("retrying")).toBool())
+        || paths.isEmpty() || !flushDocumentReviewEdits()) {
+        if (fromChat)
+            setError(tr("请等当前资料任务完成后再发送附件。所选附件已保留。"));
         return false;
+    }
     if (!m_knowledge.ready()) {
         m_documentImportStatus = tr("本地知识库未就绪，本批没有写入。");
         m_documentImportPercent = -1;
@@ -730,8 +837,8 @@ bool StudyCompanion::startDocumentImport(const QVariantList &paths, bool fromCha
         const QUrl url = value.toUrl();
         files.append(url.isLocalFile() ? url.toLocalFile() : value.toString());
     }
-    startDocumentTask([files](const QString &database, const auto &progress) {
-        return DocumentImport::run(database, files, progress);
+    startDocumentTask([files, replaces](const QString &database, const auto &progress) {
+        return DocumentImport::run(database, files, progress, replaces);
     }, fromChat, followup);
     return true;
 }
@@ -765,14 +872,26 @@ void StudyCompanion::startDocumentTask(
             m_documentImportStatus += tr("\n无法读取已保存的 OCR 草稿，请重启桌宠后重试。");
         emit documentImportChanged();
         emit busyChanged();
-        if (result->imported)
+        if (result->imported) {
+            m_lastKnowledgeBlocks.clear();
+            m_lastKnowledgeQuestion.clear();
+            m_lastKnowledgeReply = false;
             emit knowledgeChanged();
+            emit libraryDocumentsChanged();
+        }
         if (fromChat && character == m_characterId) {
             QString report = result->report.section(QStringLiteral("\n\n"), 0, 0);
             if (report != result->report)
                 report += tr("\n逐文件结果见「知识库 → 资料」。");
-            showLocalReply(tr("学习所选文档"), report);
-            if (!result->canceled && !result->failed && !result->pendingReviews
+            if (chatBlocked()) {
+                append(QStringLiteral("local-user"), tr("学习所选文档"));
+                append(QStringLiteral("local-assistant"), report);
+                if (!followup.isEmpty())
+                    append(QStringLiteral("note"), tr("资料导入结束。可在当前对话完成后继续提问。"));
+            } else {
+                showLocalReply(tr("学习所选文档"), report);
+            }
+            if (!chatBlocked() && !result->canceled && !result->failed && !result->pendingReviews
                 && (result->imported || result->duplicates)
                 && (followup.endsWith(u'？') || followup.endsWith(u'?')))
                 askKnowledge(followup);
@@ -789,14 +908,24 @@ void StudyCompanion::startDocumentTask(
 
 bool StudyCompanion::learnChatAttachments(const QVariantList &paths, const QString &request)
 {
-    if (busy() || paths.isEmpty())
+    if (paths.isEmpty() || chatBlocked())
         return false;
+    if (importingDocuments()) {
+        setError(tr("已有资料正在导入。所选附件和输入已保留。"));
+        return false;
+    }
     const QString input = request.trimmed();
     if (isProjectMaintenanceRequest(input)) {
         QStringList selected;
         for (const auto &file : paths)
             selected.append(file.toString());
-        return startSelfMaintenance(input + tr("\n\n附件路径：\n- ") + selected.join(QStringLiteral("\n- ")), true);
+        if (busy()) {
+            setError(tr("请等后台任务完成后再运行项目任务。"));
+            return false;
+        }
+        emit agentConfirmationRequested(input + tr("\n\n附件路径：\n- ")
+            + selected.join(QStringLiteral("\n- ")), agentWorkspace(), agentSandboxMode());
+        return false;
     }
     return startDocumentImport(paths, true, input);
 }
@@ -937,11 +1066,11 @@ QString StudyCompanion::knowledgeAnswer(const QString &question, const QList<Kno
     return answer;
 }
 
-void StudyCompanion::showLocalReply(const QString &input, const QString &answer)
+void StudyCompanion::showLocalReply(const QString &input, const QString &answer, const QVariantList &evidence)
 {
     if (!input.isEmpty())
         append(QStringLiteral("local-user"), input);
-    append(QStringLiteral("local-assistant"), answer);
+    append(QStringLiteral("local-assistant"), answer, {}, evidence);
     setError({});
     setReplyFeedback(NoReply);
     if (mayInterrupt())
@@ -953,8 +1082,8 @@ QString StudyCompanion::askKnowledge(const QString &question)
     const QString input = question.trimmed().left(4000);
     if (input.isEmpty())
         return tr("请输入要查的问题。");
-    if (busy())
-        return tr("请等当前任务完成后再检索。");
+    if (chatBlocked())
+        return tr("请等当前对话或迁移完成后再检索。");
     if (!m_knowledge.ready())
         return tr("本地知识库无法打开，这次没有检索到资料。");
     const QString model = containsPrivateCredential(input, m_apiKey) ? QString() : activeEmbeddingModel();
@@ -1003,7 +1132,7 @@ QString StudyCompanion::askKnowledge(const QString &question)
                     m_lastKnowledgeQuestion.clear();
                     emit knowledgeChanged();
                 }
-                showLocalReply(input, answer);
+                showLocalReply(input, answer, result->opened ? knowledgeEvidence() : QVariantList{});
                 emit knowledgeAnswerReady(answer);
             }
             emit busyChanged();

@@ -194,6 +194,11 @@ void ChatBackupTest::appendsAndPagesWithoutRewriting()
     for (int index = 0; index < 200; ++index)
         messages.append(QVariantMap{{QStringLiteral("kind"), QStringLiteral("assistant")},
             {QStringLiteral("text"), QString::number(index)}, {QStringLiteral("time"), QStringLiteral("fixture")}});
+    const QVariantList evidence{QVariantMap{{QStringLiteral("source"), QStringLiteral("manual.pdf p. 3")},
+                                            {QStringLiteral("excerpt"), QStringLiteral("verified source text")}}};
+    auto answer = messages.first().toMap();
+    answer.insert(QStringLiteral("evidence"), evidence);
+    messages[0] = answer;
     QVERIFY(ChatHistory::save(live.database, QStringLiteral("pet"), messages, {}, {}));
     exec(query, QStringLiteral("CREATE TRIGGER reject_delete BEFORE DELETE ON chat_messages BEGIN SELECT RAISE(ABORT,'fixture'); END"));
     const auto first = ChatHistory::save(live.database, QStringLiteral("pet"), {messages.last()}, {}, {});
@@ -209,6 +214,14 @@ void ChatBackupTest::appendsAndPagesWithoutRewriting()
     const auto oldest = ChatHistory::page(live.database, QStringLiteral("pet"), 80, 41);
     QVERIFY(oldest && !oldest->hasOlder);
     QCOMPARE(oldest->entries.size(), 41);
+    QCOMPARE(oldest->entries.first().toMap().value(QStringLiteral("evidence")).toList(), evidence);
+    const auto backup = directory.filePath(QStringLiteral("history-backup.sqlite3"));
+    QVERIFY(ChatDatabaseBackup::save(live.database, backup));
+    TestDatabase copy(backup);
+    QVERIFY(copy.database.open());
+    const auto copied = ChatHistory::page(copy.database, QStringLiteral("pet"), 80, 41);
+    QVERIFY(copied);
+    QCOMPARE(copied->entries.first().toMap().value(QStringLiteral("evidence")).toList(), evidence);
     QVERIFY(!ChatHistory::clear(live.database, QStringLiteral("pet")));
     exec(query, QStringLiteral("DROP TRIGGER reject_delete"));
     QVERIFY(ChatHistory::clear(live.database, QStringLiteral("pet")));
@@ -266,7 +279,16 @@ void ChatBackupTest::migratesBetweenDirectoriesAndRejectsDamage()
     QVERIFY(!QFileInfo::exists(DataMigration::pendingPath(target.path())));
     QCOMPARE(contents(target.filePath(QStringLiteral("old.txt"))), QByteArray("preserve"));
     QVERIFY(write(asset, fixture));
-    const auto prepared = DataMigration::prepareRestore(bundle, target.path());
+    {
+        const auto discarded = DataMigration::previewRestore(bundle, target.path());
+        QVERIFY2(discarded.result.ok, qPrintable(discarded.result.message));
+        QVERIFY(!QFileInfo::exists(DataMigration::pendingPath(target.path())));
+    }
+    const auto preview = DataMigration::previewRestore(bundle, target.path());
+    QVERIFY2(preview.result.ok, qPrintable(preview.result.message));
+    QVERIFY(!QFileInfo::exists(DataMigration::pendingPath(target.path())));
+    QVERIFY(write(asset, "changed after preview"));
+    const auto prepared = DataMigration::scheduleRestore(preview.staging, target.path());
     QVERIFY2(prepared.ok, qPrintable(prepared.message));
     QCOMPARE(contents(target.filePath(QStringLiteral("old.txt"))), QByteArray("preserve"));
     const auto activated = DataMigration::activateRestore(target.path());

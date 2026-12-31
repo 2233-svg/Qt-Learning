@@ -4,6 +4,7 @@
 #include <QCryptographicHash>
 #include <QFile>
 #include <QImage>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -26,7 +27,8 @@ bool writePdf(const QString &path, bool scannedBlank, bool withMark)
         page + font + " /Contents 6 0 R >>",
         page + " /Resources << /XObject << /Scan 10 0 R >> >> /Contents 7 0 R >>",
         page + font + " /Contents 8 0 R >>",
-        stream("BT /F1 16 Tf 36 620 Td (Original FIRSTPAGE314 phrase.) Tj ET"),
+        stream("BT /F1 16 Tf 36 620 Td (Original FIRSTPAGE314 phrase.) Tj ET "
+               "BT /F1 16 Tf 322 620 Td (Right column) Tj ET"),
         stream(middle + (withMark ? "0.3 g 44 144 14 14 re f" : "")),
         stream("BT /F1 16 Tf 36 620 Td (Original LASTPAGE531 phrase.) Tj ET"),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
@@ -56,6 +58,7 @@ private slots:
     void preservesPageAfterBlank();
     void nonBlankPageIsNotSkipped();
     void previewRequiresTheMatchingPdfAndRendersOriginalPage();
+    void retriesOnlyOnePage();
 };
 
 void DocumentImportTest::initTestCase()
@@ -97,6 +100,12 @@ void DocumentImportTest::preservesPageAfterBlank()
     const auto original = store.keywordDocument(id).value(QStringLiteral("text")).toString().split(u'\f');
     QCOMPARE(original.size(), 3);
     QVERIFY(original.at(1).isEmpty());
+    const auto firstPage = store.documentPage(id, 1).value(QStringLiteral("text")).toString();
+    QVERIFY2(QRegularExpression(QStringLiteral("phrase[.] {2,}Right column")).match(firstPage).hasMatch(), qPrintable(firstPage));
+    const auto sourcePage = store.documentPage(id, 3);
+    QCOMPARE(sourcePage.value(QStringLiteral("pageCount")).toInt(), 3);
+    QVERIFY(sourcePage.value(QStringLiteral("text")).toString().contains(QStringLiteral("LASTPAGE531")));
+    QVERIFY(!sourcePage.value(QStringLiteral("blocks")).toList().isEmpty());
 }
 
 void DocumentImportTest::nonBlankPageIsNotSkipped()
@@ -109,15 +118,23 @@ void DocumentImportTest::nonBlankPageIsNotSkipped()
     const auto result = DocumentImport::run(database, {pdf}, [](int, const QString &) {});
 
     QCOMPARE(result.imported, 0);
-    QVERIFY2(result.failed == 1 || result.pendingReviews == 1, qPrintable(result.report));
+    QCOMPARE(result.failed, 0);
+    QVERIFY2(result.pendingReviews == 1, qPrintable(result.report));
     KnowledgeStore store;
     QVERIFY(store.open(database));
     QVERIFY(store.keywordDocuments({}).isEmpty());
-    if (result.pendingReviews) {
-        const auto reviews = store.documentReviews();
-        QVERIFY(reviews && reviews->size() == 1);
-        QCOMPARE(reviews->first().checks, QList<int>{1});
-    }
+    const auto reviews = store.documentReviews();
+    QVERIFY(reviews && reviews->size() == 1);
+    QCOMPARE(reviews->first().checks, QList<int>{1});
+    QVERIFY(reviews->first().pages.at(1).trimmed().isEmpty());
+    QVERIFY(reviews->first().pages.at(2).contains(QStringLiteral("LASTPAGE531")));
+    QCOMPARE(DocumentImport::commitReview(database, reviews->first()).imported, 0);
+
+    QVERIFY(QFile::remove(pdf));
+    const auto stored = DocumentImport::originalPdf(database, reviews->first().hash);
+    QTemporaryDir cache;
+    const auto preview = DocumentImport::previewPdf(stored, reviews->first().hash, 2, cache);
+    QVERIFY2(preview.error.isEmpty(), qPrintable(preview.error));
 }
 
 void DocumentImportTest::previewRequiresTheMatchingPdfAndRendersOriginalPage()
@@ -145,6 +162,34 @@ void DocumentImportTest::previewRequiresTheMatchingPdfAndRendersOriginalPage()
     const auto first = DocumentImport::previewPdf(marked, hash, 1, snapshots);
     QVERIFY(!first.image.isEmpty() && first.image != page.image);
     QVERIFY(!DocumentImport::previewPdf(marked, hash, 4, snapshots).error.isEmpty());
+}
+
+void DocumentImportTest::retriesOnlyOnePage()
+{
+#ifdef Q_OS_WIN
+    QTemporaryDir directory;
+    QTemporaryDir cache;
+    QVERIFY(directory.isValid() && cache.isValid());
+    const auto pdf = directory.filePath(QStringLiteral("retry.pdf"));
+    QVERIFY(writePdf(pdf, true, true));
+    QFile input(pdf);
+    QVERIFY(input.open(QIODevice::ReadOnly));
+    const auto hash = QString::fromLatin1(QCryptographicHash::hash(input.readAll(), QCryptographicHash::Sha256).toHex());
+    input.close();
+
+    const auto checked = DocumentImport::retryPdfOcr(pdf, hash, 1, cache);
+    if (checked.error.contains(QStringLiteral("Windows 本机 OCR 不可用")))
+        QSKIP("Windows OCR language component not installed.");
+    QVERIFY2(checked.error.isEmpty(), qPrintable(checked.error));
+    QVERIFY2(checked.text.contains(QStringLiteral("314 phrase"), Qt::CaseInsensitive), qPrintable(checked.text));
+    QVERIFY(checked.text.contains(QStringLiteral("Right column"), Qt::CaseInsensitive));
+    QVERIFY(!checked.text.contains(QStringLiteral("LASTPAGE531"), Qt::CaseInsensitive));
+    const auto unreadable = DocumentImport::retryPdfOcr(pdf, hash, 2, cache);
+    QVERIFY(unreadable.text.isEmpty());
+    QVERIFY(!unreadable.error.isEmpty());
+#else
+    QSKIP("Windows OCR runtime only.");
+#endif
 }
 
 QTEST_MAIN(DocumentImportTest)

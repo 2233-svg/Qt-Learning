@@ -39,6 +39,7 @@ private slots:
     void savesPendingOcrEditsAndSourceWithoutConfirming();
     void searchFindsShortTermsAndSemanticMatches();
     void conflictLookupUsesOnlyReturnedBlocks();
+    void replacesOnlyAfterSuccessfulCommit();
     void searchWithLargeCollection();
 };
 
@@ -286,7 +287,7 @@ void KnowledgeStoreTest::searchWithLargeCollection()
     FixtureDatabase writer(path);
     QVERIFY(writer.db.open());
     QSqlQuery query(writer.db);
-    QVERIFY(query.exec(QStringLiteral("INSERT INTO documents VALUES (1,'fixture.md','original','content','fixture')")));
+    QVERIFY(query.exec(QStringLiteral("INSERT INTO documents(id,name,digest,original,created) VALUES (1,'fixture.md','original','content','fixture')")));
     QVERIFY(query.prepare(QStringLiteral(
         "WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<?) "
         "INSERT INTO blocks(id,document_id,heading,excerpt,summary,keywords,first_line,last_line,digest,lexical,created) "
@@ -327,7 +328,7 @@ void KnowledgeStoreTest::conflictLookupUsesOnlyReturnedBlocks()
     FixtureDatabase fixtures(path);
     QVERIFY(fixtures.db.open());
     QSqlQuery query(fixtures.db);
-    QVERIFY(query.exec(QStringLiteral("INSERT INTO documents VALUES(1,'first','digest','fixture','now')")));
+    QVERIFY(query.exec(QStringLiteral("INSERT INTO documents(id,name,digest,original,created) VALUES(1,'first','digest','fixture','now')")));
     QVERIFY(query.exec(QStringLiteral("INSERT INTO blocks(id,document_id,excerpt,created) "
         "VALUES(1,1,'red','now'),(2,1,'blue','now'),(3,1,'green','now'),(4,1,'purple','now')")));
     QVERIFY(query.exec(QStringLiteral("INSERT INTO conflicts(id,old_block,new_block,preferred) "
@@ -342,6 +343,41 @@ void KnowledgeStoreTest::conflictLookupUsesOnlyReturnedBlocks()
     const auto conflicts = reader.conflicts(matches);
     QCOMPARE(conflicts.size(), 1);
     QCOMPARE(conflicts.first().toMap().value(QStringLiteral("id")).toLongLong(), qint64(1));
+}
+
+void KnowledgeStoreTest::replacesOnlyAfterSuccessfulCommit()
+{
+    QTemporaryDir directory;
+    KnowledgeStore store;
+    QVERIFY(store.open(directory.filePath(QStringLiteral("knowledge.sqlite3"))));
+    const auto old = QStringLiteral("Versionoriginal101 documents the original deployment procedure.");
+    const auto revised = QStringLiteral("Versionrevised905 provides the amended validation procedure.");
+    QVERIFY(store.learn(QStringLiteral("manual-v1.md"), old).saved);
+    const auto original = store.documents({}, 0).first().toMap().value(QStringLiteral("id")).toLongLong();
+    QVERIFY(!store.search(QStringLiteral("versionoriginal101"), 3).isEmpty());
+    QVERIFY(store.setDocumentEnabled(original, false));
+    QVERIFY(store.search(QStringLiteral("versionoriginal101"), 3).isEmpty());
+    QVERIFY(store.keywordDocuments({}).isEmpty());
+    QCOMPARE(store.documentPage(original, 1).value(QStringLiteral("text")).toString(), old);
+    QVERIFY(store.setDocumentEnabled(original, true));
+    QVERIFY(!store.learn(QStringLiteral("manual-v1.md"), old, 0, {}, false, original).saved);
+    QVERIFY(!store.search(QStringLiteral("versionoriginal101"), 3).isEmpty());
+
+    QVERIFY(store.addDocumentReview({QStringLiteral("manual-v2.pdf"), QString(64, u'a'), {revised}, {0}, 1,
+                                   {}, true, 0, {}, {}, original}));
+    const auto pending = store.documentReviews();
+    QVERIFY(pending && pending->size() == 1);
+    QCOMPARE(pending->first().replaces, original);
+    QVERIFY(!store.learnReviewedDocument(pending->first()).saved);
+    QVERIFY(!store.search(QStringLiteral("versionoriginal101"), 3).isEmpty());
+    QVERIFY(store.confirmDocumentReviewPages(pending->first().id, {{0, revised}}));
+    const auto approved = store.documentReviews();
+    QVERIFY(approved && approved->size() == 1);
+    QVERIFY(store.learnReviewedDocument(approved->first()).saved);
+    QVERIFY(store.search(QStringLiteral("versionoriginal101"), 3).isEmpty());
+    QVERIFY(!store.search(QStringLiteral("versionrevised905"), 3).isEmpty());
+    QCOMPARE(store.documents({}, 0).size(), 2);
+    QCOMPARE(store.documentPage(original, 1).value(QStringLiteral("text")).toString(), old);
 }
 
 QTEST_GUILESS_MAIN(KnowledgeStoreTest)

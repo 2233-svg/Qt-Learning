@@ -733,14 +733,16 @@ bool StudyCompanion::initializeChatDatabase()
             "kind TEXT NOT NULL, "
             "text TEXT NOT NULL, "
             "reasoning TEXT NOT NULL DEFAULT '', "
+            "evidence_json TEXT NOT NULL DEFAULT '[]', "
             "created_at TEXT NOT NULL, "
             "UNIQUE(character_id, sequence))")))
     {
         qWarning() << "Cannot create chat_messages table" << query.lastError().text();
         return false;
     }
-    if (!ChatDatabaseBackup::ensureReasoningColumn(m_chatDatabase)) {
-        qWarning() << "Cannot migrate the chat reasoning column";
+    if (!ChatDatabaseBackup::ensureReasoningColumn(m_chatDatabase)
+        || !ChatDatabaseBackup::ensureEvidenceColumn(m_chatDatabase)) {
+        qWarning() << "Cannot migrate chat message columns";
         return false;
     }
     if (!query.exec(QStringLiteral(
@@ -872,8 +874,15 @@ int StudyCompanion::totalOutputTokens() const { return m_totalOutputTokens; }
 bool StudyCompanion::usageEstimated() const { return m_usageEstimated; }
 bool StudyCompanion::busy() const
 {
-    return m_client.busy() || m_agentBusy || m_knowledgeQueryPending || m_knowledgeSearchThread
-        || importingDocuments() || extractingKeywords() || m_dataMigrationThread || m_dataRestorePending;
+    return chatBlocked() || importingDocuments() || extractingKeywords();
+}
+bool StudyCompanion::chatBusy() const
+{
+    return m_client.busy() || m_agentBusy || m_knowledgeQueryPending;
+}
+bool StudyCompanion::chatBlocked() const
+{
+    return chatBusy() || m_knowledgeSearchThread || m_dataMigrationThread || m_dataRestorePending;
 }
 QString StudyCompanion::chatError() const { return m_chatError; }
 bool StudyCompanion::canRetry() const { return !m_retryInput.isEmpty(); }
@@ -883,7 +892,8 @@ QString StudyCompanion::replySummary() const { return m_replySummary; }
 bool StudyCompanion::alwaysOnTop() const { return m_alwaysOnTop; }
 bool StudyCompanion::gameCompanionMode() const { return m_gameCompanionMode; }
 int StudyCompanion::avatarSize() const { return m_avatarSize; }
-bool StudyCompanion::focusing() const { return m_focusDeadline.isValid(); }
+bool StudyCompanion::focusing() const { return m_focusDeadline.isValid() || focusPaused(); }
+bool StudyCompanion::focusPaused() const { return m_focusPausedMilliseconds > 0; }
 bool StudyCompanion::reviewPending() const { return m_reviewPending; }
 int StudyCompanion::remainingSeconds() const { return m_remainingSeconds; }
 int StudyCompanion::totalSeconds() const { return m_totalSeconds; }
@@ -1472,7 +1482,7 @@ bool StudyCompanion::isProjectMaintenanceRequest(const QString &input)
 bool StudyCompanion::sendMessage(const QString &text)
 {
     const QString input = text.trimmed();
-    if (input.isEmpty() || busy())
+    if (input.isEmpty() || chatBlocked())
         return false;
     if (input.contains(u'\n') && handleLearningMessage(input))
         return true;
@@ -1487,8 +1497,14 @@ bool StudyCompanion::sendMessage(const QString &text)
         return true;
     }
 
-    if (isProjectMaintenanceRequest(input))
-        return startSelfMaintenance(input, true);
+    if (isProjectMaintenanceRequest(input)) {
+        if (busy()) {
+            setError(tr("请等导入或提炼完成后再运行项目任务。"));
+            return false;
+        }
+        emit agentConfirmationRequested(input, projectDirectory(), agentSandboxMode());
+        return false;
+    }
     if (handleLearningMessage(input) || rememberPreference(input))
         return true;
     m_lastKnowledgeReply = false;
@@ -1508,7 +1524,13 @@ void StudyCompanion::cancelReply()
         cancelKeywordExtraction();
     else if (importingDocuments())
         cancelDocumentImport();
-    else if (m_agentBusy)
+    else
+        cancelChatReply();
+}
+
+void StudyCompanion::cancelChatReply()
+{
+    if (m_agentBusy)
         cancelAgentTask();
     else if (m_knowledgeQueryPending)
         cancelKnowledgeSearch();
@@ -2323,7 +2345,7 @@ void StudyCompanion::exportChat()
     if (m_chatDatabase.isOpen()) {
         QSqlQuery query(m_chatDatabase);
         query.setForwardOnly(true);
-        query.prepare(QStringLiteral("SELECT sequence,kind,text,reasoning,created_at FROM chat_messages "
+        query.prepare(QStringLiteral("SELECT sequence,kind,text,reasoning,created_at,evidence_json FROM chat_messages "
                                      "WHERE character_id=? AND sequence!=? ORDER BY sequence"));
         query.addBindValue(m_characterId);
         query.addBindValue(m_removedChatSequence);
@@ -2356,7 +2378,7 @@ void StudyCompanion::greet()
 
 bool StudyCompanion::send(const QString &input, bool newBubble)
 {
-    if (busy() || input.isEmpty())
+    if (chatBlocked() || input.isEmpty())
         return false;
     if (!configured()) {
         setError(tr("请先在模型设置中填写 API 地址和模型名称。"));
@@ -2484,12 +2506,15 @@ void StudyCompanion::setReplyFeedback(ReplyStage stage, const QString &tone, con
     emit replyFeedbackChanged();
 }
 
-void StudyCompanion::append(const QString &kind, const QString &text, const QString &reasoning)
+void StudyCompanion::append(const QString &kind, const QString &text, const QString &reasoning,
+                            const QVariantList &evidence)
 {
     QVariantMap entry{{QStringLiteral("kind"), kind}, {QStringLiteral("text"), text},
                       {QStringLiteral("time"), QDateTime::currentDateTime().toString(Qt::ISODate)}};
     if (!reasoning.isEmpty())
         entry.insert(QStringLiteral("reasoning"), reasoning);
+    if (!evidence.isEmpty())
+        entry.insert(QStringLiteral("evidence"), evidence);
     m_chat.append(entry);
     m_pendingChatEntries.append(entry);
     saveConversation(m_characterId);
@@ -2530,14 +2555,40 @@ void StudyCompanion::stopFocus()
 {
     m_focusTimer.stop();
     m_focusDeadline = {};
+    m_focusPausedMilliseconds = 0;
     m_remainingSeconds = 0;
     m_totalSeconds = 0;
     refreshLearningSuggestion();
     emit focusChanged();
 }
 
+void StudyCompanion::toggleFocusPause()
+{
+    const auto now = QDateTime::currentDateTimeUtc();
+    if (focusPaused()) {
+        m_focusDeadline = now.addMSecs(m_focusPausedMilliseconds);
+        m_focusPausedMilliseconds = 0;
+        m_focusTimer.start();
+    } else if (m_focusDeadline.isValid()) {
+        const auto remaining = now.msecsTo(m_focusDeadline);
+        if (remaining <= 0) {
+            tick();
+            return;
+        }
+        m_focusPausedMilliseconds = remaining;
+        m_remainingSeconds = int((remaining + 999) / 1000);
+        m_focusDeadline = {};
+        m_focusTimer.stop();
+    } else {
+        return;
+    }
+    emit focusChanged();
+}
+
 void StudyCompanion::tick()
 {
+    if (!m_focusDeadline.isValid())
+        return;
     const auto millis = QDateTime::currentDateTimeUtc().msecsTo(m_focusDeadline);
     if (millis > 0) {
         const int seconds = static_cast<int>((millis + 999) / 1000);

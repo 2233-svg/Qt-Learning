@@ -20,6 +20,8 @@ struct KnowledgeBlock {
     int confidence = 0;
     double score = 0;
     int page = 0;
+    qint64 documentId = 0;
+    QString created;
 };
 
 struct KnowledgeImport {
@@ -38,6 +40,10 @@ public:
     ~KnowledgeStore();
     bool open(const QString &path, bool readOnly = false);
     bool ready() const;
+    QVariantList documents(const QString &filter, int offset, bool includeDisabled = true) const;
+    QVariantMap documentPage(qint64 id, int page) const;
+    int documentPageForLine(qint64 id, int line) const;
+    bool setDocumentEnabled(qint64 id, bool enabled);
     QVariantList keywordDocuments(const QString &filter) const;
     std::optional<qsizetype> documentLength(qint64 id) const;
     QVariantMap keywordDocument(qint64 id) const;
@@ -51,7 +57,7 @@ public:
     bool confirmDocumentReviewPages(qint64 id, const QHash<int, QString> &pages);
     bool discardDocumentReview(qint64 id);
     KnowledgeImport learn(const QString &name, const QString &text, int pages = 0,
-                          const QString &sourceHash = {}, bool pdfImagesChecked = false);
+                          const QString &sourceHash = {}, bool pdfImagesChecked = false, qint64 replaces = 0);
     KnowledgeImport learnReviewedDocument(const DocumentImport::Review &review);
     QList<KnowledgeBlock> search(const QString &question, int limit,
                                  const QString &model = {}, const QVector<float> &embedding = {}) const;
@@ -92,7 +98,7 @@ private:
     void close();
     bool removeDocumentReview(qint64 id, bool confirmedOnly);
     KnowledgeImport learnDocument(const QString &name, const QString &text, int pages,
-                                 const QString &sourceHash, bool pdfImagesChecked, qint64 reviewId);
+                                 const QString &sourceHash, bool pdfImagesChecked, qint64 reviewId, qint64 replaces);
     bool addMemoryPatch(const QString &layer, const QString &type, const QString &before,
                         const QString &after, const QString &reason);
     QSqlDatabase m_db;

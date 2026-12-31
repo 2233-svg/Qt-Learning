@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMap>
 #include <QRegularExpression>
 #include <QSet>
 #include <QSqlQuery>
@@ -146,6 +147,7 @@ DataMigration::Result verifyBundle(const QDir &source, const QDir &destination)
     if (manifest.value(QStringLiteral("format")).toString() != Format || files.size() < 3)
         return {false, tr("迁移清单无效，请选择完整的桌宠迁移备份目录。")};
     QSet<QString> seen;
+    QMap<QString, int> assets;
     for (const auto &item : files) {
         const auto entry = item.toObject();
         const auto relative = entry.value(QStringLiteral("path")).toString();
@@ -158,6 +160,8 @@ DataMigration::Result verifyBundle(const QDir &source, const QDir &destination)
         if (!copied || *copied != entry)
             return {false, tr("备份校验未通过，文件缺失、内容不符或无法写入：%1").arg(relative)};
         seen.insert(key);
+        if (key != Chat && key != Knowledge && key != Settings)
+            ++assets[relative.section(u'/', 0, 0)];
     }
     const auto settings = QJsonDocument::fromJson(readLimited(destination.filePath(Settings), 4 * 1024 * 1024)).object();
     if (!seen.contains(Chat) || !seen.contains(Knowledge) || !seen.contains(Settings)
@@ -165,7 +169,18 @@ DataMigration::Result verifyBundle(const QDir &source, const QDir &destination)
         || settings.value(QStringLiteral("format")).toString() != QStringLiteral("StudyCompanion-settings-v1")
         || !validDatabase(destination.filePath(Chat), false) || !validDatabase(destination.filePath(Knowledge), true))
         return {false, tr("备份中的设置或数据库校验失败，当前数据未更换。")};
-    return {true, {}};
+    const auto created = QDateTime::fromString(manifest.value(QStringLiteral("created_at")).toString(), Qt::ISODate);
+    QStringList sections;
+    for (auto item = assets.cbegin(); item != assets.cend(); ++item)
+        sections.append(tr("%1（%2 个文件）").arg(item.key().left(120)).arg(item.value()));
+    const auto timestamp = created.isValid() ? created.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm"))
+        : tr("旧版备份，未记录");
+    const QString assetsSummary = sections.isEmpty() ? QString()
+        : tr("\n其他数据（%1 个文件）\n%2").arg(files.size() - 3)
+            .arg(sections.mid(0, 8).join(QStringLiteral("、"))
+                 + (sections.size() > 8 ? tr("等 %1 项").arg(sections.size()) : QString()));
+    return {true, tr("备份时间  %1\n已校验 %2 个文件，含聊天、知识库和设置。%3")
+        .arg(timestamp).arg(files.size()).arg(assetsSummary)};
 }
 }
 
@@ -227,6 +242,7 @@ DataMigration::Result DataMigration::exportBundle(const QString &data, const QSt
         entries.append(*copied);
     }
     const auto manifest = QJsonDocument(QJsonObject{{QStringLiteral("format"), Format},
+                                                    {QStringLiteral("created_at"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},
                                                     {QStringLiteral("files"), entries}}).toJson(QJsonDocument::Compact);
     if (canceled() || manifest.size() > ManifestLimit || !writeFile(stage.filePath(Manifest), manifest)
         || !QDir().rename(stage.path(), dest.absoluteFilePath()))
@@ -236,25 +252,41 @@ DataMigration::Result DataMigration::exportBundle(const QString &data, const QSt
                       .arg(entries.size()).arg(QDir::toNativeSeparators(dest.absoluteFilePath()))};
 }
 
-DataMigration::Result DataMigration::prepareRestore(const QString &bundle, const QString &data, const Progress &progress)
+DataMigration::RestorePreview DataMigration::previewRestore(const QString &bundle, const QString &data,
+                                                            const Progress &progress)
 {
     const QFileInfo input(bundle), target(data);
     if (bundle.isEmpty() || data.isEmpty() || !input.isDir() || linked(input) || linked(target)
         || inside(input.canonicalFilePath(), target.absoluteFilePath()) || exists(pendingPath(data)))
-        return {false, tr("请选择数据目录之外的迁移备份，并先完成已有的恢复任务。")};
-    QTemporaryDir stage(QDir(target.absolutePath()).filePath(QStringLiteral("StudyCompanion-restore-XXXXXX")));
-    if (!stage.isValid())
-        return {false, tr("无法在数据目录所在磁盘创建恢复暂存目录。")};
+        return {{false, tr("请选择数据目录之外的迁移备份，并先完成已有的恢复任务。")}, {}};
+    auto stage = std::make_shared<QTemporaryDir>(
+        QDir(target.absolutePath()).filePath(QStringLiteral("StudyCompanion-restore-XXXXXX")));
+    if (!stage->isValid())
+        return {{false, tr("无法在数据目录所在磁盘创建恢复暂存目录。")}, {}};
     if (progress)
-        progress(tr("正在逐文件校验迁移备份并准备恢复…"));
-    const QDir destination(stage.path());
-    const auto checked = verifyBundle(QDir(input.canonicalFilePath()), destination);
+        progress(tr("正在逐文件校验迁移备份…"));
+    const auto checked = verifyBundle(QDir(input.canonicalFilePath()), QDir(stage->path()));
     if (!checked.ok)
-        return checked;
-    if (canceled() || !QDir().rename(stage.path(), pendingPath(data)))
+        return {checked, {}};
+    if (canceled())
+        return {{false, tr("已取消迁移校验。")}, {}};
+    return {{true, checked.message + tr("\n备份位置  %1\n恢复前的数据将保存在 %2")
+        .arg(QDir::toNativeSeparators(input.absoluteFilePath()), QDir::toNativeSeparators(previousPath(data)))}, stage};
+}
+
+DataMigration::Result DataMigration::scheduleRestore(const std::shared_ptr<QTemporaryDir> &staging, const QString &data)
+{
+    if (!staging || canceled() || exists(pendingPath(data)) || linked(QFileInfo(data))
+        || !QDir().rename(staging->path(), pendingPath(data)))
         return {false, tr("无法登记恢复任务，当前数据未更换。")};
-    stage.setAutoRemove(false);
-    return {true, tr("备份校验通过。退出并重新打开桌宠即可启用恢复后的数据。")};
+    staging->setAutoRemove(false);
+    return {true, tr("恢复已确认。退出并重新打开桌宠即可启用备份。")};
+}
+
+DataMigration::Result DataMigration::prepareRestore(const QString &bundle, const QString &data, const Progress &progress)
+{
+    const auto preview = previewRestore(bundle, data, progress);
+    return preview.result.ok ? scheduleRestore(preview.staging, data) : preview.result;
 }
 
 DataMigration::Result DataMigration::activateRestore(const QString &data)

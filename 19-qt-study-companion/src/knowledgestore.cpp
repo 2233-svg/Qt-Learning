@@ -206,16 +206,19 @@ KnowledgeBlock blockFromQuery(const QSqlQuery &query)
 {
     return {query.value(0).toLongLong(), query.value(1).toString(), query.value(2).toString(),
             query.value(3).toString(), query.value(4).toString(), query.value(5).toString().split(u'\n', Qt::SkipEmptyParts),
-            query.value(6).toInt(), query.value(7).toInt(), query.value(8).toInt(), 0.0, query.value(15).toInt()};
+            query.value(6).toInt(), query.value(7).toInt(), query.value(8).toInt(), 0.0, query.value(15).toInt(), query.value(16).toLongLong(), query.value(17).toString()};
 }
 
 const QString selectBlocks = QStringLiteral("SELECT b.id,d.name,b.heading,b.excerpt,b.summary,b.keywords,"
     "b.first_line,b.last_line,b.confidence,b.lexical,b.embedding,b.embedding_model,b.digest,"
-    "EXISTS(SELECT 1 FROM conflicts c WHERE c.preferred=b.id),"
-    "EXISTS(SELECT 1 FROM conflicts c WHERE c.preferred IS NOT NULL AND c.preferred!=b.id "
+    "EXISTS(SELECT 1 FROM conflicts c JOIN blocks peer ON peer.id=CASE WHEN c.old_block=b.id THEN c.new_block ELSE c.old_block END "
+    "JOIN documents src ON src.id=peer.document_id WHERE c.preferred=b.id AND peer.active=1 AND src.enabled=1),"
+    "EXISTS(SELECT 1 FROM conflicts c JOIN blocks peer ON peer.id=c.preferred "
+    "JOIN documents src ON src.id=peer.document_id WHERE c.preferred!=b.id AND peer.active=1 AND src.enabled=1 "
     "AND (c.old_block=b.id OR c.new_block=b.id)), "
-    "COALESCE((SELECT page FROM block_pages p WHERE p.block_id=b.id),0) "
+    "COALESCE((SELECT page FROM block_pages p WHERE p.block_id=b.id),0),d.id,d.created "
     "FROM blocks b JOIN documents d ON b.document_id=d.id ");
+constexpr int DocumentSlice = 12000;
 const QString checkedPdfPrefix = QStringLiteral("pdf-images-checked:");
 const QString pagedPrefix = QStringLiteral("paged:");
 }
@@ -263,6 +266,11 @@ bool KnowledgeStore::open(const QString &path, bool readOnly)
         QStringLiteral("CREATE INDEX IF NOT EXISTS blocks_active_recent ON blocks(id DESC) WHERE active=1"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS document_sources(document_id INTEGER PRIMARY KEY REFERENCES documents,"
                        "sha256 TEXT NOT NULL,pages INTEGER NOT NULL)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS document_pages(document_id INTEGER NOT NULL,"
+                       "page INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(document_id,page)) WITHOUT ROWID"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS blocks_document ON blocks(document_id,id)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS document_review_replacements(review_id INTEGER PRIMARY KEY,"
+                       "document_id INTEGER NOT NULL REFERENCES documents)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS block_pages(block_id INTEGER PRIMARY KEY REFERENCES blocks,"
                        "page INTEGER NOT NULL)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS document_reviews(id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -301,6 +309,11 @@ bool KnowledgeStore::open(const QString &path, bool readOnly)
         if (!exec(m_db, sql))
             return false;
     }
+    QSqlQuery columns(m_db);
+    if (!columns.exec(QStringLiteral("SELECT enabled FROM documents LIMIT 0"))
+        && !exec(m_db, QStringLiteral("ALTER TABLE documents ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1"))
+        && !columns.exec(QStringLiteral("SELECT enabled FROM documents LIMIT 0")))
+        return false;
     m_ready = true;
     return true;
 }
@@ -309,12 +322,21 @@ bool KnowledgeStore::ready() const { return m_ready; }
 
 QVariantList KnowledgeStore::keywordDocuments(const QString &filter) const
 {
+    return documents(filter, 0, false);
+}
+
+QVariantList KnowledgeStore::documents(const QString &filter, int offset, bool includeDisabled) const
+{
     QSqlQuery query(m_db);
     QVariantList documents;
-    if (!m_ready || !query.prepare(QStringLiteral("SELECT d.id,d.name,d.created FROM documents d "
-            "WHERE instr(lower(d.name),lower(?))>0 ORDER BY d.id DESC LIMIT 50")))
+    if (!m_ready || !query.prepare(QStringLiteral("SELECT d.id,d.name,d.created,d.enabled,coalesce(s.pages,0) FROM documents d "
+            "LEFT JOIN document_sources s ON s.document_id=d.id "
+            "WHERE instr(lower(d.name),lower(?))>0 AND (d.enabled=1 OR ?) ORDER BY d.id DESC LIMIT ? OFFSET ?")))
         return documents;
-    query.addBindValue(filter.isEmpty() ? QStringLiteral("") : filter);
+    query.addBindValue(filter.isEmpty() ? QStringLiteral("") : filter.left(500));
+    query.addBindValue(includeDisabled);
+    query.addBindValue(includeDisabled ? 13 : 50);
+    query.addBindValue(qMax(0, offset));
     if (query.exec()) {
         while (query.next()) {
             const auto id = query.value(0).toString();
@@ -322,10 +344,128 @@ QVariantList KnowledgeStore::keywordDocuments(const QString &filter) const
             const auto created = QDateTime::fromString(query.value(2).toString(), Qt::ISODateWithMs);
             const auto label = created.isValid() ? name + QStringLiteral(" · ")
                 + created.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : name;
-            documents.append(QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("label"), label}});
+            documents.append(QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("name"), name},
+                {QStringLiteral("label"), label}, {QStringLiteral("enabled"), query.value(3)},
+                {QStringLiteral("pages"), query.value(4)}});
         }
     }
     return documents;
+}
+
+bool KnowledgeStore::setDocumentEnabled(qint64 id, bool enabled)
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || !query.prepare(QStringLiteral("UPDATE documents SET enabled=? WHERE id=?")))
+        return false;
+    query.addBindValue(enabled);
+    query.addBindValue(id);
+    return query.exec() && query.numRowsAffected() == 1;
+}
+
+QVariantMap KnowledgeStore::documentPage(qint64 id, int page) const
+{
+    if (!m_ready || page < 1)
+        return {};
+    QSqlQuery meta(m_db);
+    if (!meta.prepare(QStringLiteral("SELECT d.name,d.enabled,d.created,coalesce(s.pages,0),"
+            "coalesce(s.sha256,''),lower(d.name) LIKE '%.pdf',"
+            "CASE WHEN coalesce(s.pages,0)=0 THEN length(d.original) ELSE 0 END "
+            "FROM documents d LEFT JOIN document_sources s ON s.document_id=d.id WHERE d.id=?")))
+        return {};
+    meta.addBindValue(id);
+    if (!meta.exec() || !meta.next())
+        return {};
+    const int pages = meta.value(3).toInt();
+    const int count = pages > 0 ? pages : qMax(1, (meta.value(6).toInt() + DocumentSlice - 1) / DocumentSlice);
+    if (page > count)
+        return {};
+    const auto hash = meta.value(4).toString();
+    QVariantMap result{{QStringLiteral("id"), QString::number(id)}, {QStringLiteral("name"), meta.value(0)},
+        {QStringLiteral("enabled"), meta.value(1)}, {QStringLiteral("created"), meta.value(2)},
+        {QStringLiteral("page"), page}, {QStringLiteral("pageCount"), count},
+        {QStringLiteral("paged"), pages > 0}, {QStringLiteral("sha256"), hash},
+        {QStringLiteral("pdf"), pages > 0 && !hash.isEmpty() && meta.value(5).toBool()}};
+    meta.finish();
+
+    QSqlQuery body(m_db);
+    QString text;
+    int firstLine = 1;
+    if (pages > 0) {
+        body.prepare(QStringLiteral("SELECT body FROM document_pages WHERE document_id=? AND page=?"));
+        body.addBindValue(id);
+        body.addBindValue(page);
+        if (!body.exec())
+            return {};
+        if (body.next()) {
+            text = body.value(0).toString();
+        } else {
+            body.finish();
+            body.prepare(QStringLiteral("SELECT original FROM documents WHERE id=?"));
+            body.addBindValue(id);
+            if (!body.exec() || !body.next())
+                return {};
+            text = body.value(0).toString().section(u'\f', page - 1, page - 1);
+        }
+    } else {
+        body.prepare(QStringLiteral("SELECT substr(original,?+1,?),?+1-length(replace(substr(original,1,?),char(10),'')) "
+                                     "FROM documents WHERE id=?"));
+        const auto offset = (page - 1) * DocumentSlice;
+        body.addBindValue(offset);
+        body.addBindValue(DocumentSlice);
+        body.addBindValue(offset);
+        body.addBindValue(offset);
+        body.addBindValue(id);
+        if (!body.exec() || !body.next())
+            return {};
+        text = body.value(0).toString();
+        firstLine = body.value(1).toInt();
+    }
+    result.insert(QStringLiteral("text"), text);
+    body.finish();
+    QSqlQuery sources(m_db);
+    sources.prepare(QStringLiteral("SELECT b.heading,b.summary,b.first_line,b.last_line,b.confidence,b.active "
+        "FROM blocks b LEFT JOIN block_pages p ON p.block_id=b.id WHERE b.document_id=? AND "
+        "coalesce(p.page,0)=? AND (?=1 OR (b.last_line>=? AND b.first_line<=?)) ORDER BY b.id"));
+    sources.addBindValue(id);
+    sources.addBindValue(pages > 0 ? page : 0);
+    sources.addBindValue(pages > 0);
+    sources.addBindValue(firstLine);
+    sources.addBindValue(firstLine + text.count(u'\n'));
+    QVariantList blocks;
+    if (!sources.exec())
+        return {};
+    while (sources.next()) {
+        blocks.append(QVariantMap{{QStringLiteral("heading"), sources.value(0)}, {QStringLiteral("summary"), sources.value(1)},
+            {QStringLiteral("firstLine"), sources.value(2)}, {QStringLiteral("lastLine"), sources.value(3)},
+            {QStringLiteral("confidence"), sources.value(4)}, {QStringLiteral("active"), sources.value(5)}});
+    }
+    if (sources.lastError().isValid())
+        return {};
+    result.insert(QStringLiteral("blocks"), blocks);
+    return result;
+}
+
+int KnowledgeStore::documentPageForLine(qint64 id, int line) const
+{
+    if (!m_ready || line <= 1)
+        return 1;
+    QSqlQuery query(m_db);
+    if (!query.prepare(QStringLiteral("SELECT original FROM documents WHERE id=?")))
+        return 1;
+    query.addBindValue(id);
+    if (!query.exec() || !query.next())
+        return 1;
+    const auto text = query.value(0).toString();
+    qsizetype offset = 0;
+    for (int number = 1; number < line; ++number) {
+        const auto newline = text.indexOf(u'\n', offset);
+        if (newline < 0 || newline + 1 >= text.size())
+            break;
+        offset = newline + 1;
+    }
+    const auto end = text.cbegin() + offset;
+    const auto codepoints = offset - std::count_if(text.cbegin(), end, [](QChar ch) { return ch.isLowSurrogate(); });
+    return int(codepoints / DocumentSlice) + 1;
 }
 
 std::optional<qsizetype> KnowledgeStore::documentLength(qint64 id) const
@@ -364,9 +504,9 @@ bool KnowledgeStore::hasDocumentSource(const QString &name, const QString &sha25
 }
 
 KnowledgeImport KnowledgeStore::learn(const QString &name, const QString &text, int pages,
-                                      const QString &sourceHash, bool pdfImagesChecked)
+                                      const QString &sourceHash, bool pdfImagesChecked, qint64 replaces)
 {
-    return learnDocument(name, text, pages, sourceHash, pdfImagesChecked, 0);
+    return learnDocument(name, text, pages, sourceHash, pdfImagesChecked, 0, replaces);
 }
 
 KnowledgeImport KnowledgeStore::learnReviewedDocument(const DocumentImport::Review &review)
@@ -374,11 +514,11 @@ KnowledgeImport KnowledgeStore::learnReviewedDocument(const DocumentImport::Revi
     if (review.id <= 0 || !review.checks.isEmpty())
         return {};
     return learnDocument(review.label, review.pages.join(u'\f'), review.pagesInSource,
-                         review.hash, review.pdfImagesChecked, review.id);
+                         review.hash, review.pdfImagesChecked, review.id, review.replaces);
 }
 
 KnowledgeImport KnowledgeStore::learnDocument(const QString &name, const QString &text, int pages,
-                                              const QString &sourceHash, bool pdfImagesChecked, qint64 reviewId)
+                                              const QString &sourceHash, bool pdfImagesChecked, qint64 reviewId, qint64 replaces)
 {
     if (!m_ready || QThread::currentThread()->isInterruptionRequested())
         return {};
@@ -395,7 +535,7 @@ KnowledgeImport KnowledgeStore::learnDocument(const QString &name, const QString
         return {};
     const bool duplicate = existing.next();
     existing.finish();
-    if (duplicate && reviewId == 0)
+    if (duplicate && reviewId == 0 && !replaces)
         return {true, true};
 
     QList<KnowledgeBlock> blocks;
@@ -442,12 +582,32 @@ KnowledgeImport KnowledgeStore::learnDocument(const QString &name, const QString
         return fail();
     if (!document.numRowsAffected()) {
         document.finish();
+        if (replaces)
+            return fail();
         if (!m_db.commit())
             return fail();
         return {true, true};
     }
     const qint64 source = document.lastInsertId().toLongLong();
     document.finish();
+    if (replaces && !setDocumentEnabled(replaces, false))
+        return fail();
+    if (pages > 0) {
+        QSqlQuery page(m_db);
+        if (!page.prepare(QStringLiteral("INSERT INTO document_pages(document_id,page,body) VALUES(?,?,?)")))
+            return fail();
+        int number = 0;
+        for (const auto slice : QStringView(text).split(u'\f')) {
+            if (QThread::currentThread()->isInterruptionRequested())
+                return fail();
+            page.bindValue(0, source);
+            page.bindValue(1, ++number);
+            page.bindValue(2, slice.isEmpty() ? QStringLiteral("") : slice.toString());
+            if (!page.exec())
+                return fail();
+            page.finish();
+        }
+    }
     if (!sourceHash.isEmpty() && !exec(m_db, QStringLiteral(
             "INSERT INTO document_sources(document_id,sha256,pages) VALUES (?,?,?)"), {source, sourceHash, pages}))
         return fail();
@@ -463,11 +623,11 @@ KnowledgeImport KnowledgeStore::learnDocument(const QString &name, const QString
             "last_line,digest,lexical,created) VALUES (?,?,?,?,?,?,?,?,?,?)"))
         || !located.prepare(QStringLiteral("INSERT INTO block_pages(block_id,page) VALUES (?,?)"))
         || !identical.prepare(QStringLiteral("SELECT 1 FROM blocks WHERE digest IN (?,?) AND excerpt=? "
-                                             "AND document_id!=? AND active=1 LIMIT 1"))
+                                             "AND document_id!=? AND active=1 AND document_id IN (SELECT id FROM documents WHERE enabled=1) LIMIT 1"))
         || !sameTopic.prepare(QStringLiteral("SELECT id,summary,lexical FROM blocks WHERE heading=? AND document_id!=? "
-                                            "AND active=1 ORDER BY id DESC LIMIT 120"))
+                                            "AND active=1 AND document_id IN (SELECT id FROM documents WHERE enabled=1) ORDER BY id DESC LIMIT 120"))
         || !otherTopic.prepare(QStringLiteral("SELECT id,summary,lexical FROM blocks WHERE (heading!=? OR heading IS NULL) "
-                                             "AND document_id!=? AND active=1 ORDER BY id DESC LIMIT ?")))
+                                             "AND document_id!=? AND active=1 AND document_id IN (SELECT id FROM documents WHERE enabled=1) ORDER BY id DESC LIMIT ?")))
         return fail();
     struct Candidate { qint64 id; QString summary; QByteArray lexical; double threshold; };
     QList<Candidate> candidates;
@@ -563,10 +723,11 @@ std::optional<QList<DocumentImport::Review>> KnowledgeStore::documentReviews() c
     QSqlQuery query(m_db);
     query.setForwardOnly(true);
     if (!m_ready || !query.exec(QStringLiteral("SELECT r.id,r.label,r.sha256,r.pages,r.pdf_images_checked,"
-            "p.page_index,p.body,p.reference_text,p.needs_review,s.path,e.text,e.deferred FROM document_reviews r "
+            "p.page_index,p.body,p.reference_text,p.needs_review,s.path,e.text,e.deferred,x.document_id FROM document_reviews r "
             "LEFT JOIN document_review_pages p ON p.review_id=r.id "
             "LEFT JOIN document_review_sources s ON s.review_id=r.id "
             "LEFT JOIN document_review_edits e ON e.review_id=p.review_id AND e.page_index=p.page_index "
+            "LEFT JOIN document_review_replacements x ON x.review_id=r.id "
             "ORDER BY r.id,p.page_index")))
         return std::nullopt;
 
@@ -580,6 +741,7 @@ std::optional<QList<DocumentImport::Review>> KnowledgeStore::documentReviews() c
                             query.value(3).toInt(), {}, query.value(4).toBool(), id, query.value(9).toString()});
         }
         auto &review = reviews.last();
+        review.replaces = query.value(12).toLongLong();
         const int page = query.value(5).toInt();
         if (page != review.pages.size())
             return std::nullopt;
@@ -621,6 +783,9 @@ bool KnowledgeStore::addDocumentReview(const DocumentImport::Review &review)
     const qint64 id = header.lastInsertId().toLongLong();
     header.finish();
     if (!review.sourcePath.isEmpty() && !setDocumentReviewSource(id, review.sourcePath))
+        return fail();
+    if (review.replaces && !exec(m_db, QStringLiteral("INSERT INTO document_review_replacements VALUES(?,?)"),
+                                 {id, review.replaces}))
         return fail();
     auto check = review.checks.cbegin();
     for (int index = 0; index < review.pages.size(); ++index) {
@@ -733,7 +898,8 @@ bool KnowledgeStore::removeDocumentReview(qint64 id, bool confirmedOnly)
     query.finish();
     return exec(m_db, QStringLiteral("DELETE FROM document_review_pages WHERE review_id=?"), {id})
         && exec(m_db, QStringLiteral("DELETE FROM document_review_edits WHERE review_id=?"), {id})
-        && exec(m_db, QStringLiteral("DELETE FROM document_review_sources WHERE review_id=?"), {id});
+        && exec(m_db, QStringLiteral("DELETE FROM document_review_sources WHERE review_id=?"), {id})
+        && exec(m_db, QStringLiteral("DELETE FROM document_review_replacements WHERE review_id=?"), {id});
 }
 
 bool KnowledgeStore::discardDocumentReview(qint64 id)
@@ -785,7 +951,7 @@ QList<KnowledgeBlock> KnowledgeStore::search(const QString &question, int limit,
         QSqlQuery candidates(database);
         candidates.setForwardOnly(true);
         if (candidates.exec(QStringLiteral("SELECT b.id,d.name,b.heading,b.excerpt "
-                "FROM blocks b NOT INDEXED JOIN documents d ON d.id=b.document_id WHERE b.active=1"))) {
+                "FROM blocks b NOT INDEXED JOIN documents d ON d.id=b.document_id WHERE b.active=1 AND d.enabled=1"))) {
             while (!QThread::currentThread()->isInterruptionRequested() && candidates.next()) {
                 if (matchedWeight(candidates, candidates.value(2).toString()) >= 1.0) {
                     candidateIds.append(candidates.value(0).toLongLong());
@@ -801,7 +967,7 @@ QList<KnowledgeBlock> KnowledgeStore::search(const QString &question, int limit,
             database.rollback();
         return {};
     }
-    QString sql = selectBlocks + QStringLiteral("WHERE b.active=1");
+    QString sql = selectBlocks + QStringLiteral("WHERE b.active=1 AND d.enabled=1");
     if (shortlisted)
         sql += QStringLiteral(" AND b.id IN (") + QStringList(candidateIds.size(), QStringLiteral("?")).join(u',') + u')';
     sql += QStringLiteral(" ORDER BY b.id DESC");
@@ -856,14 +1022,12 @@ QVariantList KnowledgeStore::conflicts(const QList<KnowledgeBlock> &related) con
     QString sql = QStringLiteral("SELECT c.id,old.name,a.summary,newer.name,b.summary,a.id,b.id "
         "FROM conflicts c JOIN blocks a ON a.id=c.old_block JOIN blocks b ON b.id=c.new_block "
         "JOIN documents old ON old.id=a.document_id JOIN documents newer ON newer.id=b.document_id "
-        "WHERE c.preferred IS NULL");
+        "WHERE c.preferred IS NULL AND old.enabled=1 AND newer.enabled=1 AND a.active=1 AND b.active=1");
     if (!related.isEmpty()) {
         const QString ids = QStringList(related.size(), QStringLiteral("?")).join(u',');
-        sql += QStringLiteral(" AND c.id=(SELECT max(id) FROM ("
-            "SELECT id FROM conflicts WHERE preferred IS NULL AND old_block IN (%1) UNION ALL "
-            "SELECT id FROM conflicts WHERE preferred IS NULL AND new_block IN (%1)))").arg(ids);
+        sql += QStringLiteral(" AND (c.old_block IN (%1) OR c.new_block IN (%1))").arg(ids);
     }
-    if (!m_ready || !query.prepare(sql + QStringLiteral(" ORDER BY c.id DESC")))
+    if (!m_ready || !query.prepare(sql + (related.isEmpty() ? QStringLiteral(" ORDER BY c.id DESC") : QStringLiteral(" ORDER BY c.id DESC LIMIT 1"))))
         return {};
     for (int side = 0; side < 2; ++side) {
         for (const auto &block : related)
@@ -882,7 +1046,10 @@ QVariantList KnowledgeStore::conflicts(const QList<KnowledgeBlock> &related) con
 int KnowledgeStore::pendingConflictCount() const
 {
     QSqlQuery query(m_db);
-    return m_ready && query.exec(QStringLiteral("SELECT count(*) FROM conflicts WHERE preferred IS NULL")) && query.next()
+    return m_ready && query.exec(QStringLiteral("SELECT count(*) FROM conflicts c "
+        "JOIN blocks a ON a.id=c.old_block JOIN blocks b ON b.id=c.new_block "
+        "JOIN documents old ON old.id=a.document_id JOIN documents newer ON newer.id=b.document_id "
+        "WHERE c.preferred IS NULL AND old.enabled=1 AND newer.enabled=1 AND a.active=1 AND b.active=1")) && query.next()
         ? query.value(0).toInt() : 0;
 }
 
@@ -892,7 +1059,7 @@ QList<KnowledgeBlock> KnowledgeStore::recentBlocks(int limit) const
     if (!m_ready)
         return blocks;
     QSqlQuery query(m_db);
-    query.prepare(selectBlocks + QStringLiteral("WHERE b.active=1 ORDER BY b.id DESC LIMIT ?"));
+    query.prepare(selectBlocks + QStringLiteral("WHERE b.active=1 AND d.enabled=1 ORDER BY b.id DESC LIMIT ?"));
     query.addBindValue(limit);
     if (query.exec()) {
         while (query.next())
@@ -1295,12 +1462,12 @@ QVariantMap KnowledgeStore::growth() const
     if (!m_ready)
         return data;
     QSqlQuery query(m_db);
-    if (query.exec(QStringLiteral("SELECT count(*) FROM documents")) && query.next())
+    if (query.exec(QStringLiteral("SELECT count(*) FROM documents WHERE enabled=1")) && query.next())
         data.insert(QStringLiteral("documents"), query.value(0));
-    if (query.exec(QStringLiteral("SELECT count(*) FROM blocks WHERE active=1")) && query.next())
+    if (query.exec(QStringLiteral("SELECT count(*) FROM blocks WHERE active=1 AND document_id IN (SELECT id FROM documents WHERE enabled=1)")) && query.next())
         data.insert(QStringLiteral("blocks"), query.value(0));
     QStringList topics, recent, events;
-    if (query.exec(QStringLiteral("SELECT heading FROM blocks WHERE active=1 GROUP BY heading ORDER BY max(id) DESC LIMIT 12"))) {
+    if (query.exec(QStringLiteral("SELECT heading FROM blocks WHERE active=1 AND document_id IN (SELECT id FROM documents WHERE enabled=1) GROUP BY heading ORDER BY max(id) DESC LIMIT 12"))) {
         while (query.next())
             topics.append(query.value(0).toString());
     }
@@ -1341,6 +1508,7 @@ std::optional<QList<KnowledgeBlock>> KnowledgeStore::needsEmbedding(const QStrin
         return std::nullopt;
     QSqlQuery query(m_db);
     if (!query.prepare(QStringLiteral("SELECT id,heading,excerpt FROM blocks WHERE active=1 "
+                                      "AND document_id IN (SELECT id FROM documents WHERE enabled=1) "
                                       "AND (embedding_model IS NULL OR embedding_model!=?) ORDER BY id LIMIT 8")))
         return std::nullopt;
     query.addBindValue(model);

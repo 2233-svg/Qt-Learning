@@ -42,6 +42,7 @@ Item {
                     readonly property int minutes: Math.floor(focusWindow.displaySeconds / 60)
                     readonly property int seconds: focusWindow.displaySeconds % 60
                     text: String(minutes).padStart(2, "0") + ":" + String(seconds).padStart(2, "0")
+                        + (focusWindow.companion.focusPaused ? "  已暂停" : "")
                     color: Theme.lightText
                     font.pixelSize: 37
                     font.weight: Font.DemiBold
@@ -129,6 +130,11 @@ Item {
                 onClicked: focusWindow.reviewRequested()
             }
             Item { Layout.fillWidth: true }
+            PaperButton {
+                visible: focusWindow.activeSession
+                text: focusWindow.companion.focusPaused ? "继续" : "暂停"
+                onClicked: focusWindow.companion.toggleFocusPause()
+            }
             PaperButton {
                 objectName: "focusStartStop"
                 primary: true
