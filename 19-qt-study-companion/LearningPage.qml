@@ -9,6 +9,7 @@ ScrollView {
     id: root
     required property StudyCompanion companion
     property string learningNotice: ""
+    property var idleReview: ({})
     property string answer: ""
     property var evidence: []
     property int section: 0
@@ -58,6 +59,20 @@ ScrollView {
     function showPending() {
         sectionTabs.currentIndex = 1
         Qt.callLater(function() { sectionTabs.forceActiveFocus() })
+    }
+
+    function showIdleReview(review) {
+        sectionTabs.currentIndex = 0
+        idleReview = review
+        Qt.callLater(function() {
+            if (idleReviewCard.visible) {
+                const flickable = root.contentItem
+                const target = idleReviewCard.mapToItem(flickable.contentItem, 0, 0)
+                flickable.contentY = Math.max(0, Math.min(target.y - Theme.space8,
+                    flickable.contentHeight - flickable.height))
+                dismissIdleReview.forceActiveFocus()
+            }
+        })
     }
 
     function refreshLibrary() {
@@ -119,6 +134,7 @@ ScrollView {
     Connections {
         target: root.companion
         function onCharacterChanged() {
+            root.idleReview = ({})
             root.answer = ""
             root.evidence = []
             root.evidenceVisible = false
@@ -256,6 +272,63 @@ ScrollView {
             PaperTab { text: "待确认" }
             PaperTab { text: "成长与测验" }
             PaperTab { text: "偏好与记忆" }
+        }
+
+        Card {
+            id: idleReviewCard
+            visible: root.section === 0 && root.idleReview.title !== undefined
+            ColumnLayout {
+                width: parent.width
+                CardTitle { text: qsTr("桌宠学习建议") }
+                Wrapped { text: root.idleReview.title || "" }
+                PaperNotice {
+                    Layout.fillWidth: true
+                    text: root.idleReview.source || ""
+                }
+                Wrapped {
+                    visible: text.length > 0
+                    text: root.idleReview.reason || ""
+                }
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(240, idleReviewBody.contentHeight + 2 * Theme.space12)
+                    visible: idleReviewBody.text.length > 0
+                    contentWidth: availableWidth
+                    clip: true
+                    ScrollBar.vertical: PaperScrollBar {}
+                    DocumentInput {
+                        id: idleReviewBody
+                        text: root.idleReview.body || ""
+                        readOnly: true
+                        Accessible.name: qsTr("学习建议依据")
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    PaperButton {
+                        text: qsTr("查看来源页")
+                        visible: !!root.idleReview.documentId
+                        enabled: !root.companion.documentPreview.loading
+                        onClicked: root.openEvidencePage(root.idleReview.documentId, root.idleReview.page
+                            || root.companion.libraryPageForLine(root.idleReview.documentId, root.idleReview.line || 1))
+                    }
+                    PaperButton {
+                        text: qsTr("重新查知识库")
+                        visible: !!root.idleReview.query
+                        enabled: !root.companion.chatBlocked
+                        onClicked: {
+                            searchField.text = root.idleReview.query
+                            root.search()
+                            root.showEvidence(null, [])
+                        }
+                    }
+                    PaperButton {
+                        id: dismissIdleReview
+                        text: qsTr("收起")
+                        onClicked: root.idleReview = ({})
+                    }
+                }
+            }
         }
 
         Card {
@@ -587,6 +660,10 @@ ScrollView {
             readonly property var batch: pending.length
                 ? root.companion.documentReviewBatch(draftId, pending[batchStart], batchSize) : []
             readonly property var selectedPages: batch.filter(entry => !isDeferred(entry))
+            readonly property var aiResult: root.companion.aiProofreading.draft === draftId
+                ? root.companion.aiProofreading : ({})
+            readonly property var suggestedPages: selectedPages.map(entry => entry.page)
+                .filter(page => (aiResult.pages?.[String(page)]?.changes || []).length > 0)
             readonly property bool usable: !root.companion.busy && pending.length > 0
                 && !(root.companion.documentPreview.loading && root.companion.documentPreview.retrying)
 
@@ -661,6 +738,54 @@ ScrollView {
                     startPage = next
                     notice = ""
                 }
+            }
+
+            function startAiReview(id, pages, images, destination) {
+                notice = ""
+                if (!root.companion.startAiProofreading(id, pages, images, destination))
+                    notice = "无法开始 AI 复核。请检查模型设置和当前草稿，然后重试。"
+            }
+
+            function requestAiReview(pages) {
+                if (root.companion.modelDestinationLocal) {
+                    startAiReview(draftId, pages, visualReview.checked, "")
+                } else {
+                    approveAiReview.draft = draftId
+                    approveAiReview.pages = pages
+                    approveAiReview.images = visualReview.checked
+                    approveAiReview.destination = root.companion.modelDestination
+                    approveAiReview.open()
+                }
+            }
+
+            function applyAiSuggestions(pages) {
+                const previous = edits
+                const updated = Object.assign({}, edits)
+                for (const page of pages)
+                    delete updated[page]
+                edits = updated
+                notice = root.companion.applyAiProofreading(draftId, pages)
+                if (notice.length)
+                    edits = previous
+            }
+
+            PaperDialog {
+                id: approveAiReview
+                title: "将本批资料发送给配置的模型？"
+                acceptLabel: "发送并复核"
+                implicitHeight: 260
+                property string draft
+                property var pages: []
+                property bool images: false
+                property string destination
+                contentItem: Label {
+                    text: "将向以下地址发送所选 " + approveAiReview.pages.length + " 页的 OCR 文字及已有 PDF 文字层"
+                        + (approveAiReview.images ? "，并逐页发送 PDF 原页图像。" : "。") + "\n\n" + approveAiReview.destination
+                    textFormat: Text.PlainText
+                    color: Theme.ink
+                    wrapMode: Text.WrapAnywhere
+                }
+                onAccepted: reviewCard.startAiReview(draft, pages, images, destination)
             }
 
             FileDialog {
@@ -763,6 +888,40 @@ ScrollView {
                 }
                 Flow {
                     Layout.fillWidth: true
+                    spacing: Theme.space8
+                    visible: reviewCard.pending.length > 0
+                    PaperButton {
+                        objectName: "startAiReview"
+                        text: "AI 复核本批"
+                        enabled: reviewCard.usable && root.companion.configured && reviewCard.selectedPages.length > 0
+                        onClicked: reviewCard.requestAiReview(reviewCard.selectedPages.map(entry => entry.page))
+                    }
+                    PaperCheck {
+                        id: visualReview
+                        visible: !!root.review.pdf
+                        enabled: reviewCard.usable
+                        text: "用 PDF 原页核对（需视觉模型）"
+                    }
+                    PaperButton {
+                        text: "采用本批 " + reviewCard.suggestedPages.length + " 页的 AI 建议"
+                        visible: reviewCard.suggestedPages.length > 0
+                        enabled: reviewCard.usable
+                        onClicked: reviewCard.applyAiSuggestions(reviewCard.suggestedPages)
+                    }
+                    PaperButton {
+                        text: "取消 AI 复核"
+                        visible: !!reviewCard.aiResult.running
+                        onClicked: root.companion.cancelAiProofreading()
+                    }
+                }
+                PaperNotice {
+                    Layout.fillWidth: true
+                    visible: text.length > 0
+                    text: reviewCard.aiResult.status || ""
+                    stateName: reviewCard.aiResult.running ? "busy" : "neutral"
+                }
+                Flow {
+                    Layout.fillWidth: true
                     visible: reviewCard.pending.length > 0
                     spacing: Theme.space8
                     PaperButton {
@@ -833,6 +992,9 @@ ScrollView {
                                 objectName: "ocrReviewPage" + modelData.page
                                 required property var modelData
                                 property bool showReference: false
+                                property bool showAiChanges: false
+                                readonly property var aiPage: reviewCard.aiResult.pages?.[String(modelData.page)] || ({})
+                                readonly property var aiChanges: aiPage.changes || []
                                 readonly property bool matchingPreview: root.companion.documentPreview.id === reviewCard.draftId
                                     && root.companion.documentPreview.page === modelData.page
                                 readonly property var pagePreview: matchingPreview ? root.companion.documentPreview : ({})
@@ -904,6 +1066,33 @@ ScrollView {
                                         text: reviewEntry.modelData.selectableText || ""
                                         Accessible.name: "第 " + reviewEntry.modelData.page + " 页的 PDF 原文字层"
                                         readOnly: true
+                                    }
+                                    PaperNotice {
+                                        Layout.fillWidth: true
+                                        visible: text.length > 0
+                                        text: reviewEntry.aiPage.status || ""
+                                    }
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        spacing: Theme.space8
+                                        visible: reviewEntry.aiChanges.length > 0
+                                        PaperButton {
+                                            text: reviewEntry.showAiChanges ? "收起 AI 建议" : "查看 AI 建议"
+                                            onClicked: reviewEntry.showAiChanges = !reviewEntry.showAiChanges
+                                        }
+                                        PaperButton {
+                                            text: "采用本页建议"
+                                            enabled: reviewCard.usable && !reviewCard.isDeferred(reviewEntry.modelData)
+                                            onClicked: reviewCard.applyAiSuggestions([reviewEntry.modelData.page])
+                                        }
+                                    }
+                                    Repeater {
+                                        model: reviewEntry.showAiChanges ? reviewEntry.aiChanges : []
+                                        delegate: Wrapped {
+                                            required property var modelData
+                                            Layout.fillWidth: true
+                                            text: "原文  " + modelData.before + "\n建议  " + (modelData.after || "（移除此片段）")
+                                        }
                                     }
                                     GridLayout {
                                         id: comparison

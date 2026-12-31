@@ -4,34 +4,19 @@
 
 ## Windows 构建
 
-已安装的桌宠位于本目录的 `out/install/bin/StudyCompanion.exe`。运行时请保留整个 `out/install` 目录。
+在新电脑克隆仓库并切到所需分支后，进入 `19-qt-study-companion` 运行：
 
-分发时把完整安装目录压缩成 ZIP。收件人解压后运行 `bin/StudyCompanion.exe`，在主面板的「工具与设置 → 角色」里选择随包发布的模型。Qt 运行库、角色网格和贴图都放在安装目录中。聊天使用收件人自己配置的 API Key。
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\reconfigure_cmake.ps1 -Run
+```
+
+源码构建需要 Windows x64、Git LFS、Visual Studio 2022/2026 的「使用 C++ 的桌面开发」工作负载，以及含 Qt Quick 3D 和 Qt WebEngine 的 Qt 6.5+ MSVC x64 Kit。脚本会检测当前 Visual Studio 和 CMake，查找 `QT_ROOT_DIR`、`CMAKE_PREFIX_PATH`、本地 `qt-kit.txt` 及各盘的标准 Qt 安装目录。自定义 Qt 目录可通过 `-QtRoot` 指定。首次构建需联网取回 Git LFS 文件和固定版本的运行组件。
+
+换盘符或者 Visual Studio 版本后再次运行同一脚本即可刷新缓存。默认构建 Release，安装到 `out/install`。用 `-Install` 可只构建并安装，用 `-Build` 可只构建。
+
+无需编译时，在仓库的 GitHub Actions 打开对应分支的一次成功运行，下载 `StudyCompanion-windows-x64` 工件并解开其中的 ZIP。将完整安装包解压到克隆后的 `19-qt-study-companion/out/install`，双击 `bin/StudyCompanion.exe`。这样 Agent 会自动找到源码，个人数据会写到项目的 `data/`。安装包内有预设模型、原声、PDF 处理、离线语义模型和 C++ 练习台。
 
 发布包保留模型自带的说明。部分模型的说明写明「请勿二次配布」，分享含这些模型的发布包前，请确认已取得再分发许可。
-
-重新构建需要带 C++ 工作负载的 Visual Studio、CMake 3.24+ 和同架构的 Qt 6.5+ Desktop Kit（Qt Quick、Qt Quick 3D、Qt Quick Controls、Qt Network 和 Qt Widgets）。可用 Visual Studio 或 Qt Creator 打开本目录。Windows 下，CMake 的常规搜索找不到 Qt 时，会先查看本目录 `qt-kit.txt` 第一行的 Qt Kit 路径，再尝试仓库的 Qt 配置。编译后会把当前配置的 Qt DLL、插件和 QML 模块部署到 exe 旁。
-
-在本项目目录运行：
-
-```powershell
-cmake -S . -B out/build/package -A x64
-cmake --build out/build/package --config Release
-$installPath = Join-Path (Get-Location).Path 'out/install'
-cmake --install out/build/package --config Release --prefix $installPath
-& .\out\install\bin\StudyCompanion.exe
-```
-
-换电脑重新构建时，在 `qt-kit.txt` 写入该电脑上的 Qt Kit 路径，也可以通过 `-DCMAKE_PREFIX_PATH` 指定。
-
-同一份项目在不同电脑或不同盘符之间切换后，可在项目目录运行下面的脚本。它会识别当前安装的 Visual Studio，使用该实例自带的 CMake，并刷新本机的构建缓存。加上 `-Build` 可在配置完成后立即编译。
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\tools\reconfigure_cmake.ps1
-powershell -ExecutionPolicy Bypass -File .\tools\reconfigure_cmake.ps1 -Build -Configuration Release
-```
-
-若电脑装有多个 Visual Studio，脚本默认选 CMake 支持的最高已安装版本，也可用 `-Generator "Visual Studio 17 2022"` 指定生成器。Qt Kit 仍从本机 `qt-kit.txt` 读取。
 
 ## 3D 角色和 PMX 导入
 
@@ -52,7 +37,7 @@ python tools/prepare_avatar.py --pmx "assets/local-model/pmx/德蕾琪娜.pmx" -
 
 默认读取 `assets/local-model/avatar`。构建和安装会把模型放到 exe 旁的 `avatars/dracaene`。模型转换到其他目录时，用 `STUDY_COMPANION_AVATAR_DIR` 指定路径。`assets/local-model/presets` 有 `presets.json` 时，构建和安装会一并复制该目录。可用 `python tools/prepare_presets.py <已解压模型目录> assets/local-model/presets <balsam路径>` 生成预设。
 
-源代码构建需要 Python 和 Pillow 才能通过界面转换新的 PMX。制作可独立分发的版本时，可以将 `prepare_avatar.py` 与 `OfficialRampMaterial.qml`、`official-ramp.frag` 用 PyInstaller 打包成 `prepare-avatar`，然后通过 `STUDY_COMPANION_PMX_RUNTIME` 将该程序的完整输出目录安装到发布包。现成预设直接加载转换好的文件。
+Windows x64 安装包包含 PMX 转换用的嵌入式 Python、Pillow 和 Qt Balsam。现成预设直接加载转换好的文件。已有定制转换包时，也可通过 `STUDY_COMPANION_PMX_RUNTIME` 指定。
 
 ## 接入模型
 
@@ -80,7 +65,7 @@ python tools/prepare_avatar.py --pmx "assets/local-model/pmx/德蕾琪娜.pmx" -
 
 Windows 版把界面填写的 Key 保存在当前 Windows 用户的本机凭据管理器中，并按接口地址分别保存。重启后可直接使用。在「模型设置」勾选「移除此地址的 Key」并保存即可删除该凭据。临时启动时也可通过 `STUDY_COMPANION_API_KEY` 环境变量为当前进程提供 Key。
 
-模型名称、地址、角色设定和桌宠选项保存在普通本机设置中。对话记录与模型上下文保存在项目目录的 `data/studycompanion.sqlite3`，找不到项目目录时回退到应用本地数据目录。旧版本的本机设置会在首次启动时自动迁移，可导出 Markdown 或文本。上下文页展示最近一次请求实际发送的系统设定和对话消息。Token 页显示接口返回的精确用量，服务未返回用量时标注为估算，并按角色累计输入和输出。`.env`、密钥文件、本地数据库和本地构建产物由 Git 忽略。请通过「模型设置」输入 Key。
+模型名称、地址、角色设定和桌宠选项保存在项目的 `data/studycompanion.ini`。旧版注册表设置会在首次运行时复制到这里。对话记录与模型上下文保存在项目目录的 `data/studycompanion.sqlite3`，找不到项目目录时回退到应用本地数据目录。旧版本的本机设置会在首次启动时自动迁移，可导出 Markdown 或文本。上下文页展示最近一次请求实际发送的系统设定和对话消息。Token 页显示接口返回的精确用量，服务未返回用量时标注为估算，并按角色累计输入和输出。`.env`、密钥文件、本地数据库和本地构建产物由 Git 忽略。请通过「模型设置」输入 Key。
 
 可在本项目目录运行 `python tools/check_git_secrets.py` 扫描将纳入版本控制的本地文件，或追加 `history` 扫描本机已有提交。运行 `python tools/check_git_secrets.py install` 安装本地 `pre-push` 检查。它会检查即将推送的提交中的本项目文件，识别常见密钥格式、私密文件名和本项目在 Windows 凭据管理器中保存的 Key，发现匹配时只报告文件名。
 
@@ -110,7 +95,7 @@ Windows 版把界面填写的 Key 保存在当前 Windows 用户的本机凭据�
 
 在新电脑用同一入口点「恢复迁移备份」。校验通过后退出并重新打开桌宠，恢复将在数据库打开前生效。现有数据保存在原 `data` 目录旁的 `data.before-migration`，后续恢复会为已有的保留目录加上时间后缀。导出或恢复前请结束外部训练及对 `data` 的写入。
 
-聊天窗口的「Agent 工作台 → 备份与迁移」可以导出和导入设置，包含长期记忆、角色设定、模型地址和偏好。导入设置后重新打开桌宠。API Key 和 Codex 登录需要在每台电脑上分别配置。
+聊天窗口的「Agent 工作台 → 备份与迁移」可以导出和导入设置，包含长期记忆、角色设定、模型地址和偏好。导入设置后重新打开桌宠。API Key 和 Codex 登录需要在每台电脑上分别配置。个人数据库、导入素材、Agent 会话和 IDE 数据由 Git 忽略，从另一台电脑恢复时使用迁移备份。
 
 「备份聊天数据库」生成可独立复制的 SQLite 快照。「恢复聊天数据库」会先验证所选快照并备份当前记录，再一次性载入。支持缺少思考过程字段的旧版聊天数据库。项目的 `data/studycompanion.sqlite3`、`data/backups` 和个人素材都由 Git 忽略。换电脑时通过自己使用的私有存储转移 `data`，或者在退出桌宠后复制整个目录。
 
@@ -159,6 +144,16 @@ Windows 64 位版在构建时下载并校验官方 Codex 运行包，并将 `cod
 说「训练音色」，或在「工具 → 音色训练」点击「准备音色训练」，会把当前角色的原声解码为 WAV，在项目的 `data/voice-training` 生成 `dataset.list` 和 GPT-SoVITS 示例配置，独立运行时使用应用本地数据目录。点击「打开 GPT-SoVITS 训练器」会准备官方 Windows 整合包，将角色数据整理到训练器中并启动 WebUI，训练清单会预先填入。WebUI 的 `1-GPT-SoVITS-TTS` 页先运行 `1A` 的训练集格式化，再在 `1B` 依次执行 SoVITS 和 GPT 训练。整合包和训练结果保存在项目的 `data/gpt-sovits`，独立运行时保存在应用本地数据目录。首次启动时会迁移旧版程序旁已有的训练器。训练目录由 Git 忽略。首次准备需要联网下载约 6.8 GB 整合包，目标磁盘需留出约 12 GB 空间。GPT-SoVITS v3 LoRA 官方建议至少 8 GB 显存，因此这台 4 GB 显存的 RTX 3050 Laptop 可准备数据和打开 WebUI，GPU 微调需在显存更大的电脑完成。六条包含铃/哲分支占位符的台词会从训练集排除，避免把未实际说出的文字当成标签。
 
 提问后，角色会歪头思考，头顶提示会显示「正在思考」或「正在整理回答」。模型可在答复中提供一句给用户看的答题要点，桌宠会把它短暂显示在头顶。模型判断解答正确、部分正确、需要纠正或还需确认时，角色会配合不同的表情和动作。普通提问使用自然的回答动作。
+
+## C++ 练习台
+
+主面板选择「C++ 练习 → 打开 C++ 练习台」，在文件树里打开 `main.cpp`。工作台提供文件管理、终端、语法高亮、诊断、补全、代码跳转和断点调试。编译用 Ctrl+Shift+B，运行在命令面板（Ctrl+Shift+P）选择「Tasks: Run Test Task」，调试用 F5。已有的多文件项目也可用工作台的文件菜单打开。
+
+第一次打开会在项目的 `data/cpp-practice` 创建一个 CMake 练习项目，IDE 设置和自己安装的扩展保存在 `data/cpp-ide`。独立运行时使用应用数据目录下的同名文件夹。两处数据都随整机备份导出，Git 默认忽略。编译缓存保存在当前 Windows 用户目录，换盘符时会重新生成。
+
+编辑器服务只绑定本机回环地址，桌宠在内嵌窗口中自动完成本次会话认证。切回其他页面时工作台继续运行，点「关闭编辑器…」或退出桌宠会结束编辑器和它启动的任务。集成终端和运行的程序具有当前 Windows 用户的权限。
+
+Windows x64 版在构建时校验并部署完整的 code-server 和 WinLibs，包含 GCC、clangd、CMake、Ninja 和 GDB，并附带三个扩展。安装后练习可离线运行，无需另外安装 VS Code、编译器或插件。选择不构建该功能时可传入 `-DSTUDY_COMPANION_CPP_IDE=OFF`，有现成的上游压缩包时可通过 `-DSTUDY_COMPANION_IDE_DOWNLOAD_CACHE=目录` 复用。源代码和许可证入口列在运行包内的 `THIRD-PARTY-SOURCES.txt`。 [code-server](https://github.com/coder/code-server/releases/tag/v4.151.0) · [WinLibs](https://github.com/brechtsanders/winlibs_mingw/releases/tag/16.2.0posix-23.1.3-14.0.0-ucrt-r3) · [clangd](https://github.com/clangd/vscode-clangd) · [CMake Tools](https://github.com/microsoft/vscode-cmake-tools) · [Eclipse CDT GDB](https://github.com/eclipse-cdt-cloud/cdt-gdb-vscode)
 
 ## 专注和角色素材
 

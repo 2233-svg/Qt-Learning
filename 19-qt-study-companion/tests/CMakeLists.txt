@@ -30,7 +30,8 @@ endif()
 add_test(NAME knowledge_store COMMAND knowledge_store_test -o knowledge_store.txt,txt)
 
 qt_add_executable(document_import_test document_import_test.cpp ../src/documentimport.cpp
-    ../src/documentarchive.cpp ../src/documentocr.cpp ../src/knowledgestore.cpp ../src/officedocument.cpp)
+    ../src/documentarchive.cpp ../src/documentocr.cpp ../src/knowledgestore.cpp ../src/officedocument.cpp
+    ../src/ocrproofreading.cpp)
 target_include_directories(document_import_test PRIVATE ../src)
 target_compile_features(document_import_test PRIVATE cxx_std_17)
 target_link_libraries(document_import_test PRIVATE Qt6::Gui Qt6::Sql Qt6::Test)

@@ -81,7 +81,9 @@ QString AvatarImporter::start(const QUrl &file)
     QString program = tools.filePath(QStringLiteral("prepare-avatar") + suffix);
     QStringList arguments;
     if (!QFileInfo(program).isExecutable()) {
-        program = QStandardPaths::findExecutable(QStringLiteral("python3"));
+        program = tools.filePath(QStringLiteral("python/python") + suffix);
+        if (!QFileInfo(program).isExecutable())
+            program = QStandardPaths::findExecutable(QStringLiteral("python3"));
         if (program.isEmpty())
             program = QStandardPaths::findExecutable(QStringLiteral("python"));
         const auto script = tools.filePath(QStringLiteral("prepare_avatar.py"));

@@ -130,6 +130,7 @@ Window {
         case "agent": openPanel(2); break
         case "focus": openFocus(); break
         case "voice": openPanel(4, 2); break
+        case "chat-reasoning": openPanel(0); chat.showReplyReasoning(); break
         default: openPanel(0); break
         }
     }
@@ -242,8 +243,13 @@ Window {
     ReplyBubble {
         anchorWindow: pet
         companion: pet.companion
-        suspended: pointer.dragging || pet.menuVisible || chat.visible
+        suspended: pointer.dragging || pet.menuVisible
+        panelVisible: chat.visible
         onOpenRequested: target => pet.openFeedback(target)
+        onReviewRequested: review => {
+            pet.placePanel(chat)
+            chat.showIdleReview(review)
+        }
     }
 
     Timer {

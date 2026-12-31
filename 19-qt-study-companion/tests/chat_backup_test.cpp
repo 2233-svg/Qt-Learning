@@ -63,6 +63,7 @@ private slots:
     void opensOlderLiveDatabase();
     void damagedBackupPreservesChat();
     void appendsAndPagesWithoutRewriting();
+    void selectsStaleCompletedTurnsForReview();
     void migratesBetweenDirectoriesAndRejectsDamage();
 };
 
@@ -228,6 +229,36 @@ void ChatBackupTest::appendsAndPagesWithoutRewriting()
     QVERIFY(ChatHistory::page(live.database, QStringLiteral("pet"), 80)->entries.isEmpty());
 }
 
+void ChatBackupTest::selectsStaleCompletedTurnsForReview()
+{
+    QTemporaryDir directory;
+    TestDatabase live(directory.filePath(QStringLiteral("review-chat.sqlite3")));
+    QVERIFY(live.database.open());
+    QSqlQuery query(live.database);
+    createSchema(query, QStringLiteral("reasoning TEXT NOT NULL,"));
+    const auto now = QDateTime::currentDateTimeUtc();
+    const auto time = [&now](int days) { return now.addDays(days).toString(Qt::ISODate); };
+    const auto message = [&time](const QString &kind, const QString &text, int days) {
+        return QVariantMap{{QStringLiteral("kind"), kind}, {QStringLiteral("text"), text},
+            {QStringLiteral("time"), time(days)}};
+    };
+    const auto user = QStringLiteral("user");
+    const auto assistant = QStringLiteral("assistant");
+    QVERIFY(ChatHistory::save(live.database, QStringLiteral("pet"), {
+        message(user, QStringLiteral("What is an index?"), -14),
+        message(assistant, QStringLiteral("An older explanation."), -14),
+        message(user, QStringLiteral("How does WAL work?"), -13),
+        message(assistant, QStringLiteral("A log records changes before checkpointing."), -13),
+        message(user, QStringLiteral("What is an index？"), -1),
+        message(assistant, QStringLiteral("A newer explanation."), -1),
+        message(user, QStringLiteral("What happens when a request is canceled?"), -1)}, {}, {}));
+    const auto turns = ChatHistory::reviewTurns(live.database, QStringLiteral("pet"), now.addDays(-7));
+    QCOMPARE(turns.size(), 1);
+    QCOMPARE(turns.first().question, QStringLiteral("How does WAL work?"));
+    QCOMPARE(turns.first().answer, QStringLiteral("A log records changes before checkpointing."));
+    QVERIFY(ChatHistory::reviewTurns(live.database, QStringLiteral("another-character"), now).isEmpty());
+}
+
 void ChatBackupTest::migratesBetweenDirectoriesAndRejectsDamage()
 {
     QTemporaryDir isolated;
@@ -240,6 +271,13 @@ void ChatBackupTest::migratesBetweenDirectoriesAndRejectsDamage()
     const QDir target(destination.filePath(QStringLiteral("新电脑/data")));
     QVERIFY(QDir().mkpath(source.filePath(QStringLiteral("avatars/角色"))));
     QVERIFY(QDir().mkpath(source.filePath(QStringLiteral("backups"))));
+    const auto ideSettings = QStringLiteral("cpp-ide/profile/User/settings.json");
+    const auto ideExtension = QStringLiteral("cpp-ide/extensions/local.sample/package.json");
+    const auto ideLog = QStringLiteral("cpp-ide/profile/logs/editor.log");
+    const auto exercise = QStringLiteral("cpp-practice/main.cpp");
+    const auto privateSettings = QStringLiteral("studycompanion.ini");
+    for (const auto &relative : {ideSettings, ideExtension, ideLog, exercise})
+        QVERIFY(QDir().mkpath(QFileInfo(source.filePath(relative)).absolutePath()));
     QVERIFY(QDir().mkpath(target.path()));
     const auto write = [](const QString &path, const QByteArray &bytes) {
         QFile file(path);
@@ -249,6 +287,11 @@ void ChatBackupTest::migratesBetweenDirectoriesAndRejectsDamage()
     const auto fixture = QByteArray("\0\1\2", 3);
     QVERIFY(write(source.filePath(QStringLiteral("avatars/角色/test.bin")), fixture));
     QVERIFY(write(source.filePath(QStringLiteral("backups/earlier.txt")), "exclude"));
+    QVERIFY(write(source.filePath(ideSettings), R"({"editor.tabSize": 4})"));
+    QVERIFY(write(source.filePath(ideExtension), R"({"name": "sample"})"));
+    QVERIFY(write(source.filePath(ideLog), "local log"));
+    QVERIFY(write(source.filePath(exercise), "int main() {}"));
+    QVERIFY(write(source.filePath(privateSettings), "[voice]\nlastSource=C:/private/recordings\n"));
     QVERIFY(write(target.filePath(QStringLiteral("old.txt")), "preserve"));
     TestDatabase conversation(chat);
     QVERIFY(conversation.database.open());
@@ -273,6 +316,9 @@ void ChatBackupTest::migratesBetweenDirectoriesAndRejectsDamage()
     QVERIFY2(exported.ok, qPrintable(exported.message));
     const QDir backup(bundle);
     QVERIFY(!QFile::exists(backup.filePath(QStringLiteral("backups/earlier.txt"))));
+    QVERIFY(!QFile::exists(backup.filePath(ideLog)));
+    QVERIFY(!QFile::exists(backup.filePath(privateSettings)));
+    QCOMPARE(contents(backup.filePath(QStringLiteral("migration-settings.json"))), settings);
     const QString asset = backup.filePath(QStringLiteral("avatars/角色/test.bin"));
     QVERIFY(write(asset, "tampered"));
     QVERIFY(!DataMigration::prepareRestore(bundle, target.path()).ok);
@@ -294,6 +340,9 @@ void ChatBackupTest::migratesBetweenDirectoriesAndRejectsDamage()
     const auto activated = DataMigration::activateRestore(target.path());
     QVERIFY2(activated.ok, qPrintable(activated.message));
     QCOMPARE(contents(target.filePath(QStringLiteral("avatars/角色/test.bin"))), fixture);
+    QCOMPARE(contents(target.filePath(ideSettings)), contents(source.filePath(ideSettings)));
+    QCOMPARE(contents(target.filePath(ideExtension)), contents(source.filePath(ideExtension)));
+    QCOMPARE(contents(target.filePath(exercise)), contents(source.filePath(exercise)));
     QCOMPARE(contents(target.path() + QStringLiteral(".before-migration/old.txt")), QByteArray("preserve"));
     QCOMPARE(contents(DataMigration::pendingSettings(target.path())), settings);
     TestDatabase restoredChat(target.filePath(QStringLiteral("studycompanion.sqlite3")));

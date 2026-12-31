@@ -40,6 +40,7 @@ private slots:
     void searchFindsShortTermsAndSemanticMatches();
     void conflictLookupUsesOnlyReturnedBlocks();
     void replacesOnlyAfterSuccessfulCommit();
+    void rotatesIdleReviewAndTracksQuizGaps();
     void searchWithLargeCollection();
 };
 
@@ -378,6 +379,73 @@ void KnowledgeStoreTest::replacesOnlyAfterSuccessfulCommit()
     QVERIFY(!store.search(QStringLiteral("versionrevised905"), 3).isEmpty());
     QCOMPARE(store.documents({}, 0).size(), 2);
     QCOMPARE(store.documentPage(original, 1).value(QStringLiteral("text")).toString(), old);
+}
+
+void KnowledgeStoreTest::rotatesIdleReviewAndTracksQuizGaps()
+{
+    QTemporaryDir dir;
+    const auto path = dir.filePath(QStringLiteral("knowledge.sqlite3"));
+    KnowledgeStore store;
+    QVERIFY(store.open(path));
+    QVERIFY(store.learn(QStringLiteral("memory.md"), QStringLiteral("Checkpointing transfers changes from the log.")).saved);
+    const auto block = store.recentBlocks(1).first();
+    const auto term = QStringLiteral("Checkpointing");
+    const auto now = QDateTime::currentDateTimeUtc();
+    const auto before = now.addDays(-7);
+    QVERIFY(store.reviewBlocks(before).isEmpty());
+    QVERIFY(store.updateQuizReviewGap(block.id, term, true));
+    auto gaps = store.quizReviewGaps();
+    QCOMPARE(gaps.size(), 1);
+    QCOMPARE(gaps.first().terms, term);
+    QVERIFY(store.updateQuizReviewGap(block.id, QStringLiteral("log"), true));
+    const auto grouped = store.quizReviewGaps();
+    QCOMPARE(grouped.size(), 1);
+    QVERIFY(grouped.first().terms.contains(QStringLiteral("log")));
+    QVERIFY(store.setDocumentEnabled(block.documentId, false));
+    QVERIFY(store.quizReviewGaps().isEmpty());
+    QVERIFY(store.setDocumentEnabled(block.documentId, true));
+
+    const auto key = QStringLiteral("quiz:%1").arg(block.id);
+    QVERIFY(store.idleReviewDue());
+    QVERIFY(store.reserveIdleReview(key, QStringLiteral("quiz")));
+    QVERIFY(!store.idleReviewDue());
+    QVERIFY(store.quizReviewGaps().isEmpty());
+    const auto document = QStringLiteral("document:%1").arg(block.documentId);
+    QVERIFY(!store.reserveIdleReview(document, QStringLiteral("document")));
+    QCOMPARE(store.setting(QStringLiteral("idleReviewSource")), QStringLiteral("quiz"));
+    QVERIFY(store.recordInteractionFeedback(QStringLiteral("idle-review"), false, 12));
+
+    FixtureDatabase fixtures(path);
+    QVERIFY(fixtures.db.open());
+    QSqlQuery query(fixtures.db);
+    QVERIFY(query.exec(QStringLiteral("UPDATE blocks SET created='2020-01-01T00:00:00.000Z'")));
+    QVERIFY(query.exec(QStringLiteral("UPDATE interaction_policy SET next_allowed='2020-01-01' WHERE kind='idle-review'")));
+    QVERIFY(store.idleReviewDue());
+    QVERIFY(!store.reserveIdleReview(key, QStringLiteral("quiz")));
+    QCOMPARE(store.reviewBlocks(before).first().documentId, block.documentId);
+    QVERIFY(store.reserveIdleReview(document, QStringLiteral("document")));
+    QVERIFY(store.reviewBlocks(before).isEmpty());
+    QVERIFY(store.updateQuizReviewGap(block.id, term, false));
+    QVERIFY(store.updateQuizReviewGap(block.id, QStringLiteral("log"), false));
+    QVERIFY(query.exec(QStringLiteral("UPDATE idle_review_history SET next_allowed='2020-01-01'")));
+    QVERIFY(store.quizReviewGaps().isEmpty());
+    store.markUsed({block});
+    QVERIFY(store.reviewBlocks(before).isEmpty());
+
+    QVERIFY(store.learn(QStringLiteral("two-pages.pdf"),
+        QStringLiteral("Checkpoint review covers durable writes.\fA read version supplies a consistent snapshot."),
+        2, QString(64, u'b'), true).saved);
+    const auto firstPage = store.search(QStringLiteral("durable writes"), 1);
+    QVERIFY(!firstPage.isEmpty() && firstPage.first().page == 1);
+    QVERIFY(query.exec(QStringLiteral("UPDATE blocks SET created='2020-01-01T00:00:00.000Z'")));
+    QVERIFY(store.unreviewedBlocks(before).isEmpty());
+    store.markUsed(firstPage);
+    const auto unseen = store.unreviewedBlocks(before);
+    QCOMPARE(unseen.size(), 1);
+    QCOMPARE(unseen.first().documentId, firstPage.first().documentId);
+    QCOMPARE(unseen.first().page, 2);
+    store.markUsed(unseen);
+    QVERIFY(store.unreviewedBlocks(before).isEmpty());
 }
 
 QTEST_GUILESS_MAIN(KnowledgeStoreTest)

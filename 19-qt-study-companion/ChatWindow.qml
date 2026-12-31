@@ -30,10 +30,11 @@ Window {
     property bool liveDetailsOpen: false
     readonly property bool narrow: width < 900
     readonly property bool compactNav: collapsed || width < 760
+    readonly property int cppPracticePageIndex: 5
     readonly property var pages: [
         { name: "对话", short: "话" }, { name: "知识库", short: "知" },
         { name: "Agent", short: "任" }, { name: "专注", short: "专" },
-        { name: "工具与设置", short: "设" }
+        { name: "工具与设置", short: "设" }, { name: "C++ 练习", short: "练" }
     ]
     property var expandedReasoning: ({})
     property int currentPage: 0
@@ -128,6 +129,11 @@ Window {
         knowledgePage.showPending()
     }
 
+    function showIdleReview(review) {
+        present(1)
+        knowledgePage.showIdleReview(review)
+    }
+
     function showAvatarError(message) {
         avatarPage.importError = message
     }
@@ -152,7 +158,8 @@ Window {
 
     Shortcut {
         sequence: "Escape"
-        enabled: chatWindow.active && !clearConversation.visible && !attachmentMenu.visible
+        enabled: chatWindow.active && chatWindow.currentPage !== chatWindow.cppPracticePageIndex
+            && !clearConversation.visible && !attachmentMenu.visible
         onActivated: {
             if (chatWindow.detailsOpen && chatWindow.currentPage === 0)
                 chatWindow.closeDetails()
@@ -169,6 +176,24 @@ Window {
         if (sent) {
             composer.clear()
             selectedAttachments = []
+        }
+    }
+
+    function reasoningKey(message) {
+        return String(message.time || "") + ":" + String(message.text || "").slice(0, 36)
+    }
+
+    function showReplyReasoning() {
+        if (companion.reasoningAvailable) {
+            liveDetailsOpen = true
+            return
+        }
+        const reply = Array.from(companion.chat).reverse().find(message => message.kind === "assistant")
+        if (reply && reply.reasoning) {
+            const next = Object.assign({}, expandedReasoning)
+            next[reasoningKey(reply)] = true
+            expandedReasoning = next
+            Qt.callLater(() => transcript.positionViewAtEnd())
         }
     }
 
@@ -478,8 +503,7 @@ Window {
                         readonly property bool localText: modelData.kind === "local-user" || modelData.kind === "local-assistant"
                         readonly property bool note: modelData.kind === "note"
                         readonly property string reasoning: String(modelData.reasoning || "")
-                        readonly property string reasoningKey: String(modelData.time || "")
-                            + ":" + String(modelData.text || "").slice(0, 36)
+                        readonly property string reasoningKey: chatWindow.reasoningKey(modelData)
                         readonly property bool reasoningOpen: chatWindow.expandedReasoning[reasoningKey] === true
                         width: transcript.width
                         height: bubble.height
@@ -915,6 +939,7 @@ Window {
                     PaperTab { text: "角色" }
                     PaperTab { text: "语音" }
                     PaperTab { text: "备份与迁移" }
+                    PaperTab { text: "提示词仓库" }
                 }
                 StackLayout {
                     Layout.fillWidth: true
@@ -947,8 +972,12 @@ Window {
                             clearConversation.open()
                         }
                     }
+                    PromptLibrary {
+                        companion: chatWindow.companion
+                    }
                 }
             }
+            PracticePage {}
              }
 
                 RequestDetails {

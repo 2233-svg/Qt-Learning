@@ -131,7 +131,8 @@ bool StudyCompanion::applyMigratedSettings(const QString &path)
     const auto profiles = QJsonDocument::fromJson(profilesFile.readAll()).object();
     if (profiles.isEmpty())
         return false;
-    QSettings settings;
+    QSettings settings(ProjectData::settingsFile(), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("storage/version"), 1);
     const auto values = payload.value(QStringLiteral("settings")).toObject();
     for (const auto &key : portableSettingKeys(profiles)) {
         const auto value = portableSetting(key, values.value(key), {});

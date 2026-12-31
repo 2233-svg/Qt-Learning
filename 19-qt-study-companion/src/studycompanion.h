@@ -39,6 +39,10 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString liveReasoning READ liveReasoning NOTIFY reasoningChanged)
     Q_PROPERTY(bool reasoningAvailable READ reasoningAvailable NOTIFY reasoningChanged)
     Q_PROPERTY(QString defaultPersona READ defaultPersona NOTIFY characterChanged)
+    Q_PROPERTY(QVariantList promptLibrary READ promptLibrary NOTIFY promptLibraryChanged)
+    Q_PROPERTY(bool promptLibraryRemoteAllowed READ promptLibraryRemoteAllowed NOTIFY promptLibraryChanged)
+    Q_PROPERTY(QString modelDestination READ modelDestination NOTIFY settingsChanged)
+    Q_PROPERTY(bool modelDestinationLocal READ modelDestinationLocal NOTIFY settingsChanged)
     Q_PROPERTY(QString characterId READ characterId NOTIFY characterChanged)
     Q_PROPERTY(QString characterName READ characterName NOTIFY characterChanged)
     Q_PROPERTY(QVariantList characterSources READ characterSources NOTIFY characterChanged)
@@ -113,6 +117,7 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString documentImportStatus READ documentImportStatus NOTIFY documentImportChanged)
     Q_PROPERTY(int documentImportPercent READ documentImportPercent NOTIFY documentImportChanged)
     Q_PROPERTY(QVariantMap documentReview READ documentReview NOTIFY documentImportChanged)
+    Q_PROPERTY(QVariantMap aiProofreading READ aiProofreading NOTIFY aiProofreadingChanged)
     Q_PROPERTY(QVariantList documentReviewQueue READ documentReviewQueue NOTIFY documentImportChanged)
     Q_PROPERTY(QVariantMap documentPreview READ documentPreview NOTIFY documentPreviewChanged)
     Q_PROPERTY(QString documentReviewSaveError READ documentReviewSaveError NOTIFY documentReviewSaveChanged)
@@ -146,6 +151,14 @@ public:
     bool showReasoning() const;
     QString liveReasoning() const;
     bool reasoningAvailable() const;
+    QVariantList promptLibrary() const;
+    bool promptLibraryRemoteAllowed() const;
+    QString modelDestination() const;
+    bool modelDestinationLocal() const;
+    Q_INVOKABLE QString savePrompt(const QString &id, const QString &title, const QString &body, bool enabled);
+    Q_INVOKABLE QString importPrompts(const QVariantList &files);
+    Q_INVOKABLE QString removePrompt(const QString &id);
+    Q_INVOKABLE QString setPromptLibraryRemoteAllowed(bool allowed);
     QString defaultPersona() const;
     QString characterId() const;
     QString characterName() const;
@@ -276,6 +289,11 @@ public:
     QString documentReviewSaveError() const { return m_documentReviewSaveError; }
     Q_INVOKABLE void selectDocumentReview(const QString &id);
     Q_INVOKABLE QVariantList documentReviewBatch(const QString &id, int startPage, int count) const;
+    QVariantMap aiProofreading() const { return m_aiProofreading; }
+    Q_INVOKABLE bool startAiProofreading(const QString &id, const QVariantList &pages, bool usePdfImage,
+                                        const QString &approvedDestination);
+    Q_INVOKABLE void cancelAiProofreading();
+    Q_INVOKABLE QString applyAiProofreading(const QString &id, const QVariantList &pages);
     Q_INVOKABLE bool editDocumentReviewPage(const QString &id, int page, const QString &text, bool deferred);
     Q_INVOKABLE void requestDocumentPreview(const QString &id, int page, const QUrl &file);
     Q_INVOKABLE bool confirmDocumentReviewBatch(const QString &id, const QVariantList &pages);
@@ -297,6 +315,9 @@ public:
     Q_INVOKABLE QString resolveRelationshipChange(qint64 id, bool accept);
     Q_INVOKABLE void setLearningPageVisible(bool visible);
     Q_INVOKABLE QString answerLearningSuggestion(bool accept);
+    Q_INVOKABLE QString offerIdleReview();
+    Q_INVOKABLE QVariantMap takeIdleReview(bool accept);
+    Q_INVOKABLE void clearIdleReview();
     bool knowledgeReady() const;
     bool knowledgeQueryPending() const { return m_knowledgeQueryPending; }
     QVariantMap growthProfile() const;
@@ -345,6 +366,8 @@ signals:
     void documentImportChanged();
     void documentPreviewChanged();
     void documentReviewSaveChanged();
+    void aiProofreadingChanged();
+    void promptLibraryChanged();
     void knowledgeChanged();
     void libraryDocumentsChanged();
     void agentConfirmationRequested(const QString &request, const QString &directory, const QString &sandbox);
@@ -396,6 +419,14 @@ private:
     bool flushDocumentReviewEdits();
     QVariantMap callLearningTool(const QString &name, const QVariantMap &arguments = {});
     void refreshLearningSuggestion();
+    void loadPromptLibrary();
+    bool writePromptLibrary(const QJsonArray &entries);
+    QString promptInstructions(const QUrl &endpoint) const;
+    bool aiProofreadingBusy() const;
+    void advanceAiProofreading();
+    void finishAiProofreading(const QString &status);
+    void receiveAiProofreading(const QString &reply);
+    bool desktopIdleForReview() const;
     void observeLearningInteraction(const QString &input);
     bool handleLearningMessage(const QString &input);
     static bool isProjectMaintenanceRequest(const QString &input);
@@ -442,6 +473,15 @@ private:
 
     QSettings m_settings;
     KnowledgeStore m_knowledge;
+    QJsonArray m_promptEntries;
+    QString m_cachedPromptInstructions;
+    QString m_promptRemoteEndpoint;
+    bool m_promptLibraryValid = true;
+    struct ProofreadingJob;
+    std::shared_ptr<ProofreadingJob> m_aiProofreadingJob;
+    ModelClient m_aiProofreadingClient;
+    QThread *m_aiProofreadingRender = nullptr;
+    QVariantMap m_aiProofreading;
     QString m_knowledgePath;
     QThread *m_documentImportThread = nullptr;
     QString m_documentImportStatus;
@@ -476,6 +516,7 @@ private:
     bool m_quizRevealed = false;
     bool m_learningPageVisible = false;
     QVariantMap m_learningSuggestion;
+    QVariantMap m_idleReview;
     QString m_lastOrdinaryQuestion;
     QSqlDatabase m_chatDatabase;
     QString m_chatDatabaseConnectionName;

@@ -10,6 +10,11 @@ on:
       - '19-qt-study-companion/**'
       - '.github/workflows/studycompanion.yml'
   workflow_dispatch:
+    inputs:
+      package:
+        description: Build the full Windows x64 portable package
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,7 +27,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
-          version: '6.8.3'
+          version: '6.11.1'
           arch: win64_msvc2022_64
           cache: true
       - name: Configure Windows regression tests
@@ -39,3 +44,84 @@ jobs:
           Get-ChildItem build/studycompanion-tests -Filter '*_*.txt' -ErrorAction SilentlyContinue |
               Where-Object Name -in 'model_client.txt','chat_backup.txt','knowledge_store.txt','keyword_extractor.txt' |
               ForEach-Object { Get-Content -LiteralPath $_.FullName }
+
+  windows-package:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.package)
+    needs: regression
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          lfs: true
+          sparse-checkout: 19-qt-study-companion
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: '6.11.1'
+          arch: win64_msvc2022_64
+          modules: qtquick3d qtshadertools qtwebchannel qtpositioning
+          cache: true
+      - name: Install the matching Qt WebEngine extension
+        run: |
+          $repo = 'https://download.qt.io/online/qtsdkrepository/windows_x86/extensions/qtwebengine/6111/msvc2022_64'
+          $package = 'extensions.qtwebengine.6111.win64_msvc2022_64'
+          $file = '6.11.1-0-202605090527qtwebengine-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z'
+          $archive = Join-Path $env:RUNNER_TEMP 'qtwebengine-6.11.1-msvc2022-x64.7z'
+          curl.exe --fail --silent --show-error --location --retry 3 --output $archive "$repo/$package/$file"
+          if ($LASTEXITCODE -ne 0) { throw 'Qt WebEngine download failed' }
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne 'C9447EF7AC148A6BFE1E3B31A79492C63741A819E087F3AD27C9AF27CD2951C8') {
+              throw 'Qt WebEngine archive checksum mismatch'
+          }
+          Push-Location -LiteralPath $env:QT_ROOT_DIR
+          try {
+              cmake -E tar xf $archive
+              if ($LASTEXITCODE -ne 0) { throw 'Qt WebEngine archive extraction failed' }
+          } finally {
+              Pop-Location
+          }
+      - name: Build and install from the clean checkout
+        working-directory: 19-qt-study-companion
+        run: .\tools\reconfigure_cmake.ps1 -Install
+      - name: Check bundled runtimes and archive the install
+        working-directory: 19-qt-study-companion/out/install
+        run: |
+          $required = @(
+              'bin/StudyCompanion.exe', 'bin/Qt6WebEngineQuick.dll', 'bin/QtWebEngineProcess.exe',
+              'bin/avatars/presets/presets.json', 'bin/voice-library/dracaena/clip-catalog.json',
+              'bin/codex-runtime/bin/codex.exe',
+              'bin/embedding-runtime/bge-small-zh-v1.5-q8_0.gguf',
+              'bin/pdf-runtime/bin/pdftotext.exe', 'bin/pmx-tools/python/python.exe',
+              'bin/cpp-ide-runtime/editor/lib/vscode/package.json',
+              'bin/cpp-ide-runtime/toolchain/bin/g++.exe'
+          )
+          foreach ($file in $required) {
+              if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing from install: $file" }
+          }
+          $cmake = (Get-Command cmake.exe -CommandType Application).Source
+          $sdkPath = $env:PATH
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:QT_FORCE_STDERR_LOGGING = '1'
+          $runtimeLog = Join-Path $env:RUNNER_TEMP 'studycompanion-runtime.log'
+          try {
+              $probe = Start-Process -FilePath (Resolve-Path 'bin/StudyCompanion.exe').Path `
+                  -ArgumentList '--check-runtime' -WindowStyle Hidden -PassThru -RedirectStandardError $runtimeLog
+              if (-not $probe.WaitForExit(30000)) {
+                  Stop-Process -Id $probe.Id
+                  throw 'Qt runtime initialization timed out'
+              }
+              if ($probe.ExitCode -ne 0) { throw "Qt runtime check failed with exit code $($probe.ExitCode)" }
+          } finally {
+              Get-Content -LiteralPath $runtimeLog -ErrorAction SilentlyContinue
+              $env:PATH = $sdkPath
+          }
+          & $cmake -E tar cf ..\StudyCompanion-windows-x64.zip --format=zip .
+          if ($LASTEXITCODE -ne 0) { throw "Packing failed with exit code $LASTEXITCODE" }
+          $zip = Get-Item -LiteralPath ..\StudyCompanion-windows-x64.zip
+          $hash = (Get-FileHash -LiteralPath $zip.FullName).Hash.ToLowerInvariant()
+          "$hash  $($zip.Name)" | Set-Content -LiteralPath "$($zip.FullName).sha256" -Encoding ascii
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: StudyCompanion-windows-x64
+          path: 19-qt-study-companion/out/StudyCompanion-windows-x64.zip*
+          compression-level: 0
+          if-no-files-found: error

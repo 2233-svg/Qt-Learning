@@ -1,5 +1,6 @@
 #include "documentimport.h"
 #include "knowledgestore.h"
+#include "ocrproofreading.h"
 
 #include <QCryptographicHash>
 #include <QFile>
@@ -59,6 +60,7 @@ private slots:
     void nonBlankPageIsNotSkipped();
     void previewRequiresTheMatchingPdfAndRendersOriginalPage();
     void retriesOnlyOnePage();
+    void aiReviewAcceptsOnlyExactSafeEdits();
 };
 
 void DocumentImportTest::initTestCase()
@@ -190,6 +192,34 @@ void DocumentImportTest::retriesOnlyOnePage()
 #else
     QSKIP("Windows OCR runtime only.");
 #endif
+}
+
+void DocumentImportTest::aiReviewAcceptsOnlyExactSafeEdits()
+{
+    using OcrProofreading::Page;
+    const QList<Page> pages{{12, QStringLiteral("The documemt says 42 units. x x.\nKeep this line."), {}},
+                             {13, QStringLiteral("One reference code: 77A."), QStringLiteral("One reference code: 78A.")}};
+    const auto response = QStringLiteral(R"({
+        "pages":[
+            {"page":12,"changes":[{"before":"documemt","after":"document"},{"before":"42","after":"43"},
+                {"before":"x","after":"y"},{"before":"imagined text","after":"new text"},
+                {"before":"Keep","after":"Keep\n"}]},
+            {"page":13,"changes":[{"before":"77A","after":"78A"}]}
+        ]
+    })");
+    const auto parsed = OcrProofreading::parse(response, pages, false);
+    QVERIFY(parsed);
+    QCOMPARE(parsed->value(12).size(), 1);
+    QCOMPARE(OcrProofreading::apply(pages.first().text, parsed->value(12)),
+        QStringLiteral("The document says 42 units. x x.\nKeep this line."));
+    QCOMPARE(OcrProofreading::apply(pages.last().text, parsed->value(13)), QStringLiteral("One reference code: 78A."));
+    QVERIFY(!OcrProofreading::parse(QStringLiteral(R"({"pages":[{"page":12,"changes":[]},{"page":12,"changes":[]}]})"), pages, false));
+    QVERIFY(!OcrProofreading::parse(QStringLiteral(R"({"pages":[{"page":12,"changes":[]}]})"), pages, false));
+    const QList<Page> single{pages.first()};
+    const auto overlapping = OcrProofreading::parse(QStringLiteral(
+        R"({"pages":[{"page":12,"changes":[{"before":"documemt","after":"document"},{"before":"docu","after":"DOCU"}]}]})"),
+        single, false);
+    QVERIFY(overlapping && overlapping->value(12).isEmpty());
 }
 
 QTEST_MAIN(DocumentImportTest)

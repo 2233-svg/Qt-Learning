@@ -8,10 +8,17 @@
   "configurePresets": [
     {
       "name": "msvc-x64",
-      "displayName": "MSVC x64",
+      "displayName": "Visual Studio 2026 x64",
       "generator": "Visual Studio 18 2026",
       "architecture": "x64",
       "binaryDir": "${sourceDir}/out/build/msvc-x64"
+    },
+    {
+      "name": "msvc-2022-x64",
+      "displayName": "Visual Studio 2022 x64",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/out/build/msvc-2022-x64"
     }
   ],
   "buildPresets": [
@@ -25,6 +32,16 @@
       "name": "x64-Release",
       "displayName": "x64 Release",
       "configurePreset": "msvc-x64",
+      "configuration": "Release"
+    },
+    {
+      "name": "x64-2022-Debug",
+      "configurePreset": "msvc-2022-x64",
+      "configuration": "Debug"
+    },
+    {
+      "name": "x64-2022-Release",
+      "configurePreset": "msvc-2022-x64",
       "configuration": "Release"
     }
   ]

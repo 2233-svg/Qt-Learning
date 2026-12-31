@@ -3,18 +3,16 @@ project(StudyCompanion VERSION 0.1.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 if(WIN32)
-    find_package(Qt6 6.5 QUIET CONFIG)
     set(localQtKit "${CMAKE_CURRENT_LIST_DIR}/qt-kit.txt")
-    if(NOT Qt6_FOUND AND EXISTS "${localQtKit}")
+    if(NOT Qt6_DIR AND NOT CMAKE_PREFIX_PATH AND NOT DEFINED ENV{CMAKE_PREFIX_PATH}
+        AND NOT DEFINED ENV{QT_ROOT_DIR} AND EXISTS "${localQtKit}")
         file(STRINGS "${localQtKit}" localQtPrefix LIMIT_COUNT 1 ENCODING UTF-8)
-        if(localQtPrefix)
-            list(PREPEND CMAKE_PREFIX_PATH "${localQtPrefix}")
-            find_package(Qt6 6.5 QUIET CONFIG)
+        if(IS_DIRECTORY "${localQtPrefix}/lib/cmake/Qt6")
+            list(APPEND CMAKE_PREFIX_PATH "${localQtPrefix}")
         endif()
     endif()
-    set(qtLearningToolchain "${CMAKE_CURRENT_LIST_DIR}/../cmake/QtLearningQt.cmake")
-    if(NOT Qt6_FOUND AND EXISTS "${qtLearningToolchain}")
-        include("${qtLearningToolchain}")
+    if(DEFINED ENV{QT_ROOT_DIR})
+        list(APPEND CMAKE_PREFIX_PATH "$ENV{QT_ROOT_DIR}")
     endif()
 endif()
 find_package(Qt6 6.5 REQUIRED COMPONENTS Quick Quick3D QuickControls2 Network Sql Widgets)
@@ -42,9 +40,14 @@ qt_add_executable(StudyCompanion WIN32
     src/officedocument.cpp
     src/documentocr.cpp
     src/studylearning.cpp
+    src/studyprompts.cpp
+    src/studyproofreading.cpp
+    src/ocrproofreading.cpp
     src/studytools.cpp
     src/localembeddings.cpp
     src/desktoppresentation.cpp
+    src/practiceide.cpp
+    src/practiceide.h
     src/studycompanion.cpp
     src/studycompanion.h
 )
@@ -53,6 +56,13 @@ target_include_directories(StudyCompanion PRIVATE src)
 qt_add_resources(StudyCompanion character_profiles
     PREFIX "/"
     FILES assets/character-profiles.json assets/companion-behavior.txt
+)
+qt_add_resources(StudyCompanion cpp_practice_templates
+    PREFIX "/cpp-practice"
+    BASE "${CMAKE_CURRENT_LIST_DIR}/assets/cpp-practice"
+    FILES assets/cpp-practice/main.cpp assets/cpp-practice/CMakeLists.txt
+        assets/cpp-practice/CMakePresets.json assets/cpp-practice/.vscode/tasks.json
+        assets/cpp-practice/.vscode/launch.json assets/cpp-practice/.vscode/settings.json
 )
 target_link_libraries(StudyCompanion PRIVATE
     Qt6::Quick Qt6::Quick3D Qt6::QuickControls2 Qt6::Network Qt6::Sql Qt6::Widgets
@@ -83,6 +93,20 @@ if(NOT avatarSource)
 endif()
 set(avatarDestination "avatars/dracaene")
 set(avatarPresets "${CMAKE_CURRENT_LIST_DIR}/assets/local-model/presets")
+set(cppIdeDefault OFF)
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID MATCHES "ARM")
+    set(cppIdeDefault ON)
+endif()
+option(STUDY_COMPANION_CPP_IDE "Embed the Windows x64 C++ practice IDE" ${cppIdeDefault})
+if(STUDY_COMPANION_CPP_IDE)
+    if(NOT cppIdeDefault)
+        message(FATAL_ERROR "The bundled C++ practice IDE requires a Windows x64 build.")
+    endif()
+    find_package(Qt6 6.5 REQUIRED COMPONENTS WebEngineQuick)
+    target_link_libraries(StudyCompanion PRIVATE Qt6::WebEngineQuick)
+    target_compile_definitions(StudyCompanion PRIVATE STUDY_COMPANION_CPP_IDE)
+    set(cppIdeView PracticeEditor.qml)
+endif()
 set(STUDY_COMPANION_PMX_RUNTIME "" CACHE PATH "Optional frozen PMX converter directory")
 qt_add_qml_module(StudyCompanion
     URI StudyCompanion
@@ -116,6 +140,9 @@ qt_add_qml_module(StudyCompanion
         Theme.qml
         ToolsPage.qml
         LearningPage.qml
+        PromptLibrary.qml
+        PracticePage.qml
+        ${cppIdeView}
         AvatarPage.qml
         RequestDetails.qml
         StatusLabel.qml
@@ -136,6 +163,9 @@ if(WIN32 AND TARGET Qt6::windeployqt)
 endif()
 
 install(TARGETS StudyCompanion RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(STUDY_COMPANION_CPP_IDE)
+    include(tools/bundle_cpp_ide.cmake)
+endif()
 if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     include(tools/bundle_codex.cmake)
     include(tools/bundle_embeddings.cmake)
@@ -153,6 +183,9 @@ endif()
 set(pmxTools prepare_avatar.py pmx_local.py pmx_to_qt.py OfficialRampMaterial.qml official-ramp.frag)
 list(TRANSFORM pmxTools PREPEND "${CMAKE_CURRENT_LIST_DIR}/tools/")
 install(FILES ${pmxTools} DESTINATION "${CMAKE_INSTALL_BINDIR}/pmx-tools")
+if(cppIdeDefault AND NOT STUDY_COMPANION_PMX_RUNTIME)
+    include(tools/bundle_pmx.cmake)
+endif()
 set(voiceTools build_voice_runtime.ps1 build_voice_runtime.bat voice_runtime.py
     prepare_official_voice_dataset.py prepare_voice_training.py setup_gpt_sovits_training.ps1)
 list(TRANSFORM voiceTools PREPEND "${CMAKE_CURRENT_LIST_DIR}/tools/")
@@ -198,9 +231,6 @@ if(EXISTS "${vgmstreamDirectory}/vgmstream-cli.exe")
 endif()
 set(voiceLibrarySource "${STUDY_COMPANION_VOICE_LIBRARY}")
 set(voiceLibraryArchive "${CMAKE_CURRENT_LIST_DIR}/assets/voice-library.zip")
-if(NOT voiceLibrarySource AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/assets/voice-library/dracaena/clip-catalog.json")
-    set(voiceLibrarySource "${CMAKE_CURRENT_LIST_DIR}/assets/voice-library")
-endif()
 if(NOT voiceLibrarySource AND EXISTS "${voiceLibraryArchive}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${voiceLibraryArchive}")
     file(READ "${voiceLibraryArchive}" voiceLibraryHeader LIMIT 4 HEX)

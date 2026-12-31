@@ -1,0 +1,19 @@
+{
+    "version": 5,
+    "configurePresets": [
+        {
+            "name": "practice",
+            "displayName": "C++ 练习（Debug）",
+            "generator": "Ninja",
+            "binaryDir": "$env{STUDY_CPP_BUILD_DIR}",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_CXX_COMPILER": "g++",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": true
+            }
+        }
+    ],
+    "buildPresets": [
+        { "name": "practice", "configurePreset": "practice" }
+    ]
+}

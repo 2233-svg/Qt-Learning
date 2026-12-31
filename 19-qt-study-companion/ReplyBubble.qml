@@ -9,8 +9,13 @@ Window {
     required property Window anchorWindow
     required property StudyCompanion companion
     signal openRequested(string target)
+    signal reviewRequested(var review)
     property bool suspended: false
+    property bool panelVisible: false
     property bool showing: false
+    property bool chatReplyActive: false
+    property string reasoningPreview: ""
+    readonly property bool showReasoningPreview: companion.showReasoning && reasoningPreview.length > 0
     property string destination: "chat"
     property string headline: ""
     property string summary: ""
@@ -24,6 +29,7 @@ Window {
     title: companion.characterName + " · 状态"
     transientParent: anchorWindow
     visible: anchorWindow.visible && !suspended && showing
+        && (!panelVisible || showReasoningPreview || destination === "idle-review")
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint | Qt.WindowDoesNotAcceptFocus
            | (companion.alwaysOnTop ? Qt.WindowStaysOnTopHint : 0)
     color: Theme.white
@@ -40,28 +46,75 @@ Window {
         : Math.max(workArea.y, Math.min(anchorWindow.y + 6, workArea.y + workArea.height - height))
 
     onSuspendedChanged: if (suspended) dismiss()
+    onPanelVisibleChanged: if (panelVisible && !chatReplyActive && !showReasoningPreview) dismiss()
     onHeightChanged: if (visible) companion.roundPopup(bubble, Theme.radiusBubble)
     onVisibleChanged: if (visible) companion.roundPopup(bubble, Theme.radiusBubble)
 
     function dismiss() {
+        if (destination === "idle-review") {
+            companion.clearIdleReview()
+            destination = "chat"
+        }
         showing = false
+        chatReplyActive = false
+        reasoningPreview = ""
         linger.stop()
     }
 
     function offer(target, title, detail, tone) {
-        if (suspended || !companion.mayInterrupt()) {
+        if (chatReplyActive && companion.showReasoning)
+            return
+        if ((panelVisible && target !== "idle-review") || suspended || !companion.mayInterrupt()) {
             dismiss()
             return
         }
         const key = target + "/" + title
         const now = Date.now()
-        if (lastShown[key] && now - lastShown[key] < 15000)
+        if (target !== "idle-review" && lastShown[key] && now - lastShown[key] < 15000)
             return
-        lastShown[key] = now
+        if (target !== "idle-review")
+            lastShown[key] = now
+        if (destination === "idle-review")
+            companion.clearIdleReview()
         destination = target
         headline = title
         summary = detail || ""
+        chatReplyActive = false
+        reasoningPreview = ""
         status = tone || "neutral"
+        showing = true
+        linger.restart()
+    }
+
+    function beginChatReply() {
+        dismiss()
+        if (suspended || !companion.mayInterrupt())
+            return
+        destination = "chat"
+        headline = companion.showReasoning ? qsTr("正在思考") : qsTr("正在回答")
+        summary = ""
+        status = "busy"
+        chatReplyActive = true
+        showing = true
+        if (!companion.showReasoning)
+            linger.restart()
+    }
+
+    function finishChatReply(title, detail, tone) {
+        const keepPreview = chatReplyActive && tone === "done" && showReasoningPreview
+        if (suspended || !companion.mayInterrupt() || (panelVisible && !keepPreview)) {
+            dismiss()
+            return
+        }
+        if (!keepPreview)
+            reasoningPreview = ""
+        chatReplyActive = false
+        if (destination === "idle-review")
+            companion.clearIdleReview()
+        destination = "chat"
+        headline = title
+        summary = detail
+        status = tone
         showing = true
         linger.restart()
     }
@@ -73,21 +126,49 @@ Window {
                 bubble.dismiss()
         }
         function onFocusStarted() { bubble.dismiss() }
+        function onCharacterChanged() { bubble.dismiss() }
+        function onBusyChanged() {
+            if (bubble.destination === "idle-review" && bubble.companion.busy)
+                bubble.dismiss()
+        }
+        function onChatChanged() {
+            if (bubble.destination === "idle-review")
+                bubble.dismiss()
+        }
+        function onLearningSuggestionChanged() {
+            if (bubble.destination === "idle-review" && !bubble.companion.learningPrompts)
+                bubble.dismiss()
+        }
         function onFocusFinished() { bubble.offer("focus", "专注已结束", "复盘入口在主面板", "done") }
+        function onReasoningChanged() {
+            if (!bubble.chatReplyActive || !bubble.companion.showReasoning || !bubble.companion.mayInterrupt())
+                return
+            const text = bubble.companion.liveReasoning.trim().replace(/\s+/g, " ")
+            if (text.length)
+                bubble.reasoningPreview = text.length > 56
+                    ? "…" + text.slice(-56).replace(/^[\uDC00-\uDFFF]/, "") : text
+        }
         function onReplyFeedbackChanged() {
             switch (bubble.companion.replyStage) {
             case StudyCompanion.Thinking:
+                bubble.beginChatReply()
+                break
             case StudyCompanion.Writing:
-                bubble.offer("chat", "正在回答", "", "busy")
+                if (bubble.chatReplyActive)
+                    bubble.headline = qsTr("正在回答")
                 break
             case StudyCompanion.Answered:
-                bubble.offer("chat", "回答已就绪", bubble.companion.replySummary, "done")
+                bubble.finishChatReply(qsTr("回答已就绪"), bubble.companion.replySummary, "done")
                 break
             case StudyCompanion.Failed:
-                bubble.offer("chat", "回复失败", "打开主面板查看原因", "error")
+                bubble.finishChatReply(qsTr("回复失败"), qsTr("打开主面板查看原因"), "error")
                 break
             case StudyCompanion.Canceled:
-                bubble.offer("chat", "已停止回答", "", "neutral")
+                bubble.finishChatReply(qsTr("已停止回答"), "", "neutral")
+                break
+            default:
+                if (bubble.chatReplyActive)
+                    bubble.dismiss()
                 break
             }
         }
@@ -115,8 +196,19 @@ Window {
 
     Timer {
         id: linger
-        interval: bubble.status === "busy" ? 2400 : 4200
+        interval: bubble.destination === "idle-review" ? 12000 : bubble.status === "busy" ? 2400 : 4200
         onTriggered: bubble.dismiss()
+    }
+    Timer {
+        interval: 60000
+        repeat: true
+        running: bubble.anchorWindow.visible && !bubble.suspended
+            && !bubble.showing && bubble.companion.learningPrompts
+        onTriggered: {
+            const detail = bubble.companion.offerIdleReview()
+            if (detail.length > 0)
+                bubble.offer("idle-review", qsTr("学习建议"), detail, "neutral")
+        }
     }
     Timer {
         interval: 180
@@ -149,13 +241,13 @@ Window {
             objectName: "replySummary"
             Layout.fillWidth: true
             visible: text.length > 0
-            text: bubble.summary
+            text: bubble.showReasoningPreview ? qsTr("思考过程 · %1").arg(bubble.reasoningPreview) : bubble.summary
             textFormat: Text.PlainText
             color: Theme.ink
             font.pixelSize: Theme.bodySize
             lineHeightMode: Text.FixedHeight
             lineHeight: 22
-            wrapMode: Text.Wrap
+            wrapMode: Text.WrapAnywhere
             maximumLineCount: 2
             elide: Text.ElideRight
         }
@@ -163,17 +255,29 @@ Window {
             spacing: Theme.space8
             PaperButton {
                 compact: true
-                text: "打开主面板"
+                text: bubble.destination === "idle-review" ? qsTr("去复习") : qsTr("打开主面板")
                 onClicked: {
+                    if (bubble.destination === "idle-review") {
+                        const review = bubble.companion.takeIdleReview(true)
+                        bubble.dismiss()
+                        if (review.title !== undefined)
+                            bubble.reviewRequested(review)
+                        return
+                    }
+                    const target = bubble.showReasoningPreview ? "chat-reasoning" : bubble.destination
                     bubble.dismiss()
-                    bubble.openRequested(bubble.destination)
+                    bubble.openRequested(target)
                 }
             }
             PaperButton {
                 compact: true
                 quiet: true
                 text: "稍后"
-                onClicked: bubble.dismiss()
+                onClicked: {
+                    if (bubble.destination === "idle-review")
+                        bubble.companion.takeIdleReview(false)
+                    bubble.dismiss()
+                }
             }
         }
     }

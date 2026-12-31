@@ -1,0 +1,32 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "配置 C++ 练习",
+            "type": "process",
+            "command": "cmake",
+            "args": ["--preset", "practice"],
+            "options": { "cwd": "${workspaceFolder}" },
+            "problemMatcher": []
+        },
+        {
+            "label": "编译 C++ 练习",
+            "type": "process",
+            "command": "cmake",
+            "args": ["--build", "--preset", "practice"],
+            "options": { "cwd": "${workspaceFolder}" },
+            "dependsOn": "配置 C++ 练习",
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": "$gcc"
+        },
+        {
+            "label": "运行 C++ 练习",
+            "type": "process",
+            "command": "${env:STUDY_CPP_BUILD_DIR}/practice.exe",
+            "options": { "cwd": "${workspaceFolder}" },
+            "dependsOn": "编译 C++ 练习",
+            "group": { "kind": "test", "isDefault": true },
+            "problemMatcher": []
+        }
+    ]
+}

@@ -40,16 +40,31 @@ QJsonObject responsesRequest(const QString &model, const QJsonArray &messages,
     for (const QJsonValue &entry : messages) {
         const QJsonObject message = entry.toObject();
         const QString role = message.value(QStringLiteral("role")).toString();
-        const QString text = message.value(QStringLiteral("content")).toString();
+        const auto content = message.value(QStringLiteral("content"));
         if (role == QStringLiteral("system")) {
-            instructions.append(text);
+            instructions.append(content.toString());
         } else {
             const QString type = role == QStringLiteral("assistant")
                 ? QStringLiteral("output_text") : QStringLiteral("input_text");
-            const QJsonObject content{{QStringLiteral("type"), type}, {QStringLiteral("text"), text}};
+            QJsonArray parts;
+            if (role == QStringLiteral("user") && content.isArray()) {
+                for (const auto &value : content.toArray()) {
+                    const auto part = value.toObject();
+                    if (part.value(QStringLiteral("type")).toString() == QStringLiteral("image_url")) {
+                        const auto image = part.value(QStringLiteral("image_url")).toObject();
+                        parts.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("input_image")},
+                            {QStringLiteral("image_url"), image.value(QStringLiteral("url"))}});
+                    } else {
+                        parts.append(QJsonObject{{QStringLiteral("type"), type},
+                            {QStringLiteral("text"), part.value(QStringLiteral("text")).toString()}});
+                    }
+                }
+            } else {
+                parts.append(QJsonObject{{QStringLiteral("type"), type}, {QStringLiteral("text"), content.toString()}});
+            }
             input.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("message")},
                                      {QStringLiteral("role"), role},
-                                     {QStringLiteral("content"), QJsonArray{content}}});
+                                     {QStringLiteral("content"), parts}});
         }
     }
 
@@ -242,11 +257,15 @@ QUrl ModelClient::endpointFor(const QString &baseUrl)
     return url;
 }
 
+bool ModelClient::isLocalEndpoint(const QUrl &url)
+{
+    return url.host().compare(QStringLiteral("localhost"), Qt::CaseInsensitive) == 0
+        || QHostAddress(url.host()).isLoopback();
+}
+
 bool ModelClient::canSendKeyTo(const QUrl &url)
 {
-    return url.scheme() == QStringLiteral("https")
-        || url.host().compare(QStringLiteral("localhost"), Qt::CaseInsensitive) == 0
-        || QHostAddress(url.host()).isLoopback();
+    return url.scheme() == QStringLiteral("https") || isLocalEndpoint(url);
 }
 
 bool ModelClient::busy() const

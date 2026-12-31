@@ -226,8 +226,13 @@ DataMigration::Result DataMigration::exportBundle(const QString &data, const QSt
         const QFileInfo file = files.fileInfo();
         const QString relative = source.relativeFilePath(file.absoluteFilePath());
         const auto key = relative.toCaseFolded();
+        const bool ideTransient = key == QStringLiteral("cpp-ide/profile/coder.json")
+            || key.startsWith(QStringLiteral("cpp-ide/profile/logs/"))
+            || key.startsWith(QStringLiteral("cpp-ide/profile/cachedprofilesdata/"));
         if (key.section(u'/', 0, 0) == QStringLiteral("backups") || key == Settings || key == Manifest
-            || key == Chat || key == Knowledge || key.startsWith(Chat + u'-') || key.startsWith(Knowledge + u'-'))
+            || key == QStringLiteral("studycompanion.ini") || key == QStringLiteral("studycompanion.ini.lock")
+            || key == Chat || key == Knowledge || key.startsWith(Chat + u'-') || key.startsWith(Knowledge + u'-')
+            || ideTransient)
             continue;
         if (linked(file) || !file.isReadable() || !safePath(relative) || (!file.isDir() && !file.isFile()))
             return {false, tr("无法安全迁移此路径：%1").arg(relative)};

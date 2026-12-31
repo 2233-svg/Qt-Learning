@@ -6,6 +6,16 @@
 #include <qt_windows.h>
 #endif
 
+bool StudyCompanion::desktopIdleForReview() const
+{
+#ifdef Q_OS_WIN
+    LASTINPUTINFO input{sizeof(LASTINPUTINFO), 0};
+    return GetLastInputInfo(&input) && GetTickCount() - input.dwTime >= 5 * 60 * 1000;
+#else
+    return false;
+#endif
+}
+
 bool StudyCompanion::desktopReducesMotion() const
 {
 #ifdef Q_OS_WIN

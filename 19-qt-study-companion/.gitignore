@@ -12,6 +12,8 @@
 /data/voice-training/
 /data/backups/
 /data/document-originals/
+/data/cpp-practice/
+/data/cpp-ide/
 /data/agent-session.json
 /data/agent-sessions/
 /data/*.sqlite3
@@ -21,6 +23,7 @@
 /data/*.sqlite3-wal
 /data/manifest.json
 /data/migration-settings.json
+/data/studycompanion.ini*
 /data.studycompanion.lock
 /data.before-migration/
 /data.before-migration-*/

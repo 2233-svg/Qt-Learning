@@ -1,0 +1,14 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "调试 C++ 练习（GDB）",
+            "type": "gdb",
+            "request": "launch",
+            "gdb": "gdb",
+            "program": "${env:STUDY_CPP_BUILD_DIR}/practice.exe",
+            "cwd": "${workspaceFolder}",
+            "preLaunchTask": "编译 C++ 练习"
+        }
+    ]
+}

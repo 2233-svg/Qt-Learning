@@ -30,6 +30,11 @@ inline QString persistentDataDirectory()
     return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
 }
 
+inline QString settingsFile()
+{
+    return QDir(persistentDataDirectory()).filePath(QStringLiteral("studycompanion.ini"));
+}
+
 inline bool copyFileAtomically(const QString &source, const QString &destination)
 {
     QFile input(source);

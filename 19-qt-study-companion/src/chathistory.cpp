@@ -3,6 +3,7 @@
 
 #include <QDateTime>
 #include <QJsonDocument>
+#include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QSqlRecord>
@@ -31,6 +32,44 @@ QVariantMap ChatHistory::entry(const QSqlQuery &row)
     if (!evidence.isEmpty())
         message.insert(QStringLiteral("evidence"), evidence.toVariantList());
     return message;
+}
+
+QList<ChatHistory::ReviewTurn> ChatHistory::reviewTurns(const QSqlDatabase &database, const QString &character,
+                                                       const QDateTime &before)
+{
+    QSqlQuery query(database);
+    if (!database.isOpen() || !query.prepare(QStringLiteral(
+        "SELECT kind,substr(text,1,4000),created_at FROM chat_messages WHERE character_id=? "
+        "AND kind IN ('user','assistant','local-user','local-assistant') ORDER BY sequence DESC LIMIT 500")))
+        return {};
+    query.addBindValue(character);
+    if (!query.exec())
+        return {};
+    QList<ReviewTurn> turns;
+    QSet<QString> seen;
+    QString reply, replyKind;
+    while (query.next()) {
+        const auto kind = query.value(0).toString();
+        const auto text = query.value(1).toString().trimmed();
+        if (kind.endsWith(QStringLiteral("assistant"))) {
+            reply = text;
+            replyKind = kind;
+            continue;
+        }
+        auto key = text.simplified().toCaseFolded();
+        while (key.endsWith(u'?') || key.endsWith(u'？'))
+            key.chop(1);
+        key = key.trimmed();
+        const auto asked = QDateTime::fromString(query.value(2).toString(), Qt::ISODate);
+        if (!seen.contains(key) && asked.isValid() && asked <= before && !reply.isEmpty()
+            && ((kind == QStringLiteral("user") && replyKind == QStringLiteral("assistant"))
+                || (kind == QStringLiteral("local-user") && replyKind == QStringLiteral("local-assistant"))))
+            turns.append({text, reply, asked});
+        seen.insert(key);
+        reply.clear();
+        replyKind.clear();
+    }
+    return query.lastError().isValid() ? QList<ReviewTurn>{} : turns;
 }
 
 std::optional<ChatHistory::Page> ChatHistory::page(const QSqlDatabase &database, const QString &character, int size,

@@ -17,6 +17,7 @@ public:
     explicit ModelClient(QObject *parent = nullptr);
 
     static QUrl endpointFor(const QString &baseUrl);
+    static bool isLocalEndpoint(const QUrl &url);
     static bool canSendKeyTo(const QUrl &url);
     bool busy() const;
     bool operationBusy() const;

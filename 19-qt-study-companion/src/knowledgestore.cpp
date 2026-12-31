@@ -209,15 +209,16 @@ KnowledgeBlock blockFromQuery(const QSqlQuery &query)
             query.value(6).toInt(), query.value(7).toInt(), query.value(8).toInt(), 0.0, query.value(15).toInt(), query.value(16).toLongLong(), query.value(17).toString()};
 }
 
-const QString selectBlocks = QStringLiteral("SELECT b.id,d.name,b.heading,b.excerpt,b.summary,b.keywords,"
+const QString blockColumns = QStringLiteral("SELECT b.id,d.name,b.heading,b.excerpt,b.summary,b.keywords,"
     "b.first_line,b.last_line,b.confidence,b.lexical,b.embedding,b.embedding_model,b.digest,"
     "EXISTS(SELECT 1 FROM conflicts c JOIN blocks peer ON peer.id=CASE WHEN c.old_block=b.id THEN c.new_block ELSE c.old_block END "
     "JOIN documents src ON src.id=peer.document_id WHERE c.preferred=b.id AND peer.active=1 AND src.enabled=1),"
     "EXISTS(SELECT 1 FROM conflicts c JOIN blocks peer ON peer.id=c.preferred "
     "JOIN documents src ON src.id=peer.document_id WHERE c.preferred!=b.id AND peer.active=1 AND src.enabled=1 "
     "AND (c.old_block=b.id OR c.new_block=b.id)), "
-    "COALESCE((SELECT page FROM block_pages p WHERE p.block_id=b.id),0),d.id,d.created "
-    "FROM blocks b JOIN documents d ON b.document_id=d.id ");
+    "COALESCE((SELECT page FROM block_pages p WHERE p.block_id=b.id),0),d.id,d.created");
+const QString blocksFrom = QStringLiteral(" FROM blocks b JOIN documents d ON b.document_id=d.id ");
+const QString selectBlocks = blockColumns + blocksFrom;
 constexpr int DocumentSlice = 12000;
 const QString checkedPdfPrefix = QStringLiteral("pdf-images-checked:");
 const QString pagedPrefix = QStringLiteral("paged:");
@@ -303,6 +304,9 @@ bool KnowledgeStore::open(const QString &path, bool readOnly)
                        "created TEXT NOT NULL,PRIMARY KEY(signal,context))"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS interaction_policy(kind TEXT PRIMARY KEY,next_allowed TEXT NOT NULL,"
                        "rejections INTEGER NOT NULL DEFAULT 0,last_context TEXT NOT NULL DEFAULT '')"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS idle_review_history(context TEXT PRIMARY KEY,next_allowed TEXT NOT NULL)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS quiz_review_gaps(block_id INTEGER NOT NULL REFERENCES blocks,"
+                       "term TEXT NOT NULL,updated TEXT NOT NULL,PRIMARY KEY(block_id,term)) WITHOUT ROWID"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,kind TEXT,detail TEXT,created TEXT)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY,value TEXT)")};
     for (const QString &sql : schema) {
@@ -1066,6 +1070,113 @@ QList<KnowledgeBlock> KnowledgeStore::recentBlocks(int limit) const
             blocks.append(blockFromQuery(query));
     }
     return blocks;
+}
+
+QList<KnowledgeBlock> KnowledgeStore::reviewBlocks(const QDateTime &before) const
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || !query.prepare(selectBlocks + QStringLiteral(
+        "WHERE b.id IN (SELECT min(k.id) FROM blocks k JOIN documents doc ON doc.id=k.document_id "
+        "WHERE k.active=1 AND k.confidence>=0 AND doc.enabled=1 "
+        "AND NOT EXISTS(SELECT 1 FROM idle_review_history h WHERE h.context='document:' || doc.id AND h.next_allowed>?) "
+        "AND NOT EXISTS(SELECT 1 FROM conflicts c WHERE c.preferred IS NULL AND c.new_block=k.id) "
+        "AND NOT EXISTS(SELECT 1 FROM conflicts c WHERE c.preferred IS NULL AND c.old_block=k.id) "
+        "GROUP BY doc.id HAVING max(coalesce(k.last_used,k.created))<=? "
+        "ORDER BY max(coalesce(k.last_used,k.created)) DESC LIMIT 16) ORDER BY b.created DESC,b.id DESC")))
+        return {};
+    query.addBindValue(now());
+    query.addBindValue(before.toUTC().toString(Qt::ISODateWithMs));
+    QList<KnowledgeBlock> blocks;
+    if (query.exec()) {
+        while (query.next())
+            blocks.append(blockFromQuery(query));
+    }
+    return query.lastError().isValid() ? QList<KnowledgeBlock>{} : blocks;
+}
+
+QList<KnowledgeBlock> KnowledgeStore::unreviewedBlocks(const QDateTime &before) const
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || !query.prepare(selectBlocks + QStringLiteral(
+        "WHERE b.id IN (SELECT min(k.id) FROM blocks k JOIN documents doc ON doc.id=k.document_id "
+        "WHERE k.active=1 AND k.confidence>=0 AND k.last_used IS NULL AND k.created<=? AND doc.enabled=1 "
+        "AND EXISTS(SELECT 1 FROM blocks seen WHERE seen.document_id=doc.id AND seen.active=1 AND seen.last_used IS NOT NULL) "
+        "AND NOT EXISTS(SELECT 1 FROM idle_review_history h WHERE h.context='document:' || doc.id AND h.next_allowed>?) "
+        "AND NOT EXISTS(SELECT 1 FROM conflicts c WHERE c.preferred IS NULL AND (c.old_block=k.id OR c.new_block=k.id)) "
+        "GROUP BY doc.id ORDER BY max(k.created) DESC LIMIT 16) ORDER BY b.created DESC,b.id DESC")))
+        return {};
+    query.addBindValue(before.toUTC().toString(Qt::ISODateWithMs));
+    query.addBindValue(now());
+    QList<KnowledgeBlock> blocks;
+    if (query.exec()) {
+        while (query.next())
+            blocks.append(blockFromQuery(query));
+    }
+    return query.lastError().isValid() ? QList<KnowledgeBlock>{} : blocks;
+}
+
+QList<QuizReviewGap> KnowledgeStore::quizReviewGaps() const
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || !query.prepare(blockColumns + QStringLiteral(",gap.terms") + blocksFrom + QStringLiteral(
+        "JOIN (SELECT block_id,group_concat(term,'、') AS terms,max(updated) AS updated FROM quiz_review_gaps "
+        "GROUP BY block_id) gap ON gap.block_id=b.id WHERE b.active=1 AND d.enabled=1 "
+        "AND NOT EXISTS(SELECT 1 FROM idle_review_history h "
+        "WHERE h.context='quiz:' || b.id AND h.next_allowed>?) "
+        "ORDER BY gap.updated DESC,b.id DESC LIMIT 16")))
+        return {};
+    query.addBindValue(now());
+    QList<QuizReviewGap> gaps;
+    if (query.exec()) {
+        while (query.next())
+            gaps.append({blockFromQuery(query), query.value(18).toString()});
+    }
+    return query.lastError().isValid() ? QList<QuizReviewGap>{} : gaps;
+}
+
+bool KnowledgeStore::updateQuizReviewGap(qint64 block, const QString &term, bool needsReview)
+{
+    if (!m_ready || term.isEmpty())
+        return false;
+    if (!needsReview)
+        return exec(m_db, QStringLiteral("DELETE FROM quiz_review_gaps WHERE block_id=? AND term=?"), {block, term});
+    return exec(m_db, QStringLiteral("INSERT INTO quiz_review_gaps(block_id,term,updated) VALUES(?,?,?) "
+        "ON CONFLICT(block_id,term) DO UPDATE SET updated=excluded.updated"), {block, term, now()});
+}
+
+bool KnowledgeStore::idleReviewDue() const
+{
+    QSqlQuery query(m_db);
+    return m_ready && query.exec(QStringLiteral("SELECT NOT EXISTS(SELECT 1 FROM interaction_policy "
+        "WHERE kind='idle-review' AND datetime(next_allowed)>datetime('now'))"))
+        && query.next() && query.value(0).toBool();
+}
+
+bool KnowledgeStore::reserveIdleReview(const QString &context, const QString &source)
+{
+    constexpr int CooldownHours = 6;
+    if (!m_ready || context.isEmpty() || !m_db.transaction())
+        return false;
+    const auto current = now();
+    QSqlQuery query(m_db);
+    const auto reserve = [&] {
+        if (!query.prepare(QStringLiteral("INSERT INTO idle_review_history(context,next_allowed) VALUES(?,?) "
+                "ON CONFLICT(context) DO UPDATE SET next_allowed=excluded.next_allowed WHERE next_allowed<=?")))
+            return false;
+        query.addBindValue(context);
+        query.addBindValue(QDateTime::currentDateTimeUtc().addDays(14).toString(Qt::ISODateWithMs));
+        query.addBindValue(current);
+        if (!query.exec() || query.numRowsAffected() != 1)
+            return false;
+        query.finish();
+        return offerInteraction(QStringLiteral("idle-review"), context + u' ' + current.left(10), CooldownHours)
+            && setSetting(QStringLiteral("idleReviewSource"), source)
+            && exec(m_db, QStringLiteral("DELETE FROM idle_review_history WHERE next_allowed<=?"), {current});
+    };
+    if (reserve() && m_db.commit())
+        return true;
+    m_db.rollback();
+    return false;
 }
 
 QVariantMap KnowledgeStore::correctionFor(const QString &question) const

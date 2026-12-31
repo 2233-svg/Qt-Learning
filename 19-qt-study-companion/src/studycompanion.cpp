@@ -181,6 +181,7 @@ QVariantList stringListToVariants(const QStringList &values)
 
 StudyCompanion::StudyCompanion(QObject *parent)
     : QObject(parent),
+      m_settings(ProjectData::settingsFile(), QSettings::IniFormat),
       m_baseUrl(m_settings.value(QStringLiteral("model/baseUrl"),
                                  QStringLiteral("http://127.0.0.1:11434/v1")).toString()),
       m_model(m_settings.value(QStringLiteral("model/name")).toString()),
@@ -296,6 +297,11 @@ StudyCompanion::StudyCompanion(QObject *parent)
     });
 
     connect(&m_client, &ModelClient::busyChanged, this, &StudyCompanion::busyChanged);
+    connect(&m_aiProofreadingClient, &ModelClient::succeeded, this, &StudyCompanion::receiveAiProofreading);
+    connect(&m_aiProofreadingClient, &ModelClient::failed, this, [this](const QString &error, bool canceled) {
+        finishAiProofreading(canceled ? tr("已取消 AI 复核。已返回的建议仍可查看。")
+            : tr("AI 复核中断。%1").arg(error));
+    });
     connect(&m_client, &ModelClient::operationChanged, this, &StudyCompanion::modelConnectionChanged);
     connect(&m_client, &ModelClient::connectionTestFinished, this,
             [this](const QString &result, bool) {
@@ -874,7 +880,7 @@ int StudyCompanion::totalOutputTokens() const { return m_totalOutputTokens; }
 bool StudyCompanion::usageEstimated() const { return m_usageEstimated; }
 bool StudyCompanion::busy() const
 {
-    return chatBlocked() || importingDocuments() || extractingKeywords();
+    return chatBlocked() || importingDocuments() || extractingKeywords() || aiProofreadingBusy();
 }
 bool StudyCompanion::chatBusy() const
 {
@@ -1265,6 +1271,7 @@ QString StudyCompanion::saveModel(const QString &baseUrl, const QString &model,
         m_settings.setValue(personaKey(m_characterId), customPersona);
     saveConversation(m_characterId);
     emit settingsChanged();
+    emit promptLibraryChanged();
     return {};
 }
 
@@ -2402,8 +2409,7 @@ bool StudyCompanion::send(const QString &input, bool newBubble)
     if (behavior.open(QIODevice::ReadOnly))
         messages.prepend(message(QStringLiteral("system"), QString::fromUtf8(behavior.readAll())));
     const auto endpoint = ModelClient::endpointFor(m_baseUrl);
-    if (endpoint.host().compare(QStringLiteral("localhost"), Qt::CaseInsensitive) == 0
-        || QHostAddress(endpoint.host()).isLoopback()) {
+    if (ModelClient::isLocalEndpoint(endpoint)) {
         QStringList localPreferences = m_settings.value(memoryKey(m_characterId)).toStringList();
         for (const QString &kind : {QStringLiteral("name"), QStringLiteral("tone"), QStringLiteral("schedule"),
                                     QStringLiteral("taboo"), QStringLiteral("reminder")})
@@ -2413,13 +2419,19 @@ bool StudyCompanion::send(const QString &input, bool newBubble)
             messages.append(message(QStringLiteral("system"), tr("用户明确表达的互动偏好，仅在相关时使用：\n%1")
                 .arg(localPreferences.join(u'\n'))));
     }
+    const auto libraryInstructions = promptInstructions(endpoint);
+    const auto promptIndex = messages.size();
+    if (!libraryInstructions.isEmpty())
+        messages.append(message(QStringLiteral("system"), libraryInstructions));
     for (const auto &entry : m_history)
         messages.append(entry);
     messages.append(message(QStringLiteral("user"), input));
     m_requestContext = messages.toVariantList();
+    if (!libraryInstructions.isEmpty())
+        m_requestContext[promptIndex] = message(QStringLiteral("system"), tr("已应用提示词仓库中启用的长期规范。")).toVariantMap();
     m_contextTokenEstimate = 0;
-    for (const auto &entry : m_requestContext)
-        m_contextTokenEstimate += estimateTokens(entry.toMap().value(QStringLiteral("content")).toString());
+    for (const auto &entry : std::as_const(messages))
+        m_contextTokenEstimate += estimateTokens(entry.toObject().value(QStringLiteral("content")).toString());
     m_inputTokens = m_contextTokenEstimate;
     m_outputTokens = 0;
     m_usageEstimated = true;

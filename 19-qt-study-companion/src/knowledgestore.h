@@ -2,6 +2,7 @@
 
 #include "documentimport.h"
 
+#include <QDateTime>
 #include <QSqlDatabase>
 #include <QStringList>
 #include <QVariantList>
@@ -31,6 +32,8 @@ struct KnowledgeImport {
     int conflicts = 0;
     QStringList topics;
 };
+
+struct QuizReviewGap { KnowledgeBlock block; QString terms; };
 
 enum class RelationshipResult { Unavailable, AlreadyKnown, Saved, NeedsConfirmation, Suppressed };
 
@@ -64,6 +67,12 @@ public:
     QVariantList conflicts(const QList<KnowledgeBlock> &related = {}) const;
     int pendingConflictCount() const;
     QList<KnowledgeBlock> recentBlocks(int limit) const;
+    QList<KnowledgeBlock> reviewBlocks(const QDateTime &before) const;
+    QList<KnowledgeBlock> unreviewedBlocks(const QDateTime &before) const;
+    QList<QuizReviewGap> quizReviewGaps() const;
+    bool updateQuizReviewGap(qint64 block, const QString &term, bool needsReview);
+    bool idleReviewDue() const;
+    bool reserveIdleReview(const QString &context, const QString &source);
     QVariantMap correctionFor(const QString &question) const;
     QVariantMap factFor(const QString &question) const;
     bool recordAttention(const QString &topic);
