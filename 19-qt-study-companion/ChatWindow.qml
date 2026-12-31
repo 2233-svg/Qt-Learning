@@ -607,7 +607,7 @@ Window {
                                     PaperButton {
                                         compact: true
                                         quiet: true
-                                        text: "查看依据"
+                                        text: "查看参考来源"
                                         visible: (row.modelData.evidence || []).length > 0
                                         onClicked: chatWindow.showKnowledgeEvidence(row.modelData)
                                     }

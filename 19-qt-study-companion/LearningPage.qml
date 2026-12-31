@@ -1412,13 +1412,13 @@ ScrollView {
                         id: searchField
                         Accessible.name: "检索已学资料"
                         Layout.fillWidth: true
-                        placeholderText: "用文档里的依据找答案"
+                        placeholderText: "让 AI 根据已学资料回答"
                         onAccepted: root.search()
                     }
                     PaperButton {
                         text: "提问"
                         primary: true
-                        enabled: root.companion.knowledgeReady && !root.companion.chatBlocked && searchField.text.trim().length > 0
+                        enabled: !root.companion.chatBlocked && searchField.text.trim().length > 0
                         onClicked: root.search()
                     }
                 }
@@ -1438,6 +1438,7 @@ ScrollView {
                     model: root.evidenceVisible ? root.evidence : []
                     delegate: ColumnLayout {
                         required property var modelData
+                        required property int index
                         Layout.fillWidth: true
                         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.edge }
                         Flow {
@@ -1445,7 +1446,7 @@ ScrollView {
                             spacing: Theme.space8
                             TextEdit {
                                 width: Math.min(implicitWidth, parent.width)
-                                text: modelData.source
+                                text: "[" + (index + 1) + "] " + modelData.source
                                 textFormat: TextEdit.PlainText
                                 color: Theme.muted
                                 font.pixelSize: Theme.metaSize
@@ -1479,9 +1480,24 @@ ScrollView {
                     }
                 }
                 PaperCheck {
-                    text: "聊天里的知识问题也优先交给本地知识库"
+                    text: "聊天中的知识问题先查本地资料"
                     checked: root.companion.localKnowledgeOnly
                     onToggled: root.companion.localKnowledgeOnly = checked
+                }
+                Wrapped {
+                    text: "有匹配的资料时，AI 参考对应原文回答。没有足够依据时，由已配置的模型补充通用知识。"
+                    color: Theme.muted
+                }
+                PaperCheck {
+                    visible: root.companion.remoteModelConfigured
+                    text: "允许当前远程模型参考本地资料片段"
+                    checked: root.companion.remoteKnowledgeAccess
+                    onToggled: root.companion.remoteKnowledgeAccess = checked
+                }
+                Wrapped {
+                    visible: root.companion.remoteModelConfigured
+                    text: "开启后，提问时仅发送本轮命中的文件名、位置和原文片段。"
+                    color: Theme.muted
                 }
                 RowLayout {
                     Layout.fillWidth: true

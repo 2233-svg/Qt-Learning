@@ -39,6 +39,7 @@ private slots:
     void confirmsOcrBatchesOutOfOrderAndRollsBackOnFailure();
     void savesPendingOcrEditsAndSourceWithoutConfirming();
     void searchFindsShortTermsAndSemanticMatches();
+    void excludesWeakAndTitleOnlyEvidence();
     void synchronizesFullTextIndexWithImportedSources();
     void conflictLookupUsesOnlyReturnedBlocks();
     void replacesOnlyAfterSuccessfulCommit();
@@ -47,6 +48,39 @@ private slots:
     void schedulesQuizReviewsFromAnswerHistory();
     void searchWithLargeCollection();
 };
+
+void KnowledgeStoreTest::excludesWeakAndTitleOnlyEvidence()
+{
+    QTemporaryDir dir;
+    KnowledgeStore store;
+    QVERIFY(store.open(dir.filePath(QStringLiteral("knowledge.sqlite3"))));
+    const auto irrelevant = store.learn(QStringLiteral("Mars transit duration notes.pdf"),
+        QStringLiteral("Calibration requires inventory and a completed checklist."));
+    const auto relevant = store.learn(QStringLiteral("Mission.pdf"),
+        QStringLiteral("Instrument check.\fMars transit duration was seven months."), 2, QString(64, u'a'));
+    QVERIFY(irrelevant.saved);
+    QVERIFY(relevant.saved);
+    const QString question = QStringLiteral("Mars transit duration");
+    QVERIFY(!store.search(question, 4, {}, {}, {irrelevant.documentId}).isEmpty());
+    QVERIFY(store.search(question, 4, {}, {}, {irrelevant.documentId}, 0.35).isEmpty());
+    const auto results = store.search(question, 4, {}, {}, {}, 0.35);
+    QCOMPARE(results.size(), 1);
+    QCOMPARE(results.first().documentId, relevant.documentId);
+    QCOMPARE(results.first().page, 2);
+
+    const auto attachment = store.learn(QStringLiteral("flight.html"),
+        QStringLiteral("FLIGHT873 belongs to the planet Venus in this document."));
+    QVERIFY(attachment.saved);
+    const auto passages = store.search(QStringLiteral("查找 FLIGHT873 对应的行星"), 4, {}, {}, {attachment.documentId}, 0.20);
+    QCOMPARE(passages.size(), 1);
+    QVERIFY(passages.first().text.contains(QStringLiteral("Venus")));
+
+    const QString weakQuestion = QStringLiteral("calibration frequency voltage tolerances expected values");
+    const auto candidates = store.search(weakQuestion, 4);
+    QVERIFY(!candidates.isEmpty());
+    QVERIFY(store.adjustConfidence(candidates.first().id, 2, QStringLiteral("fixture")));
+    QVERIFY(store.search(weakQuestion, 4, {}, {}, {}, 0.35).isEmpty());
+}
 
 void KnowledgeStoreTest::schedulesQuizReviewsFromAnswerHistory()
 {

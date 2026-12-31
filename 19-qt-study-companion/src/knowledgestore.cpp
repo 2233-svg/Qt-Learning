@@ -1052,7 +1052,7 @@ bool KnowledgeStore::discardDocumentReview(qint64 id)
 
 QList<KnowledgeBlock> KnowledgeStore::search(const QString &question, int limit,
                                            const QString &model, const QVector<float> &embedding,
-                                           const QList<qint64> &documentIds) const
+                                           const QList<qint64> &documentIds, double minimumEvidence) const
 {
     const auto queryTerms = terms(question);
     if (queryTerms.isEmpty() || !m_ready)
@@ -1074,8 +1074,8 @@ QList<KnowledgeBlock> KnowledgeStore::search(const QString &question, int limit,
     }
     if (total < 1.0 && embedding.isEmpty())
         return {};
-    const auto matchedWeight = [&weights](const QSqlQuery &row, const QString &heading) {
-        const QString field = (row.value(1).toString() + u' ' + heading + u' ' + row.value(3).toString()).toLower();
+    const auto matchedWeight = [&weights](const QString &text) {
+        const QString field = text.toLower();
         double found = 0;
         for (auto it = weights.constBegin(); it != weights.constEnd(); ++it) {
             if (field.contains(it.key()))
@@ -1108,7 +1108,8 @@ QList<KnowledgeBlock> KnowledgeStore::search(const QString &question, int limit,
         }
         if (candidates.exec()) {
             while (!QThread::currentThread()->isInterruptionRequested() && candidates.next()) {
-                if (matchedWeight(candidates, candidates.value(2).toString()) >= 1.0) {
+                if (matchedWeight(candidates.value(1).toString() + u' ' + candidates.value(2).toString()
+                                  + u' ' + candidates.value(3).toString()) >= 1.0) {
                     candidateIds.append(candidates.value(0).toLongLong());
                     if (candidateIds.size() > MaxCandidates)
                         break;
@@ -1170,13 +1171,20 @@ QList<KnowledgeBlock> KnowledgeStore::search(const QString &question, int limit,
     QList<KnowledgeBlock> matches;
     while (!QThread::currentThread()->isInterruptionRequested() && query.next()) {
         const QString heading = query.value(2).toString();
-        const double found = matchedWeight(query, heading);
+        const QString excerpt = query.value(3).toString();
+        const double found = matchedWeight(query.value(1).toString() + u' ' + heading + u' ' + excerpt);
         const double semantic = !embedding.isEmpty() && query.value(11).toString() == model
             ? cosine(embedding, query.value(10).toByteArray()) : 0.0;
         if (found < 1.0 && semantic < 0.64)
             continue;
-        double score = found / qMax(1.0, total) * 0.67 + qMax(0.0, cosine(vector, query.value(9).toByteArray())) * 0.22
-            + qMax(0.0, semantic) * 0.42 + query.value(8).toInt() * 0.018
+        const double textSimilarity = qMax(0.0, cosine(vector, query.value(9).toByteArray())) * 0.22;
+        const double semanticSimilarity = qMax(0.0, semantic) * 0.42;
+        const double evidence = minimumEvidence > 0.0
+            ? matchedWeight(excerpt) / qMax(1.0, total) * 0.67 + textSimilarity + semanticSimilarity : 0.0;
+        if (evidence < minimumEvidence)
+            continue;
+        double score = found / qMax(1.0, total) * 0.67 + textSimilarity + semanticSimilarity
+            + query.value(8).toInt() * 0.018
             + (query.value(13).toBool() ? 0.14 : 0.0) - (query.value(14).toBool() ? 0.12 : 0.0);
         if (attention.contains(heading))
             score += 0.04;
@@ -1196,6 +1204,23 @@ QList<KnowledgeBlock> KnowledgeStore::search(const QString &question, int limit,
     if (canShortlist)
         database.rollback();
     return valid && !QThread::currentThread()->isInterruptionRequested() ? matches : QList<KnowledgeBlock>{};
+}
+
+QList<KnowledgeBlock> KnowledgeStore::activeBlocks(const QList<qint64> &ids) const
+{
+    QSqlQuery query(m_db);
+    QList<KnowledgeBlock> blocks;
+    if (!m_ready || ids.isEmpty() || !query.prepare(selectBlocks
+        + QStringLiteral("WHERE b.active=1 AND d.enabled=1 AND b.id IN (")
+        + QStringList(ids.size(), QStringLiteral("?")).join(u',') + u')'))
+        return blocks;
+    for (const auto id : ids)
+        query.addBindValue(id);
+    if (query.exec()) {
+        while (query.next())
+            blocks.append(blockFromQuery(query));
+    }
+    return blocks;
 }
 
 QVariantList KnowledgeStore::conflicts(const QList<KnowledgeBlock> &related) const

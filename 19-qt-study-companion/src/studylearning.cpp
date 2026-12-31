@@ -30,6 +30,9 @@
 
 namespace
 {
+constexpr double MinimumKnowledgeEvidence = 0.35;
+constexpr double MinimumAttachmentRelevance = 0.20;
+
 bool containsPrivateCredential(const QString &text, const QString &currentKey)
 {
     static const QRegularExpression secret(QStringLiteral(
@@ -73,7 +76,7 @@ QString extractAnswer(const KnowledgeBlock &block, const QString &question)
 {
     static const QRegularExpression split(QStringLiteral(R"(\n+|(?<=[。！？!?])|(?<=\.)\s+)"));
     const QStringList units = block.text.split(split, Qt::SkipEmptyParts);
-    QString answer = block.summary;
+    QString answer = block.text.trimmed();
     int best = 0;
     for (const QString &unit : units) {
         int overlap = 0;
@@ -206,8 +209,13 @@ QVariantMap StudyCompanion::learningSuggestion() const { return m_learningSugges
 bool StudyCompanion::learningPrompts() const { return m_settings.value(QStringLiteral("learning/prompts"), true).toBool(); }
 QVariantList StudyCompanion::knowledgeEvidence() const
 {
+    return evidenceFor(m_lastKnowledgeBlocks);
+}
+
+QVariantList StudyCompanion::evidenceFor(const QList<KnowledgeBlock> &blocks)
+{
     QVariantList result;
-    for (const auto &block : m_lastKnowledgeBlocks)
+    for (const auto &block : blocks)
         result.append(QVariantMap{{QStringLiteral("source"), sourceLabel(block)},
                                   {QStringLiteral("excerpt"), block.text},
                                   {QStringLiteral("documentId"), QString::number(block.documentId)},
@@ -1270,68 +1278,56 @@ void StudyCompanion::indexMoreEmbeddings()
 
 QString StudyCompanion::knowledgeAnswer(const QString &question, const QList<KnowledgeBlock> &blocks, const QVariantMap &conflict)
 {
-    m_lastKnowledgeReply = true;
-    m_lastKnowledgeBlocks = blocks;
+    m_lastKnowledgeReply = false;
+    m_lastKnowledgeBlocks.clear();
     m_lastKnowledgeQuestion = question;
     const auto correction = m_knowledge.correctionFor(question);
     if (!correction.isEmpty()) {
-        m_lastKnowledgeBlocks.clear();
-        emit knowledgeChanged();
         return tr("结论：%1\n依据：你之前明确纠正过这个问题。\n不确定处：这是你的确认，未用文档独立核实。")
             .arg(correction.value(QStringLiteral("content")).toString());
     }
     const auto known = m_knowledge.factFor(question);
     if (blocks.isEmpty() && !known.isEmpty()) {
-        emit knowledgeChanged();
         return tr("结论：%1\n依据：这条信息是你明确告诉我的。\n不确定处：目前没有对应文档可交叉核对。")
             .arg(known.value(QStringLiteral("content")).toString());
     }
-    if (blocks.isEmpty()) {
-        if (!containsPrivateCredential(question, m_apiKey)) {
-            callLearningTool(QStringLiteral("memorize"), {{QStringLiteral("type"), QStringLiteral("blindspot")},
-                {QStringLiteral("content"), question}, {QStringLiteral("source"), tr("本地检索缺少依据")}});
-            m_knowledge.remember(QStringLiteral("reflection"), QStringLiteral("blindspot"), question, tr("本地检索缺少依据"), -1);
-            m_knowledge.recordAttention(question);
-        }
-        emit knowledgeChanged();
-        return tr("这个我还没学过。根据目前的本地资料，我还不能确定。你可以导入相关文档，或直接告诉我关键步骤。");
-    }
-    m_knowledge.markUsed(blocks);
-    m_knowledge.recordAttention(blocks.front().heading);
-    emit knowledgeChanged();
-    if (!conflict.isEmpty())
+    if (!conflict.isEmpty()) {
+        m_lastKnowledgeBlocks = blocks;
         return tr("结论：资料里有两种可能冲突的说法。\n依据：《%1》写的是「%2」；《%3》写的是「%4」。"
                   "\n不确定处：目前保留两种说法，请在知识库里确认采用哪条。")
             .arg(conflict.value(QStringLiteral("oldDocument")).toString(), conflict.value(QStringLiteral("oldText")).toString(),
                  conflict.value(QStringLiteral("newDocument")).toString(), conflict.value(QStringLiteral("newText")).toString());
+    }
+    if (blocks.isEmpty())
+        return {};
+
     const auto &best = blocks.front();
+    m_lastKnowledgeReply = true;
+    m_lastKnowledgeBlocks = {best};
+    m_knowledge.markUsed(m_lastKnowledgeBlocks);
+    m_knowledge.recordAttention(best.heading);
     static const QRegularExpression sensitive(QStringLiteral(
         "(?:剂量|用药|治疗方案|疾病诊断|法律责任|诉讼策略|投资建议|股票买卖|财务决策)"));
     const bool sensitiveTopic = sensitive.match(question).hasMatch();
-    const bool weak = sensitiveTopic || best.confidence < 0 || best.score < 0.35;
     const QString quote = extractAnswer(best, question);
     static const QRegularExpression proposedValue(QStringLiteral(
         R"((?:应该|我以为|原来是|是不是|难道是)[^\n。？?]{0,12}?(\d+(?:\.\d+)?\s*(?:秒|分钟|小时|天|%|GB|MB|次|元)))"));
     const auto proposed = proposedValue.match(question);
     static const QRegularExpression measuredValue(QStringLiteral(R"(\d+(?:\.\d+)?\s*(?:秒|分钟|小时|天|%|GB|MB|次|元))"));
     const auto measured = measuredValue.match(quote);
-    if (!weak && proposed.hasMatch() && measured.hasMatch()) {
+    if (!sensitiveTopic && proposed.hasMatch() && measured.hasMatch()) {
         const QString userValue = proposed.captured(1).remove(u' ');
         const QString documentValue = measured.captured().remove(u' ');
         if (userValue != documentValue)
             return tr("结论：你提到的「%1」和文档里的「%2」不一致。\n依据：%3。\n不确定处：这可能涉及版本变化，请确认以哪个为准。")
                 .arg(proposed.captured(1), measured.captured(), sourceLabel(best));
     }
-    QString answer = weak ? tr("结论：根据现有资料，我还不能确定。\n依据：%1 有一段相关原文「%2」。")
+    QString answer = sensitiveTopic ? tr("资料摘录：%1 原文写的是「%2」。")
                               .arg(sourceLabel(best), quote)
                           : tr("结论：%1\n依据：%2（置信度%3），这段内容来自文档。")
                               .arg(quote, sourceLabel(best), confidenceLabel(best.confidence));
-    if (blocks.size() > 1 && blocks[1].document != best.document && blocks[1].score >= best.score * 0.75)
-        answer += tr("\n另有相关片段：%1。").arg(sourceLabel(blocks[1]));
     if (sensitiveTopic)
         answer += tr("\n不确定处：这段材料仅供理解一般信息。个人情况请向相应专业人士核实。");
-    else if (weak)
-        answer += tr("\n不确定处：匹配或置信度较低，只能列出相关原文供核对。");
     else
         answer += tr("\n不确定处：结论限于这份资料的适用范围，尚未独立验证。");
     return answer;
@@ -1353,7 +1349,26 @@ QString StudyCompanion::askKnowledge(const QString &question)
     return searchKnowledge(question, {});
 }
 
-QString StudyCompanion::searchKnowledge(const QString &question, const QList<qint64> &documentIds)
+QString StudyCompanion::replyToKnowledgeMiss(const QString &input, const QString &reason)
+{
+    m_lastKnowledgeReply = false;
+    m_lastKnowledgeBlocks.clear();
+    m_lastKnowledgeQuestion = input;
+    emit knowledgeChanged();
+    QString answer = reason;
+    if (containsPrivateCredential(input, m_apiKey)) {
+        answer += tr("\n问题包含凭据，未发送给模型。");
+    } else if (configured() && send(input, true, KnowledgeRequest::Fallback)) {
+        return tr("本地资料没有可用依据，正在等待已配置的模型回答…");
+    } else if (!configured()) {
+        answer += tr("\n可在「模型设置」配置大模型，让它补充通用知识。");
+    }
+    showLocalReply(input, answer);
+    emit knowledgeAnswerReady(answer);
+    return answer;
+}
+
+QString StudyCompanion::searchKnowledge(const QString &question, const QList<qint64> &documentIds, bool explicitSearch)
 {
     const QString input = question.trimmed().left(4000);
     if (input.isEmpty())
@@ -1361,8 +1376,10 @@ QString StudyCompanion::searchKnowledge(const QString &question, const QList<qin
     if (chatBlocked())
         return tr("请等当前对话或迁移完成后再检索。");
     if (!m_knowledge.ready())
-        return tr("本地知识库无法打开，这次没有检索到资料。");
-    const QString model = containsPrivateCredential(input, m_apiKey) ? QString() : activeEmbeddingModel();
+        return documentIds.isEmpty() ? replyToKnowledgeMiss(input, tr("本地知识库无法打开，这次没能核对资料。"))
+                                     : tr("本地知识库无法打开，这次没有检索到附件。");
+    const QString model = containsPrivateCredential(input, m_apiKey)
+        || (documentIds.isEmpty() && m_knowledge.recentBlocks(1).isEmpty()) ? QString() : activeEmbeddingModel();
     QString query = input;
     if (documentIds.isEmpty() && query.size() <= 16 && !m_lastKnowledgeBlocks.isEmpty()
         && (query.contains(QStringLiteral("呢")) || query.contains(QStringLiteral("这一步"))
@@ -1373,7 +1390,7 @@ QString StudyCompanion::searchKnowledge(const QString &question, const QList<qin
     emit busyChanged();
     const QString character = m_characterId;
     const QString database = QDir(ProjectData::persistentDataDirectory()).filePath(QStringLiteral("knowledge.sqlite3"));
-    const auto completed = [this, model, input, character, query, database, serial, documentIds](const LocalEmbeddings::Vectors &vectors) {
+    const auto completed = [this, model, input, character, query, database, serial, documentIds, explicitSearch](const LocalEmbeddings::Vectors &vectors) {
         if (serial != m_knowledgeQuerySerial)
             return;
         m_knowledgeReply.clear();
@@ -1386,7 +1403,9 @@ QString StudyCompanion::searchKnowledge(const QString &question, const QList<qin
             if (!result->opened || QThread::currentThread()->isInterruptionRequested())
                 return;
             const bool rerank = DocumentAi::available();
-            result->blocks = store.search(query, rerank ? 12 : 4, model, vector, documentIds);
+            // A scoped attachment lookup returns excerpts, so exact identifier hits can be useful on their own.
+            const double minimumEvidence = documentIds.isEmpty() ? MinimumKnowledgeEvidence : MinimumAttachmentRelevance;
+            result->blocks = store.search(query, rerank ? 12 : 4, model, vector, documentIds, minimumEvidence);
             if (rerank && result->blocks.size() > 4) {
                 QJsonArray passages;
                 for (const auto &block : result->blocks)
@@ -1412,14 +1431,27 @@ QString StudyCompanion::searchKnowledge(const QString &question, const QList<qin
                     result->blocks = std::move(sorted);
                 }
             }
+            if (documentIds.isEmpty()) {
+                if (result->blocks.isEmpty())
+                    return;
+                result->conflict = store.conflicts({result->blocks.front()}).value(0).toMap();
+                if (!result->conflict.isEmpty()) {
+                    auto sources = store.activeBlocks({result->conflict.value(QStringLiteral("oldId")).toLongLong(),
+                                                      result->conflict.value(QStringLiteral("newId")).toLongLong()});
+                    if (sources.size() == 2) {
+                        result->blocks = std::move(sources);
+                        return;
+                    }
+                    result->conflict.clear();
+                }
+                result->blocks.removeIf([](const KnowledgeBlock &block) { return block.confidence < 0; });
+            }
             if (result->blocks.size() > 4)
                 result->blocks.resize(4);
-            if (documentIds.isEmpty() && !result->blocks.isEmpty())
-                result->conflict = store.conflicts(result->blocks).value(0).toMap();
         });
         worker->setParent(this);
         m_knowledgeSearchThread = worker;
-        connect(worker, &QThread::finished, this, [this, worker, result, input, model, character, serial,
+        connect(worker, &QThread::finished, this, [this, worker, result, input, model, character, serial, explicitSearch,
                                                    semantic = !vector.isEmpty(), fromAttachments = !documentIds.isEmpty()] {
             m_knowledgeSearchThread = nullptr;
             worker->deleteLater();
@@ -1428,11 +1460,10 @@ QString StudyCompanion::searchKnowledge(const QString &question, const QList<qin
                 QString answer = tr("本地知识库无法打开，这次没有检索到资料。");
                 if (result->opened) {
                     if (fromAttachments) {
-                        m_lastKnowledgeReply = true;
+                        m_lastKnowledgeReply = !result->blocks.isEmpty();
                         m_lastKnowledgeQuestion = input;
                         m_lastKnowledgeBlocks = result->blocks;
                         m_knowledge.markUsed(result->blocks);
-                        emit knowledgeChanged();
                         if (result->blocks.isEmpty()) {
                             answer = tr("本次附件中没有找到足以回答的片段。可以换个具体的问题，或打开资料核对。");
                         } else {
@@ -1443,17 +1474,33 @@ QString StudyCompanion::searchKnowledge(const QString &question, const QList<qin
                         }
                     } else {
                         answer = knowledgeAnswer(input, result->blocks, result->conflict);
+                        if (answer.isEmpty() && explicitSearch && !containsPrivateCredential(input, m_apiKey)) {
+                            const QString source = tr("本地检索缺少依据");
+                            callLearningTool(QStringLiteral("memorize"), {{QStringLiteral("type"), QStringLiteral("blindspot")},
+                                {QStringLiteral("content"), input}, {QStringLiteral("source"), source}});
+                            m_knowledge.remember(QStringLiteral("reflection"), QStringLiteral("blindspot"), input, source, -1);
+                        }
                     }
-                    if (!model.isEmpty() && !semantic)
-                        answer += tr("\n本机语义检索不可用，已用关键词和文本向量核对。");
                 } else {
                     m_lastKnowledgeReply = false;
                     m_lastKnowledgeBlocks.clear();
                     m_lastKnowledgeQuestion.clear();
-                    emit knowledgeChanged();
                 }
-                showLocalReply(input, answer, result->opened ? knowledgeEvidence() : QVariantList{});
-                emit knowledgeAnswerReady(answer);
+                if (!fromAttachments && (!result->opened || answer.isEmpty())) {
+                    replyToKnowledgeMiss(input, result->opened ? tr("本地资料没有找到足以回答的内容。") : answer);
+                } else if (m_lastKnowledgeReply && canSendKnowledgeSources()
+                           && !containsPrivateCredential(input, m_apiKey)
+                           && send(input, true, KnowledgeRequest::WithSources, result->blocks)) {
+                    m_lastKnowledgeBlocks = result->blocks;
+                    m_knowledge.markUsed(result->blocks);
+                    emit knowledgeChanged();
+                } else {
+                    if (!model.isEmpty() && !semantic)
+                        answer += tr("\n本机语义检索不可用，已用关键词和文本向量核对。");
+                    emit knowledgeChanged();
+                    showLocalReply(input, answer, knowledgeEvidence());
+                    emit knowledgeAnswerReady(answer);
+                }
             }
             emit busyChanged();
             indexMoreEmbeddings();
@@ -1841,11 +1888,7 @@ bool StudyCompanion::handleLearningMessage(const QString &input)
     const bool explicitSearch = input.contains(QStringLiteral("知识库")) || input.contains(QStringLiteral("文档里"))
         || input.contains(QStringLiteral("你学过")) || input.startsWith(QStringLiteral("查资料"));
     if (explicitSearch || (localKnowledgeOnly() && factQuestion.match(input).hasMatch())) {
-        if (!m_knowledge.ready()) {
-            showLocalReply(input, tr("本地知识库无法打开，这次没能检索。"));
-        } else {
-            askKnowledge(input);
-        }
+        searchKnowledge(input, {}, explicitSearch);
         return true;
     }
     return false;

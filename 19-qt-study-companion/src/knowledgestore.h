@@ -66,7 +66,8 @@ public:
     KnowledgeImport learnReviewedDocument(const DocumentImport::Review &review);
     QList<KnowledgeBlock> search(const QString &question, int limit,
                                  const QString &model = {}, const QVector<float> &embedding = {},
-                                 const QList<qint64> &documentIds = {}) const;
+                                 const QList<qint64> &documentIds = {}, double minimumEvidence = 0.0) const;
+    QList<KnowledgeBlock> activeBlocks(const QList<qint64> &ids) const;
     QVariantList conflicts(const QList<KnowledgeBlock> &related = {}) const;
     int pendingConflictCount() const;
     QList<KnowledgeBlock> recentBlocks(int limit) const;

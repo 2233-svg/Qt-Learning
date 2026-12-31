@@ -133,6 +133,8 @@ class StudyCompanion : public QObject
     Q_PROPERTY(bool learningPrompts READ learningPrompts WRITE setLearningPrompts NOTIFY learningSuggestionChanged)
     Q_PROPERTY(bool doNotDisturb READ doNotDisturb WRITE setDoNotDisturb NOTIFY quietModeChanged)
     Q_PROPERTY(bool localKnowledgeOnly READ localKnowledgeOnly WRITE setLocalKnowledgeOnly NOTIFY knowledgeChanged)
+    Q_PROPERTY(bool remoteKnowledgeAccess READ remoteKnowledgeAccess WRITE setRemoteKnowledgeAccess NOTIFY settingsChanged)
+    Q_PROPERTY(bool remoteModelConfigured READ remoteModelConfigured NOTIFY settingsChanged)
     Q_PROPERTY(QString embeddingModel READ embeddingModel NOTIFY knowledgeChanged)
     Q_PROPERTY(QString embeddingStatus READ embeddingStatus NOTIFY knowledgeChanged)
     Q_PROPERTY(bool extractingKeywords READ extractingKeywords NOTIFY keywordExtractionChanged)
@@ -336,6 +338,9 @@ public:
     void setDoNotDisturb(bool enabled);
     bool localKnowledgeOnly() const;
     void setLocalKnowledgeOnly(bool enabled);
+    bool remoteKnowledgeAccess() const;
+    void setRemoteKnowledgeAccess(bool enabled);
+    bool remoteModelConfigured() const;
     QString embeddingModel() const;
     QString embeddingStatus() const;
     bool extractingKeywords() const;
@@ -442,8 +447,13 @@ private:
     void cancelKnowledgeSearch();
     void showLocalReply(const QString &input, const QString &answer, const QVariantList &evidence = {});
     QString knowledgeAnswer(const QString &question, const QList<KnowledgeBlock> &blocks, const QVariantMap &conflict);
-    QString searchKnowledge(const QString &question, const QList<qint64> &documentIds);
-    bool send(const QString &input, bool newBubble);
+    QString searchKnowledge(const QString &question, const QList<qint64> &documentIds, bool explicitSearch = true);
+    QString replyToKnowledgeMiss(const QString &input, const QString &reason);
+    enum class KnowledgeRequest { None, Fallback, WithSources };
+    bool canSendKnowledgeSources() const;
+    static QVariantList evidenceFor(const QList<KnowledgeBlock> &blocks);
+    bool send(const QString &input, bool newBubble, KnowledgeRequest knowledgeRequest = KnowledgeRequest::None,
+              QList<KnowledgeBlock> sources = {});
     void append(const QString &kind, const QString &text, const QString &reasoning = {}, const QVariantList &evidence = {});
     void setError(const QString &reason);
     void setReplyFeedback(ReplyStage stage, const QString &tone = {}, const QString &summary = {});
@@ -577,6 +587,8 @@ private:
     QJsonArray m_history;
     QString m_pendingInput;
     bool m_pendingUserInput = false;
+    KnowledgeRequest m_knowledgeRequest = KnowledgeRequest::None;
+    QList<KnowledgeBlock> m_modelKnowledgeBlocks;
     QString m_retryInput;
     QString m_chatError;
     ReplyStage m_replyStage = NoReply;
