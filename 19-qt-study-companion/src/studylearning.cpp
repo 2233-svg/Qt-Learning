@@ -256,7 +256,7 @@ void StudyCompanion::queueChatKnowledgeAnalysis(const QString &question, const Q
         || containsPrivateCredential(question, m_apiKey) || containsPrivateCredential(answer, m_apiKey))
         return;
 
-    ChatKnowledgeTurn turn{ModelClient::endpointFor(m_baseUrl), m_characterId, question.left(1800),
+    ChatKnowledgeTurn turn{ModelClient::endpointFor(m_baseUrl), currentConversationKey(), question.left(1800),
                            answer.left(3200), {}, usesSources};
     if (m_history.size() >= 2) {
         const auto previousQuestion = m_history.at(m_history.size() - 2).toObject().value(QStringLiteral("content")).toString();
@@ -804,8 +804,9 @@ void StudyCompanion::requestIdleReview()
     const auto result = std::make_shared<IdleReviewCandidate>();
     const auto revision = m_idleReviewRevision;
     const auto character = m_characterId;
+    const auto conversation = currentConversationKey();
     const auto chatPath = m_chatDatabaseFilePath;
-    auto *worker = QThread::create([result, character, chatPath, knowledgePath = m_knowledgePath, apiKey = m_apiKey] {
+    auto *worker = QThread::create([result, conversation, chatPath, knowledgePath = m_knowledgePath, apiKey = m_apiKey] {
         KnowledgeStore knowledge;
         if (!knowledge.open(knowledgePath, true) || QThread::currentThread()->isInterruptionRequested())
             return;
@@ -816,20 +817,22 @@ void StudyCompanion::requestIdleReview()
             chat.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=1500"));
             if (!chatPath.isEmpty())
                 chat.open();
-            *result = findIdleReview(knowledge, chat, character, apiKey, &StudyCompanion::isProjectMaintenanceRequest);
+            *result = findIdleReview(knowledge, chat, conversation, apiKey, &StudyCompanion::isProjectMaintenanceRequest);
         }
         QSqlDatabase::removeDatabase(connection);
     });
     worker->setParent(this);
     m_idleReviewThread = worker;
-    connect(worker, &QThread::finished, this, [this, worker, result, character, revision] {
+    connect(worker, &QThread::finished, this, [this, worker, result, character, conversation, revision] {
         m_idleReviewThread = nullptr;
         worker->deleteLater();
         if (result->message.isEmpty() || revision != m_idleReviewRevision || character != m_characterId
+            || conversation != currentConversationKey()
             || !canRequestIdleReview() || !m_knowledge.idleReviewDue()
             || !m_knowledge.reserveIdleReview(result->context, result->source))
             return;
         m_idleReview = std::move(result->review);
+        m_idleReview.insert(QStringLiteral("character"), character);
         reserveProactiveReminder(QDateTime::currentDateTime());
         emit idleReviewReady(result->message);
     });

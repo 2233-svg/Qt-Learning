@@ -364,8 +364,10 @@ QString StudyCompanion::restoreChatDatabase()
 
     m_settings.remove(QStringLiteral("conversations"));
     m_conversations.clear();
+    loadActiveChatBranch();
     searchChatHistory({}, false, 0);
     emit chatPinsChanged();
+    emit chatBranchesChanged();
     m_retryInput.clear();
     setError({});
     clearLiveReasoning();

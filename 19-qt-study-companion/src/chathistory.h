@@ -15,6 +15,13 @@ struct ReviewTurn { QString question; QString answer; QDateTime asked; };
 constexpr int MaxPins = 8;
 QVariantMap entry(const QSqlQuery &row);
 bool ensurePinsTable(QSqlDatabase &database);
+bool ensureBranchesTable(QSqlDatabase &database);
+QString branchOwner(const QSqlDatabase &database, const QString &key);
+QVariantList branches(const QSqlDatabase &database, const QString &owner);
+std::optional<QString> fork(QSqlDatabase &database, const QString &owner, const QString &source,
+                            qint64 sequence, bool includeSelected, const QString &title);
+bool renameBranch(QSqlDatabase &database, const QString &owner, const QString &branch, const QString &title);
+bool deleteBranch(QSqlDatabase &database, const QString &owner, const QString &branch);
 QVariantList pins(const QSqlDatabase &database, const QString &character);
 bool setPinned(QSqlDatabase &database, const QString &character, qint64 sequence, bool pinned);
 std::optional<QVariantList> search(const QSqlDatabase &database, const QString &character, const QString &text, int offset);

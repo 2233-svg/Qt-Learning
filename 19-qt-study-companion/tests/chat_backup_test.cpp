@@ -4,6 +4,8 @@
 
 #include <QFile>
 #include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QTemporaryDir>
@@ -65,8 +67,64 @@ private slots:
     void appendsAndPagesWithoutRewriting();
     void selectsStaleCompletedTurnsForReview();
     void searchesHistoryAndRestoresPinnedMessages();
+    void forksConversationsAtAnAnchorAndRestoresBranches();
     void migratesBetweenDirectoriesAndRejectsDamage();
 };
+
+void ChatBackupTest::forksConversationsAtAnAnchorAndRestoresBranches()
+{
+    QTemporaryDir directory;
+    TestDatabase fixture(directory.filePath(QStringLiteral("live.sqlite3")));
+    QVERIFY(fixture.database.open());
+    QSqlQuery query(fixture.database);
+    createSchema(query, QStringLiteral("reasoning TEXT NOT NULL,"));
+    const QString owner = QStringLiteral("role");
+    const QString stamp = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+    const auto user = QStringLiteral("user");
+    const auto assistant = QStringLiteral("assistant");
+    const auto item = [&](const QString &kind, const QString &text) {
+        return QVariantMap{{QStringLiteral("kind"), kind}, {QStringLiteral("text"), text}, {QStringLiteral("time"), stamp}};
+    };
+    const auto message = [](const QString &role, const QString &text) {
+        return QJsonObject{{QStringLiteral("role"), role}, {QStringLiteral("content"), text}};
+    };
+    const auto first = QStringLiteral("Explain Qt layouts.");
+    const auto answer = QStringLiteral("Layouts assign geometry to child elements.");
+    const auto second = QStringLiteral("What are anchor margins?");
+    const auto secondAnswer = QStringLiteral("They set spacing from an anchor line.");
+    const QJsonArray history{message(user, first), message(assistant, answer), message(user, second), message(assistant, secondAnswer)};
+    QVERIFY(ChatHistory::save(fixture.database, owner, {item(user, first), item(assistant, answer),
+        item(user, second), item(assistant, secondAnswer)}, history, {}).has_value());
+    QVERIFY(ChatHistory::setPinned(fixture.database, owner, 1, true));
+    QVERIFY(ChatHistory::setPinned(fixture.database, owner, 3, true));
+    QVERIFY(!ChatHistory::fork(fixture.database, owner, owner, 99, true, QStringLiteral("Missing")).has_value());
+    const auto branch = ChatHistory::fork(fixture.database, owner, owner, 2, false, QStringLiteral("Edited follow-up"));
+    QVERIFY(branch.has_value());
+    QCOMPARE(ChatHistory::branchOwner(fixture.database, *branch), owner);
+    QCOMPARE(ChatHistory::page(fixture.database, *branch, 20)->entries.size(), 2);
+    QCOMPARE(ChatHistory::page(fixture.database, owner, 20)->entries.size(), 4);
+    QCOMPARE(ChatHistory::pins(fixture.database, *branch).size(), 1);
+    QVERIFY(query.prepare(QStringLiteral("SELECT context_json FROM conversations WHERE character_id=?")));
+    query.addBindValue(*branch);
+    QVERIFY(query.exec() && query.next());
+    QCOMPARE(QJsonDocument::fromJson(query.value(0).toByteArray()).array(), QJsonArray({message(user, first), message(assistant, answer)}));
+    query.finish();
+    QVERIFY(ChatHistory::save(fixture.database, *branch, {item(user, QStringLiteral("New branch question"))}, {}, {}).has_value());
+    const auto search = ChatHistory::search(fixture.database, owner, QStringLiteral("branch question"), 0);
+    QVERIFY(search && search->size() == 1);
+    QCOMPARE(search->first().toMap().value(QStringLiteral("branchTitle")).toString(), QStringLiteral("Edited follow-up"));
+    QVERIFY(ChatHistory::renameBranch(fixture.database, owner, *branch, QStringLiteral("Updated title")));
+    const auto child = ChatHistory::fork(fixture.database, owner, *branch, 2, true, QStringLiteral("Child"));
+    QVERIFY(child.has_value());
+    QVERIFY(!ChatHistory::deleteBranch(fixture.database, QStringLiteral("another-role"), *branch));
+    const auto backup = directory.filePath(QStringLiteral("saved.sqlite3"));
+    QVERIFY(ChatDatabaseBackup::save(fixture.database, backup));
+    QVERIFY(ChatHistory::deleteBranch(fixture.database, owner, *branch));
+    QCOMPARE(ChatHistory::page(fixture.database, *child, 20)->entries.size(), 3);
+    QVERIFY(ChatDatabaseBackup::restore(fixture.database, backup, directory.filePath(QStringLiteral("previous.sqlite3"))));
+    QCOMPARE(ChatHistory::branches(fixture.database, owner).size(), 2);
+    QCOMPARE(ChatHistory::pins(fixture.database, *branch).size(), 1);
+}
 
 void ChatBackupTest::searchesHistoryAndRestoresPinnedMessages()
 {

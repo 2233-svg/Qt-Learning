@@ -68,9 +68,17 @@ bool ChatDatabaseBackup::restore(QSqlDatabase &database, const QString &source, 
             return false;
         query.finish();
 
-        if (!query.exec(QStringLiteral("SELECT 1 FROM chat_backup.sqlite_master WHERE type='table' AND name='chat_pins'")))
+        if (!query.exec(QStringLiteral("SELECT name FROM chat_backup.sqlite_master WHERE type='table' "
+                                       "AND name IN ('chat_pins','chat_branches')")))
             return false;
-        const bool hasPins = query.next();
+        bool hasPins = false;
+        bool hasBranches = false;
+        while (query.next()) {
+            hasPins |= query.value(0).toString() == QStringLiteral("chat_pins");
+            hasBranches |= query.value(0).toString() == QStringLiteral("chat_branches");
+        }
+        if (query.lastError().isValid())
+            return false;
         query.finish();
 
         if (!query.exec(QStringLiteral("PRAGMA chat_backup.table_info(chat_messages)")))
@@ -92,11 +100,13 @@ bool ChatDatabaseBackup::restore(QSqlDatabase &database, const QString &source, 
             return false;
         query.finish();
 
-        if (!save(database, previous) || !ensureEvidenceColumn(database) || !ChatHistory::ensurePinsTable(database) || !database.transaction())
+        if (!save(database, previous) || !ensureEvidenceColumn(database) || !ChatHistory::ensurePinsTable(database)
+            || !ChatHistory::ensureBranchesTable(database) || !database.transaction())
             return false;
         const QString reasoning = hasReasoning ? QStringLiteral("COALESCE(reasoning,'')") : QStringLiteral("''");
         const QString evidence = hasEvidence ? QStringLiteral("COALESCE(evidence_json,'[]')") : QStringLiteral("'[]'");
         const bool restored = query.exec(QStringLiteral("DELETE FROM main.chat_pins"))
+            && query.exec(QStringLiteral("DELETE FROM main.chat_branches"))
             && query.exec(QStringLiteral("DELETE FROM main.chat_messages"))
             && query.exec(QStringLiteral("DELETE FROM main.conversations"))
             && query.exec(QStringLiteral("INSERT INTO main.conversations "
@@ -108,6 +118,8 @@ bool ChatDatabaseBackup::restore(QSqlDatabase &database, const QString &source, 
             && (!hasPins || query.exec(QStringLiteral("INSERT INTO main.chat_pins(character_id,sequence,created_at) "
                 "SELECT p.character_id,p.sequence,p.created_at FROM chat_backup.chat_pins p JOIN main.chat_messages m "
                 "ON m.character_id=p.character_id AND m.sequence=p.sequence WHERE m.kind!='note'")))
+            && (!hasBranches || query.exec(QStringLiteral("INSERT INTO main.chat_branches(id,owner,parent,anchor,title,created_at) "
+                "SELECT id,owner,parent,anchor,title,created_at FROM chat_backup.chat_branches")))
             && database.commit();
         if (!restored)
             database.rollback();

@@ -42,6 +42,8 @@ Window {
     property int currentPage: 0
     property var selectedAttachments: []
     readonly property var pinnedMessages: companion.chatPins
+    readonly property var branchChoices: [{ id: "", title: qsTr("主对话") }].concat(Array.from(companion.chatBranches))
+    readonly property string conversationKey: companion.activeChatBranch || companion.characterId
 
     palette.window: Theme.paper
     palette.windowText: Theme.ink
@@ -171,6 +173,7 @@ Window {
         sequence: "Escape"
         enabled: chatWindow.active && chatWindow.currentPage !== chatWindow.cppPracticePageIndex
             && !clearConversation.visible && !attachmentMenu.visible && !historyBrowser.visible
+            && !branchDialog.visible && !deleteBranchDialog.visible && !messageMenu.visible
         onActivated: {
             if (chatWindow.detailsOpen && chatWindow.currentPage === 0)
                 chatWindow.closeDetails()
@@ -283,6 +286,7 @@ Window {
                         Label {
                             Layout.fillWidth: true
                             text: (resultRow.modelData.characterName || chatWindow.companion.characterName) + " · "
+                                + (resultRow.modelData.branchTitle ? resultRow.modelData.branchTitle + " · " : "")
                                 + new Date(resultRow.modelData.time).toLocaleString(Qt.locale(), "yyyy-MM-dd HH:mm")
                             color: Theme.muted
                             textFormat: Text.PlainText
@@ -300,7 +304,7 @@ Window {
                             PaperButton {
                                 compact: true
                                 text: qsTr("查看上下文")
-                                onClicked: historyBrowser.openExcerpt(resultRow.modelData.character || chatWindow.companion.characterId,
+                                onClicked: historyBrowser.openExcerpt(resultRow.modelData.character || chatWindow.conversationKey,
                                     resultRow.modelData.sequence)
                             }
                             PaperButton {
@@ -374,6 +378,16 @@ Window {
                             textFormat: TextEdit.PlainText
                             color: Theme.ink
                         }
+                        PaperButton {
+                            compact: true
+                            visible: historyBrowser.excerpt.character === chatWindow.conversationKey && contextRow.modelData.kind !== "note"
+                            text: qsTr("从此处创建分支")
+                            onClicked: {
+                                const entry = contextRow.modelData
+                                historyBrowser.close()
+                                Qt.callLater(function() { chatWindow.openBranchDialog("fork", entry) })
+                            }
+                        }
                     }
                 }
             }
@@ -385,12 +399,131 @@ Window {
             pinNotice = ""
             historyBrowser.notice = ""
         } else {
-            pinNotice = qsTr("无法更新固定消息。每个角色最多固定八条已保存的消息。")
+            pinNotice = qsTr("无法更新固定消息。每个对话最多固定八条已保存的消息。")
             historyBrowser.notice = pinNotice
         }
     }
 
     property string pinNotice: ""
+    property string branchNotice: ""
+
+    function openBranchDialog(mode, entry) {
+        branchDialog.mode = mode
+        branchDialog.sequence = entry ? String(entry.sequence) : "-1"
+        branchTitle.text = mode === "rename" ? branchChoice.displayText
+            : mode === "new" ? qsTr("新对话") : qsTr("分支 %1").arg(new Date().toLocaleTimeString(Qt.locale(), "HH:mm"))
+        editedMessage.text = mode === "edit" && entry ? entry.text : ""
+        branchDialog.errorMessage = ""
+        branchDialog.open()
+    }
+
+    function syncBranchChoice() {
+        branchChoice.currentIndex = Math.max(0, branchChoice.indexOfValue(companion.activeChatBranch))
+    }
+
+    PaperMenu {
+        id: messageMenu
+        property var entry: ({})
+        MenuItem {
+            text: qsTr("从此处创建分支")
+            enabled: !chatWindow.companion.busy
+            onTriggered: chatWindow.openBranchDialog("fork", messageMenu.entry)
+        }
+        MenuItem {
+            text: qsTr("编辑后在分支重发")
+            visible: (messageMenu.entry.kind || "").endsWith("user")
+            enabled: !chatWindow.companion.busy
+            onTriggered: chatWindow.openBranchDialog("edit", messageMenu.entry)
+        }
+    }
+
+    Dialog {
+        id: branchDialog
+        property string mode: "new"
+        property string sequence: "-1"
+        property string errorMessage: ""
+        title: mode === "edit" ? qsTr("编辑并在分支重发") : mode === "rename" ? qsTr("重命名分支")
+            : mode === "new" ? qsTr("新对话") : qsTr("创建分支")
+        width: Math.min(chatWindow.width - 40, 560)
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        onOpened: if (mode === "edit") editedMessage.forceActiveFocus(); else branchTitle.forceActiveFocus()
+        contentItem: ColumnLayout {
+            spacing: Theme.space8
+            PaperField {
+                id: branchTitle
+                Layout.fillWidth: true
+                placeholderText: qsTr("分支名称")
+                maximumLength: 80
+                Accessible.name: placeholderText
+            }
+            PaperNotice {
+                Layout.fillWidth: true
+                visible: branchDialog.mode === "edit" || branchDialog.mode === "fork"
+                text: branchDialog.mode === "edit" ? qsTr("在新分支发送修改后的消息。原对话会保留。")
+                    : qsTr("复制到这条消息为止的记录，在新分支继续。")
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 142
+                visible: branchDialog.mode === "edit"
+                clip: true
+                contentWidth: availableWidth
+                ScrollBar.vertical: PaperScrollBar {}
+                TextArea {
+                    id: editedMessage
+                    Accessible.name: qsTr("编辑后的消息")
+                    wrapMode: TextEdit.WrapAnywhere
+                    textFormat: TextEdit.PlainText
+                    selectByMouse: true
+                }
+            }
+            PaperNotice {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: branchDialog.errorMessage
+                stateName: "error"
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                PaperButton { text: qsTr("取消"); onClicked: branchDialog.close() }
+                PaperButton {
+                    primary: true
+                    text: branchDialog.mode === "edit" ? qsTr("在分支发送")
+                        : branchDialog.mode === "rename" ? qsTr("保存") : qsTr("创建")
+                    enabled: !chatWindow.companion.busy && branchTitle.text.trim().length > 0
+                        && (branchDialog.mode !== "edit" || editedMessage.text.trim().length > 0)
+                    onClicked: {
+                        const saved = branchDialog.mode === "rename"
+                            ? chatWindow.companion.renameChatBranch(chatWindow.companion.activeChatBranch, branchTitle.text)
+                            : chatWindow.companion.forkChat(branchDialog.sequence, branchTitle.text,
+                                branchDialog.mode === "edit" ? editedMessage.text : "")
+                        if (saved) {
+                            branchDialog.close()
+                        } else {
+                            branchDialog.errorMessage = chatWindow.companion.chatError || qsTr("操作未完成。请检查保存状态和模型设置。");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    PaperDialog {
+        id: deleteBranchDialog
+        property string branch: ""
+        property string branchName: ""
+        title: qsTr("永久删除分支？")
+        implicitHeight: 225
+        destructive: true
+        acceptLabel: qsTr("删除分支")
+        contentItem: Label {
+            text: qsTr("将删除「%1」中的消息和固定记录。").arg(deleteBranchDialog.branchName)
+            wrapMode: Text.WrapAnywhere
+            textFormat: Text.PlainText
+        }
+        onAccepted: chatWindow.branchNotice = chatWindow.companion.deleteChatBranch(branch) ? "" : qsTr("无法删除分支。")
+    }
 
     function send() {
         const learning = selectedAttachments.length > 0
@@ -528,12 +661,12 @@ Window {
 
     PaperDialog {
         id: clearConversation
-        title: "清空当前角色的对话"
+        title: qsTr("清空当前对话")
         width: Math.min(chatWindow.width - 32, 380)
         destructive: true
         acceptLabel: "确认清空"
         contentItem: Label {
-            text: "将清空当前角色的聊天记录和对话上下文。"
+            text: qsTr("将清空当前对话的消息、固定记录和上下文。")
             color: Theme.ink
             font.pixelSize: Theme.bodySize
             wrapMode: Text.Wrap
@@ -716,6 +849,57 @@ Window {
                     text: chatWindow.pinNotice
                     stateName: "error"
                 }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: chatWindow.contentInset()
+                    Layout.rightMargin: chatWindow.contentInset()
+                    PaperChoice {
+                        id: branchChoice
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: 360
+                        model: chatWindow.branchChoices
+                        textRole: "title"
+                        valueRole: "id"
+                        enabled: !chatWindow.companion.busy
+                        accessibleLabel: qsTr("选择对话分支")
+                        onActivated: {
+                            chatWindow.branchNotice = chatWindow.companion.switchChatBranch(currentValue) ? "" : qsTr("无法切换对话。");
+                            chatWindow.syncBranchChoice()
+                        }
+                        Component.onCompleted: chatWindow.syncBranchChoice()
+                    }
+                    PaperButton {
+                        compact: true
+                        text: qsTr("新对话")
+                        enabled: !chatWindow.companion.busy
+                        onClicked: chatWindow.openBranchDialog("new", null)
+                    }
+                    PaperButton {
+                        compact: true
+                        text: qsTr("重命名")
+                        visible: chatWindow.companion.activeChatBranch.length > 0
+                        enabled: !chatWindow.companion.busy
+                        onClicked: chatWindow.openBranchDialog("rename", null)
+                    }
+                    PaperButton {
+                        compact: true
+                        quiet: true
+                        text: qsTr("删除分支")
+                        visible: chatWindow.companion.activeChatBranch.length > 0
+                        enabled: !chatWindow.companion.busy
+                        onClicked: {
+                            deleteBranchDialog.branch = chatWindow.companion.activeChatBranch
+                            deleteBranchDialog.branchName = branchChoice.displayText
+                            deleteBranchDialog.open()
+                        }
+                    }
+                }
+                PaperNotice {
+                    Layout.fillWidth: true
+                    visible: text.length > 0
+                    text: chatWindow.branchNotice
+                    stateName: "error"
+                }
                 PaperButton {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.topMargin: Theme.space8
@@ -869,6 +1053,17 @@ Window {
                                         visible: row.modelData.sequence !== undefined
                                         text: row.pinned ? qsTr("取消固定") : qsTr("固定")
                                         onClicked: chatWindow.changePin(row.modelData.sequence, !row.pinned)
+                                    }
+                                    PaperButton {
+                                        id: branchMenuButton
+                                        compact: true
+                                        quiet: true
+                                        visible: row.modelData.sequence !== undefined
+                                        text: qsTr("操作")
+                                        onClicked: {
+                                            messageMenu.entry = row.modelData
+                                            messageMenu.popup(branchMenuButton, 0, height)
+                                        }
                                     }
                                     PaperButton {
                                         compact: true
@@ -1141,7 +1336,8 @@ Window {
                         Item { Layout.fillWidth: true }
                         Text {
                             Layout.maximumWidth: chatWindow.narrow ? 100 : 180
-                            text: chatWindow.companion.busy && chatWindow.narrow ? chatWindow.currentStatus : ""
+                            text: chatWindow.companion.busy && chatWindow.narrow
+                                ? chatWindow.workspaceStatus.current.title : ""
                             visible: text.length > 0
                             color: Theme.muted
                             font.pixelSize: Theme.metaSize
@@ -1275,6 +1471,7 @@ Window {
 
     Connections {
         target: chatWindow.companion
+        function onChatBranchesChanged() { Qt.callLater(chatWindow.syncBranchChoice) }
         function onAgentConfirmationRequested(request, directory, sandbox) {
             confirmAgent.request = request
             confirmAgent.directory = directory
