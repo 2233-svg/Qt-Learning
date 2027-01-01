@@ -10,7 +10,7 @@ import struct
 import unicodedata
 
 from PIL import Image
-from pmx_local import Pmx
+from pmx_local import Pmx, PmxInputError
 
 MATERIAL_NAMES = (
     "face_skin", "neck", "upper_skin", "inner_skin", "inner_skin_overlay",
@@ -41,10 +41,28 @@ class IncompatibleModel(ValueError):
 
 def texture_path(model_dir, name):
     root = model_dir.resolve()
-    path = (root / name.replace("\\", "/")).resolve()
+    relative = name.replace("\\", "/")
+    if relative.startswith("/") or ":" in relative or any(ord(character) < 32 for character in relative):
+        raise PmxInputError("Texture path must be relative to the PMX package")
+    path = (root / relative).resolve()
     if not path.is_relative_to(root):
-        raise IncompatibleModel("Texture path points outside the PMX package")
+        raise PmxInputError("Texture path points outside the PMX package")
     return path
+
+
+def open_texture(path):
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    if path.stat().st_size > 64 * 1024 * 1024:
+        raise PmxInputError("Texture file exceeds 64 MiB")
+    try:
+        image = Image.open(path, formats=("PNG", "JPEG", "BMP", "TGA", "DDS", "GIF", "WEBP", "TIFF"))
+    except (OSError, Image.DecompressionBombError) as error:
+        raise PmxInputError("Texture is corrupt or uses an unsupported format") from error
+    if image.width < 1 or image.height < 1 or image.width * image.height > 32 * 1024 * 1024:
+        image.close()
+        raise PmxInputError("Texture resolution exceeds the import limit")
+    return image
 
 
 def point(vec):
@@ -78,7 +96,7 @@ class Gltf:
     def export(self, file):
         self.blob.extend(b"\0" * (-len(self.blob) % 4))
         self.doc["buffers"] = [dict(byteLength=len(self.blob))]
-        encoded = json.dumps(self.doc, separators=(",", ":")).encode("utf-8")
+        encoded = json.dumps(self.doc, separators=(",", ":"), allow_nan=False).encode("utf-8")
         encoded += b" " * (-len(encoded) % 4)
         with file.open("wb") as stream:
             stream.write(struct.pack("<4sII", b"glTF", 2, 28 + len(encoded) + len(self.blob)))
@@ -102,6 +120,7 @@ def material_name(index, name):
 
 def materials(model, gltf, material_names):
     images, textures, names, output = [], [], {}, []
+    imported_pixels = 0
     for i, item in enumerate(model.materials):
         key = material_names[i]
         if key is None or key in {"inner_skin_overlay", "hair_overlay"} or item["face_count"] == 0:
@@ -112,7 +131,10 @@ def materials(model, gltf, material_names):
         if texture >= 0:
             if texture not in names:
                 path = texture_path(model.path.parent, model.textures[texture])
-                with Image.open(path) as image:
+                with open_texture(path) as image:
+                    imported_pixels += image.width * image.height
+                    if imported_pixels > 128 * 1024 * 1024:
+                        raise PmxInputError("Combined texture resolution exceeds the import limit")
                     buffer = io.BytesIO()
                     image.convert("RGBA").save(buffer, format="PNG", optimize=True)
                 names[texture] = len(textures)

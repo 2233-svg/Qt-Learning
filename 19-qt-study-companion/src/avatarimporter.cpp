@@ -3,6 +3,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
 
@@ -32,6 +33,8 @@ AvatarImporter::AvatarImporter(QObject *parent) : QObject(parent)
             fail(tr("模型包缺少文件。请保留 PMX 旁的原始 tex 贴图目录。"));
         else if (code == 5)
             fail(tr("当前 Python 缺少 Pillow，请安装 Pillow 或使用已附带 PMX 工具的安装版。"));
+        else if (code == 6)
+            fail(tr("PMX 安全校验未通过。请检查模型结构、贴图路径和图像尺寸。"));
         else
             fail(tr("无法转换这个 PMX。请确认模型文件完整，且原始贴图位于模型旁。"));
     });
@@ -64,6 +67,10 @@ QString AvatarImporter::start(const QUrl &file)
         return tr("请选择可读取的本地 .pmx 模型文件。");
     if (pmx.size() < 9 || pmx.size() > 64 * 1024 * 1024)
         return tr("PMX 文件为空或超过 64 MB。");
+    QFile input(pmx.absoluteFilePath());
+    if (!input.open(QIODevice::ReadOnly) || input.read(4) != QByteArrayLiteral("PMX "))
+        return tr("该文件没有有效的 PMX 文件头。");
+    input.close();
 
     const QDir tools(QCoreApplication::applicationDirPath() + QStringLiteral("/pmx-tools"));
 #ifdef Q_OS_WIN

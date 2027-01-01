@@ -96,8 +96,10 @@ bool PracticeIde::prepareWorkspace()
     return true;
 }
 
-void PracticeIde::start()
+void PracticeIde::start(bool confirmed)
 {
+    if (!confirmed)
+        return;
 #ifdef STUDY_COMPANION_CPP_IDE
     if (m_server.state() != QProcess::NotRunning || !m_url.isEmpty())
         return;

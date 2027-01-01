@@ -16,6 +16,18 @@ ColumnLayout {
     PracticeIde { id: ide }
 
     PaperDialog {
+        id: confirmEditor
+        title: qsTr("允许练习台运行本机程序？")
+        acceptLabel: qsTr("允许并打开")
+        implicitHeight: 260
+        returnFocus: openEditor
+        contentItem: PaperNotice {
+            text: qsTr("本次会话的终端、构建任务、调试器和扩展使用当前 Windows 帐户的权限。请确认你信任练习目录中的代码、配置和已安装扩展。")
+        }
+        onAccepted: ide.start(true)
+    }
+
+    PaperDialog {
         id: closeEditor
         title: "关闭 C++ 编辑器？"
         acceptLabel: "关闭编辑器"
@@ -95,11 +107,12 @@ ColumnLayout {
                 : "此构建未包含 C++ 工作台。该功能使用 Windows x64 运行包及 Qt WebEngine。"
         }
         PaperButton {
+            id: openEditor
             objectName: "openCppPractice"
             primary: true
             enabled: ide.supported && !ide.starting
             text: ide.starting ? "正在启动…" : "打开 C++ 练习台"
-            onClicked: ide.start()
+            onClicked: confirmEditor.open()
         }
         PaperNotice {
             Layout.fillWidth: true

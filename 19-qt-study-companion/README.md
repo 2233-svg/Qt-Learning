@@ -67,6 +67,8 @@ python tools/prepare_avatar.py --pmx "assets/local-model/pmx/德蕾琪娜.pmx" -
 
 Windows x64 安装包包含 PMX 转换用的嵌入式 Python、Pillow 和 Qt Balsam。现成预设直接加载转换好的文件。已有定制转换包时，也可通过 `STUDY_COMPANION_PMX_RUNTIME` 指定。
 
+导入时会校验 PMX 文件头、索引和骨骼结构，限制模型和贴图大小，并拒绝引用模型目录之外的贴图。选择来源可信的 PMX 文件并保留原有贴图文件夹。
+
 ## 接入模型
 
 右键桌宠选择「模型设置」，或在主面板打开「工具与设置 → 模型」。支持 OpenAI 兼容的 Chat Completions 和 Responses 接口。
@@ -236,7 +238,7 @@ Windows 64 位版在构建时下载并校验官方 Codex 运行包，并将 `cod
 
 第一次打开会在项目的 `data/cpp-practice` 创建一个 CMake 练习项目，IDE 设置和自己安装的扩展保存在 `data/cpp-ide`。独立运行时使用应用数据目录下的同名文件夹。两处数据都随整机备份导出，Git 默认忽略。编译缓存保存在当前 Windows 用户目录，换盘符时会重新生成。
 
-编辑器服务只绑定本机回环地址，桌宠在内嵌窗口中自动完成本次会话认证。切回其他页面时工作台继续运行，点「关闭编辑器…」或退出桌宠会结束编辑器和它启动的任务。集成终端和运行的程序具有当前 Windows 用户的权限。
+编辑器服务只绑定本机回环地址，桌宠在内嵌窗口中自动完成本次会话认证。每次启动练习台时，需要确认信任练习代码、构建配置和扩展。终端、编译、调试和扩展使用当前 Windows 用户的权限。切回其他页面时工作台继续运行，点「关闭编辑器…」或退出桌宠会结束编辑器和它启动的任务。
 
 Windows x64 版在构建时校验并部署完整的 code-server 和 WinLibs，包含 GCC、clangd、CMake、Ninja 和 GDB，并附带三个扩展。安装后练习可离线运行，无需另外安装 VS Code、编译器或插件。选择不构建该功能时可传入 `-DSTUDY_COMPANION_CPP_IDE=OFF`，有现成的上游压缩包时可通过 `-DSTUDY_COMPANION_IDE_DOWNLOAD_CACHE=目录` 复用。源代码和许可证入口列在运行包内的 `THIRD-PARTY-SOURCES.txt`。 [code-server](https://github.com/coder/code-server/releases/tag/v4.151.0) · [WinLibs](https://github.com/brechtsanders/winlibs_mingw/releases/tag/16.2.0posix-23.1.3-14.0.0-ucrt-r3) · [clangd](https://github.com/clangd/vscode-clangd) · [CMake Tools](https://github.com/microsoft/vscode-cmake-tools) · [Eclipse CDT GDB](https://github.com/eclipse-cdt-cloud/cdt-gdb-vscode)
 
@@ -272,7 +274,7 @@ Windows x64 版在构建时校验并部署完整的 code-server 和 WinLibs，�
 
 ## 回归测试
 
-GitHub Actions 会运行模型流式协议、聊天备份、OCR 复核持久化、知识库检索和关键词提炼测试。检测到 Python 3.10 及以上时，还会运行语音引擎降级和失败反馈测试。测试使用本机模拟服务、临时数据库和合成内容。在项目目录用本机 Qt Kit 运行同一套测试：
+GitHub Actions 会运行模型流式协议、聊天备份、OCR 复核持久化、知识库检索和关键词提炼测试。检测到 Python 3.10 及以上时，还会运行语音引擎降级、失败反馈和 PMX 输入校验测试。测试使用本机模拟服务、临时数据库和合成内容。在项目目录用本机 Qt Kit 运行同一套测试：
 
 ```powershell
 $qtKit = Get-Content qt-kit.txt -TotalCount 1

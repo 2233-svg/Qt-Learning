@@ -25,7 +25,7 @@ public:
     QString status() const { return m_status; }
     QUrl url() const { return m_url; }
 
-    Q_INVOKABLE void start();
+    Q_INVOKABLE void start(bool confirmed);
     Q_INVOKABLE void stop();
     Q_INVOKABLE bool allowsNavigation(const QUrl &url) const;
     Q_INVOKABLE QString loginScript(const QUrl &url);

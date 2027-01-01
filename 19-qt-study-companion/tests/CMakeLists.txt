@@ -60,7 +60,8 @@ set_tests_properties(model_client chat_backup knowledge_store keyword_extractor 
 find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
     add_test(NAME voice_runtime COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/voice_runtime_test.py")
-    set_tests_properties(voice_runtime PROPERTIES TIMEOUT 15)
+    add_test(NAME pmx_input COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/pmx_input_test.py")
+    set_tests_properties(voice_runtime pmx_input PROPERTIES TIMEOUT 15)
 endif()
 if(WIN32)
     set_tests_properties(model_client chat_backup knowledge_store document_import keyword_extractor PROPERTIES

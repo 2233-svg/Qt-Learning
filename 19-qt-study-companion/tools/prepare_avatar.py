@@ -9,7 +9,8 @@ from tempfile import TemporaryDirectory
 
 try:
     from PIL import Image
-    from pmx_to_qt import IncompatibleModel, convert, normalized, qml_hair_chains, texture_path
+    from pmx_local import PmxInputError
+    from pmx_to_qt import IncompatibleModel, convert, normalized, open_texture, qml_hair_chains, texture_path
 except ModuleNotFoundError as error:
     if error.name == "PIL":
         sys.exit(5)
@@ -166,7 +167,7 @@ def prepare_materials(pmx, output, original, materials):
         sources = (f"tex/{filename}", filename) if original else (filename, f"tex/{filename}")
         path = next((path for source in sources if (path := texture_path(pmx.parent, source)).is_file()), None)
         if path:
-            with Image.open(path) as image:
+            with open_texture(path) as image:
                 image.convert("RGBA").save(ramps / f"{name}.png")
         else:
             Image.new("RGBA", (1, 1), "white").save(ramps / f"{name}.png")
@@ -174,7 +175,7 @@ def prepare_materials(pmx, output, original, materials):
         for name, filename in numbered_ramps(materials).items():
             path = texture_path(pmx.parent, filename)
             if path.is_file():
-                with Image.open(path) as image:
+                with open_texture(path) as image:
                     middle = image.width // 2
                     image.convert("RGBA").crop((middle, 0, middle + 1, image.height)).save(ramps / f"{name}.png")
             else:
@@ -211,6 +212,9 @@ def main():
     args = parser.parse_args()
     try:
         prepare(args.pmx.resolve(), args.balsam.resolve(), args.output.resolve())
+    except PmxInputError as error:
+        print(error, file=sys.stderr)
+        return 6
     except IncompatibleModel as error:
         print(error, file=sys.stderr)
         return 3
