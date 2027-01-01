@@ -42,6 +42,7 @@ qt_add_executable(StudyCompanion WIN32
     src/studylearning.cpp
     src/studyprompts.cpp
     src/studyproofreading.cpp
+    src/studyvision.cpp
     src/ocrproofreading.cpp
     src/studytools.cpp
     src/localembeddings.cpp
@@ -127,6 +128,7 @@ qt_add_qml_module(StudyCompanion
         AvatarArms.js
         AvatarHair.js
         ChatWindow.qml
+        VisionQuestion.qml
         ReplyBubble.qml
         FocusWindow.qml
         ModelSettings.qml

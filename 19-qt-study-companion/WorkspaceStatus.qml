@@ -34,6 +34,8 @@ Item {
         if (companion.knowledgeQueryPending)
             return status("search", qsTr("正在检索资料"), "busy", "knowledge",
                 qsTr("正在本机查找相关片段。"), true)
+        if (companion.preparingVision)
+            return status("vision", qsTr("正在准备图片"), "busy", "chat", "", true)
         if (companion.aiProofreading.running)
             return status("ocr", qsTr("正在核对 OCR"), "busy", "confirm",
                 companion.aiProofreading.status || "", true)

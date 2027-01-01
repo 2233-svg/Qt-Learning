@@ -598,6 +598,8 @@ void StudyCompanion::updateCharacter()
         m_client.cancel();
         if (m_knowledgeQueryPending)
             cancelKnowledgeSearch();
+        if (m_visionThread)
+            m_visionThread->requestInterruption();
         if (m_agentBusy)
             cancelAgentTask();
     }
@@ -624,6 +626,7 @@ void StudyCompanion::updateCharacter()
 bool StudyCompanion::restoreConversation(const QString &characterId)
 {
     const QString conversation = characterId == m_characterId ? currentConversationKey() : characterId;
+    m_visionParts = {};
     m_requestContext.clear();
     m_chat.clear();
     m_history = {};
@@ -1146,7 +1149,7 @@ bool StudyCompanion::busy() const
 }
 bool StudyCompanion::chatBusy() const
 {
-    return m_client.busy() || m_agentBusy || m_knowledgeQueryPending;
+    return m_client.busy() || m_agentBusy || m_knowledgeQueryPending || preparingVision();
 }
 bool StudyCompanion::chatBlocked() const
 {
@@ -1564,6 +1567,7 @@ QString StudyCompanion::saveModel(const QString &baseUrl, const QString &model,
         m_requestContext.clear();
         m_contextTokenEstimate = 0;
         m_retryInput.clear();
+        m_visionParts = {};
         setError({});
         emit contextChanged();
     }
@@ -1854,6 +1858,8 @@ void StudyCompanion::cancelChatReply()
         cancelAgentTask();
     else if (m_knowledgeQueryPending)
         cancelKnowledgeSearch();
+    else if (m_visionThread)
+        m_visionThread->requestInterruption();
     else
         m_client.cancel();
 }
@@ -2784,7 +2790,7 @@ void StudyCompanion::retry()
         }
     }
     const bool userInput = m_pendingUserInput;
-    if (send(input, false, m_knowledgeRequest, m_modelKnowledgeBlocks))
+    if (send(input, false, m_knowledgeRequest, m_modelKnowledgeBlocks, m_visionParts))
         m_pendingUserInput = userInput;
 }
 
@@ -2808,6 +2814,7 @@ void StudyCompanion::clearChat()
     m_chatHistoryExpanded = false;
     m_settings.remove(QStringLiteral("conversations/%1").arg(conversation));
     m_history = {};
+    m_visionParts = {};
     m_requestContext.clear();
     m_contextTokenEstimate = 0;
     m_inputTokens = 0;
@@ -2952,7 +2959,7 @@ bool StudyCompanion::canSendKnowledgeSources(const QList<KnowledgeBlock> &source
 }
 
 bool StudyCompanion::send(const QString &input, bool newBubble, KnowledgeRequest knowledgeRequest,
-                          QList<KnowledgeBlock> sources)
+                          QList<KnowledgeBlock> sources, const QJsonArray &images)
 {
     if (chatBlocked() || input.isEmpty())
         return false;
@@ -3079,6 +3086,7 @@ bool StudyCompanion::send(const QString &input, bool newBubble, KnowledgeRequest
     m_pendingUserInput = newBubble;
     m_knowledgeRequest = knowledgeRequest;
     m_modelKnowledgeBlocks = std::move(sources);
+    m_visionParts = images;
     m_retryInput.clear();
     clearLiveReasoning();
     setError({});
@@ -3098,6 +3106,12 @@ bool StudyCompanion::send(const QString &input, bool newBubble, KnowledgeRequest
     }
     m_publicPrefix.clear();
     setReplyFeedback(Thinking);
+    if (!images.isEmpty()) {
+        auto parts = images;
+        parts.prepend(QJsonObject{{QStringLiteral("type"), QStringLiteral("text")}, {QStringLiteral("text"), input}});
+        messages.replace(messages.size() - 1, QJsonObject{{QStringLiteral("role"), QStringLiteral("user")},
+            {QStringLiteral("content"), parts}});
+    }
     m_client.send(endpoint, m_model, m_apiKey, messages, m_reasoningEffort);
     return true;
 }
@@ -3116,6 +3130,7 @@ void StudyCompanion::finishReply(const QString &text)
     answer = redactedText(answer, m_apiKey);
     if (m_pendingUserInput)
         queueChatKnowledgeAnalysis(m_pendingInput, answer, m_knowledgeRequest == KnowledgeRequest::WithSources);
+    m_visionParts = {};
     QString reasoning = sanitizeForDisplay(m_liveReasoning);
     if (reasoning.size() >= MaxReasoningChars)
         reasoning += tr("\n\n…（思考过程过长，已截断）");
@@ -3158,7 +3173,7 @@ void StudyCompanion::failReply(const QString &reason, bool canceled)
     m_retryInput = m_pendingInput;
     m_pendingInput.clear();
     clearLiveReasoning();
-    setError(reason);
+    setError(!m_visionParts.isEmpty() && !canceled ? reason + tr("\n请确认当前模型支持图片输入，再试一次。") : reason);
     setReplyFeedback(canceled ? Canceled : Failed);
     if (m_knowledgeRequest != KnowledgeRequest::None)
         emit knowledgeAnswerReady(canceled ? tr("已取消大模型回答。") : tr("大模型回答失败：%1").arg(reason));

@@ -914,6 +914,10 @@ QString StudyCompanion::learnDocumentText(const QString &name, const QString &te
 
 StudyCompanion::~StudyCompanion()
 {
+    if (m_visionThread) {
+        m_visionThread->requestInterruption();
+        m_visionThread->wait();
+    }
     disconnect(&m_chatKnowledgeClient, nullptr, this, nullptr);
     m_chatKnowledgeClient.cancel();
     if (m_idleReviewThread) {

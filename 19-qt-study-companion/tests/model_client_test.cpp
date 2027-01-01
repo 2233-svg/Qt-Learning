@@ -1,6 +1,8 @@
 #include "modelclient.h"
 
 #include <QHostAddress>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -13,6 +15,8 @@ class ModelClientTest : public QObject
 private slots:
     void response_data();
     void response();
+    void imageInput_data();
+    void imageInput();
 };
 
 void ModelClientTest::response_data()
@@ -60,6 +64,53 @@ void ModelClientTest::response_data()
         << (QByteArray("{\"status\":\"incomplete\",\"output\":") + finalOutput + "}") << QString();
     QTest::newRow("responses_json_completed") << true << json
         << (QByteArray("{\"status\":\"completed\",\"output\":") + finalOutput + "}") << QStringLiteral("final reply");
+}
+
+void ModelClientTest::imageInput_data()
+{
+    QTest::addColumn<bool>("responses");
+    QTest::newRow("chat_completions") << false;
+    QTest::newRow("responses") << true;
+}
+
+void ModelClientTest::imageInput()
+{
+    QFETCH(bool, responses);
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QJsonObject request;
+    connect(&server, &QTcpServer::newConnection, &server, [&] {
+        auto *socket = server.nextPendingConnection();
+        connect(socket, &QTcpSocket::readyRead, socket, [socket, &request] {
+            const auto received = socket->property("received").toByteArray() + socket->readAll();
+            socket->setProperty("received", received);
+            const auto boundary = received.indexOf("\r\n\r\n");
+            if (boundary >= 0)
+                request = QJsonDocument::fromJson(received.sliced(boundary + 4)).object();
+        });
+    });
+
+    const QString image = QStringLiteral("data:image/jpeg;base64,ZmFrZS1pbWFnZS1ieXRlcw==");
+    const QString question = QStringLiteral("Describe the sample.");
+    const auto endpoint = QStringLiteral("http://127.0.0.1:%1/v1/%2").arg(server.serverPort())
+        .arg(responses ? QStringLiteral("responses") : QStringLiteral("chat/completions"));
+    ModelClient client;
+    const QJsonArray parts{QJsonObject{{QStringLiteral("type"), QStringLiteral("text")}, {QStringLiteral("text"), question}},
+        QJsonObject{{QStringLiteral("type"), QStringLiteral("image_url")},
+            {QStringLiteral("image_url"), QJsonObject{{QStringLiteral("url"), image}}}}};
+    client.send(QUrl(endpoint), QStringLiteral("vision-fixture"), {}, QJsonArray{
+        QJsonObject{{QStringLiteral("role"), QStringLiteral("user")}, {QStringLiteral("content"), parts}}});
+    QTRY_VERIFY_WITH_TIMEOUT(!request.isEmpty(), 4000);
+    client.cancel();
+    const auto messages = request.value(responses ? QStringLiteral("input") : QStringLiteral("messages")).toArray();
+    QCOMPARE(messages.size(), 1);
+    const auto content = messages.first().toObject().value(QStringLiteral("content")).toArray();
+    QCOMPARE(content.size(), 2);
+    QCOMPARE(content.at(0).toObject().value(QStringLiteral("text")).toString(), question);
+    const auto sent = content.at(1).toObject();
+    QCOMPARE(sent.value(QStringLiteral("type")).toString(), responses ? QStringLiteral("input_image") : QStringLiteral("image_url"));
+    const auto imageUrl = sent.value(QStringLiteral("image_url"));
+    QCOMPARE(responses ? imageUrl.toString() : imageUrl.toObject().value(QStringLiteral("url")).toString(), image);
 }
 
 void ModelClientTest::response()

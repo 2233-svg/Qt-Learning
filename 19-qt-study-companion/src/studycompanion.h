@@ -71,6 +71,7 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString dataRestorePreview READ dataRestorePreview NOTIFY dataMigrationChanged)
     Q_PROPERTY(bool dataRestorePending READ dataRestorePending NOTIFY dataMigrationChanged)
     Q_PROPERTY(QVariantList requestContext READ requestContext NOTIFY contextChanged)
+    Q_PROPERTY(bool preparingVision READ preparingVision NOTIFY busyChanged)
     Q_PROPERTY(int contextTokenEstimate READ contextTokenEstimate NOTIFY contextChanged)
     Q_PROPERTY(int inputTokens READ inputTokens NOTIFY usageChanged)
     Q_PROPERTY(int outputTokens READ outputTokens NOTIFY usageChanged)
@@ -284,6 +285,12 @@ public:
     Q_INVOKABLE bool desktopPassThrough(QWindow *window, bool enabled) const;
     Q_INVOKABLE void roundPopup(QWindow *window, int radius) const;
     Q_INVOKABLE bool sendMessage(const QString &text);
+    Q_INVOKABLE QVariantList visionScreens() const;
+    Q_INVOKABLE int visionScreenIndex(QWindow *window) const;
+    Q_INVOKABLE QUrl captureVisionScreen(int screenIndex);
+    Q_INVOKABLE void clearVisionScreenshots();
+    Q_INVOKABLE bool sendVisionQuestion(const QString &question, const QVariantList &images, const QString &destination);
+    bool preparingVision() const { return m_visionThread != nullptr; }
     Q_INVOKABLE void cancelReply();
     Q_INVOKABLE void cancelChatReply();
     Q_INVOKABLE void retry();
@@ -563,7 +570,7 @@ private:
     static QList<qint64> knowledgeSourceIds(const QList<KnowledgeBlock> &sources);
     static QVariantList evidenceFor(const QList<KnowledgeBlock> &blocks);
     bool send(const QString &input, bool newBubble, KnowledgeRequest knowledgeRequest = KnowledgeRequest::None,
-              QList<KnowledgeBlock> sources = {});
+              QList<KnowledgeBlock> sources = {}, const QJsonArray &images = {});
     void append(const QString &kind, const QString &text, const QString &reasoning = {}, const QVariantList &evidence = {});
     void setError(const QString &reason);
     void setReplyFeedback(ReplyStage stage, const QString &tone = {}, const QString &summary = {});
@@ -728,6 +735,9 @@ private:
     std::shared_ptr<QTemporaryDir> m_dataRestoreStaging;
     QVariantList m_requestContext;
     QJsonArray m_history;
+    QThread *m_visionThread = nullptr;
+    std::unique_ptr<QTemporaryDir> m_visionScreenshots;
+    QJsonArray m_visionParts;
     QString m_pendingInput;
     bool m_pendingUserInput = false;
     KnowledgeRequest m_knowledgeRequest = KnowledgeRequest::None;

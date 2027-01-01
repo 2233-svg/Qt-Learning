@@ -173,7 +173,7 @@ Window {
         sequence: "Escape"
         enabled: chatWindow.active && chatWindow.currentPage !== chatWindow.cppPracticePageIndex
             && !clearConversation.visible && !attachmentMenu.visible && !historyBrowser.visible
-            && !branchDialog.visible && !deleteBranchDialog.visible && !messageMenu.visible
+            && !branchDialog.visible && !deleteBranchDialog.visible && !messageMenu.visible && !visionQuestion.visible
         onActivated: {
             if (chatWindow.detailsOpen && chatWindow.currentPage === 0)
                 chatWindow.closeDetails()
@@ -594,6 +594,18 @@ Window {
             text: "添加文件夹"
             onTriggered: attachmentFolderDialog.open()
         }
+        PaperMenuItem {
+            visible: chatWindow.currentPage === 0
+            text: qsTr("看图提问…")
+            onTriggered: visionQuestion.present(composer.text.trim())
+        }
+    }
+
+    VisionQuestion {
+        id: visionQuestion
+        owner: chatWindow
+        companion: chatWindow.companion
+        onSubmitted: seed => { if (composer.text.trim() === seed) composer.clear() }
     }
 
     FileDialog {
