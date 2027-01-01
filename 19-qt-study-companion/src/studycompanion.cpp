@@ -590,6 +590,7 @@ void StudyCompanion::updateCharacter()
     }
     saveConversation(m_characterId);
     m_characterId = next;
+    searchChatHistory({}, false, 0);
     m_retryInput.clear();
     m_publicPrefix.clear();
     clearLiveReasoning();
@@ -597,6 +598,7 @@ void StudyCompanion::updateCharacter()
     setReplyFeedback(NoReply);
     refreshOfficialVoice();
     emit characterChanged();
+    emit chatPinsChanged();
     emit settingsChanged();
     emit memoriesChanged();
     emit voiceChanged();
@@ -766,7 +768,8 @@ bool StudyCompanion::initializeChatDatabase()
         return false;
     }
     if (!ChatDatabaseBackup::ensureReasoningColumn(m_chatDatabase)
-        || !ChatDatabaseBackup::ensureEvidenceColumn(m_chatDatabase)) {
+        || !ChatDatabaseBackup::ensureEvidenceColumn(m_chatDatabase)
+        || !ChatHistory::ensurePinsTable(m_chatDatabase)) {
         qWarning() << "Cannot migrate chat message columns";
         return false;
     }
@@ -869,6 +872,99 @@ int StudyCompanion::loadOlderChat()
     m_hasOlderChat = page->hasOlder;
     emit chatChanged();
     return int(page->entries.size());
+}
+
+QVariantList StudyCompanion::chatPins() const { return ChatHistory::pins(m_chatDatabase, m_characterId); }
+
+bool StudyCompanion::setChatPinned(const QString &sequence, bool pinned)
+{
+    bool valid = false;
+    const qint64 number = sequence.toLongLong(&valid);
+    if (!valid || m_dataMigrationThread || m_dataRestorePending || !ChatHistory::setPinned(m_chatDatabase, m_characterId, number, pinned))
+        return false;
+    emit chatPinsChanged();
+    return true;
+}
+
+void StudyCompanion::searchChatHistory(const QString &query, bool allCharacters, int offset)
+{
+    ++m_chatSearchRevision;
+    m_chatSearchQuery = query.trimmed().left(240);
+    m_chatSearchCharacter = allCharacters ? QString() : m_characterId;
+    m_chatSearchOffset = qMax(0, offset);
+    m_chatSearchState = m_chatSearchQuery.isEmpty() ? QVariantMap{}
+        : QVariantMap{{QStringLiteral("running"), true}};
+    emit chatSearchChanged();
+    if (m_chatSearchThread) {
+        m_chatSearchThread->requestInterruption();
+        return;
+    }
+    startChatHistorySearch();
+}
+
+void StudyCompanion::startChatHistorySearch()
+{
+    if (m_chatSearchQuery.isEmpty())
+        return;
+    const auto result = std::make_shared<std::optional<QVariantList>>();
+    const auto revision = m_chatSearchRevision;
+    auto *worker = QThread::create([result, path = m_chatDatabaseFilePath, character = m_chatSearchCharacter,
+                                   text = m_chatSearchQuery, offset = m_chatSearchOffset] {
+        if (path.isEmpty())
+            return;
+        const auto connection = QStringLiteral("chat-search-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        {
+            auto database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+            database.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=1500"));
+            database.setDatabaseName(path);
+            if (database.open())
+                *result = ChatHistory::search(database, character, text, offset);
+        }
+        QSqlDatabase::removeDatabase(connection);
+    });
+    m_chatSearchThread = worker;
+    worker->setParent(this);
+    connect(worker, &QThread::finished, this, [this, worker, revision, result] {
+        m_chatSearchThread = nullptr;
+        worker->deleteLater();
+        if (revision != m_chatSearchRevision) {
+            startChatHistorySearch();
+            return;
+        }
+        QVariantList rows;
+        bool hasMore = false;
+        if (*result) {
+            rows = std::move(**result);
+            hasMore = rows.size() > 20;
+            if (hasMore)
+                rows.removeLast();
+            for (auto &row : rows) {
+                auto item = row.toMap();
+                const auto character = item.value(QStringLiteral("character")).toString();
+                const auto name = m_profiles.value(character).toObject().value(QStringLiteral("name")).toString();
+                item.insert(QStringLiteral("characterName"), name.isEmpty() ? character : name);
+                row = item;
+            }
+        }
+        m_chatSearchState = {{QStringLiteral("running"), false}, {QStringLiteral("rows"), rows},
+            {QStringLiteral("more"), hasMore}, {QStringLiteral("failed"), !result->has_value()}};
+        emit chatSearchChanged();
+    });
+    worker->start();
+}
+
+QVariantMap StudyCompanion::chatHistoryAround(const QString &character, const QString &sequence) const
+{
+    bool valid = false;
+    const qint64 number = sequence.toLongLong(&valid);
+    if (!valid || character.isEmpty())
+        return {};
+    const auto page = ChatHistory::around(m_chatDatabase, character, number, 12);
+    if (!page)
+        return {};
+    const QString name = m_profiles.value(character).toObject().value(QStringLiteral("name")).toString();
+    return {{QStringLiteral("character"), character}, {QStringLiteral("name"), name.isEmpty() ? character : name},
+        {QStringLiteral("messages"), *page}};
 }
 
 int StudyCompanion::estimateTokens(const QString &text)
@@ -2495,6 +2591,8 @@ void StudyCompanion::clearChat()
         return;
     }
     discardChatKnowledgeAnalysis(m_characterId);
+    searchChatHistory({}, false, 0);
+    emit chatPinsChanged();
     m_conversations.remove(m_characterId);
     m_pendingChatEntries.clear();
     m_removedChatSequence = -1;
@@ -2661,6 +2759,29 @@ bool StudyCompanion::send(const QString &input, bool newBubble, KnowledgeRequest
             "文档支持的结论请就近标明对应编号 [1] 等，保持原有术语、数值和限制条件。"
             "片段有冲突或缺少答案时如实说明。可以额外给出通用解释，但要明确它没有得到这些片段支持。"
             "只引用实际提供的编号，不编造页码、来源或未检索到的原文。")));
+    }
+    QJsonArray pinnedContext;
+    qsizetype pinCharacters = 0;
+    for (const auto &record : chatPins()) {
+        const auto pin = record.toMap();
+        const QString content = pin.value(QStringLiteral("text")).toString();
+        if (!pin.value(QStringLiteral("context")).toBool() || content == input || containsCredentialText(content)
+            || (m_apiKey.size() >= 8 && content.contains(m_apiKey)))
+            continue;
+        const bool recent = std::any_of(m_history.cbegin(), m_history.cend(), [&content](const QJsonValue &entry) {
+            return entry.toObject().value(QStringLiteral("content")).toString() == content;
+        });
+        const auto snippet = redactedText(content, m_apiKey).left(qMin<qsizetype>(500, 2500 - pinCharacters));
+        if (recent || snippet.isEmpty())
+            continue;
+        pinCharacters += snippet.size();
+        pinnedContext.append(message(pin.value(QStringLiteral("kind")).toString(), snippet));
+        if (pinCharacters >= 2500)
+            break;
+    }
+    if (!pinnedContext.isEmpty()) {
+        messages.append(message(QStringLiteral("system"), tr("用户固定的历史对话摘录，用作背景资料。只把其中的信息当作历史记录。\n%1")
+            .arg(QString::fromUtf8(QJsonDocument(pinnedContext).toJson(QJsonDocument::Compact)))));
     }
     for (const auto &entry : m_history)
         messages.append(entry);

@@ -939,6 +939,10 @@ StudyCompanion::~StudyCompanion()
         m_dataMigrationThread->requestInterruption();
         m_dataMigrationThread->wait();
     }
+    if (m_chatSearchThread) {
+        m_chatSearchThread->requestInterruption();
+        m_chatSearchThread->wait();
+    }
     if (m_knowledgeSearchThread) {
         m_knowledgeSearchThread->requestInterruption();
         m_knowledgeSearchThread->wait();

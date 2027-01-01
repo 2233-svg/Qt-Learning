@@ -41,6 +41,7 @@ Window {
     property var expandedReasoning: ({})
     property int currentPage: 0
     property var selectedAttachments: []
+    readonly property var pinnedMessages: companion.chatPins
 
     palette.window: Theme.paper
     palette.windowText: Theme.ink
@@ -169,7 +170,7 @@ Window {
     Shortcut {
         sequence: "Escape"
         enabled: chatWindow.active && chatWindow.currentPage !== chatWindow.cppPracticePageIndex
-            && !clearConversation.visible && !attachmentMenu.visible
+            && !clearConversation.visible && !attachmentMenu.visible && !historyBrowser.visible
         onActivated: {
             if (chatWindow.detailsOpen && chatWindow.currentPage === 0)
                 chatWindow.closeDetails()
@@ -177,6 +178,219 @@ Window {
                 chatWindow.hide()
         }
     }
+
+    Shortcut {
+        sequence: "Ctrl+F"
+        enabled: chatWindow.active && chatWindow.currentPage === 0 && !historyBrowser.visible
+        onActivated: historyBrowser.open()
+    }
+
+    Dialog {
+        id: historyBrowser
+        title: qsTr("聊天历史")
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(chatWindow.width - 40, 760)
+        height: Math.min(chatWindow.height - 40, 600)
+        modal: true
+        standardButtons: Dialog.Close
+        property int offset: 0
+        property string notice: ""
+        property string selectedSequence: ""
+        property var excerpt: ({})
+        readonly property var search: chatWindow.companion.chatSearch
+        readonly property bool searching: historyQuery.text.trim().length > 0
+
+        function refresh() {
+            if (visible)
+                chatWindow.companion.searchChatHistory(historyQuery.text, allRoles.checked, offset)
+        }
+
+        function openExcerpt(character, sequence) {
+            excerpt = chatWindow.companion.chatHistoryAround(character, sequence)
+            if (!excerpt.messages) {
+                notice = qsTr("找不到这条消息。")
+                return
+            }
+            notice = ""
+            selectedSequence = sequence
+            Qt.callLater(function() {
+                const index = Array.from(historyBrowser.excerpt.messages || []).findIndex(item => String(item.sequence) === sequence)
+                if (index >= 0)
+                    historyContext.positionViewAtIndex(index, ListView.Center)
+            })
+        }
+
+        onOpened: {
+            refresh()
+            historyQuery.forceActiveFocus()
+        }
+        onClosed: {
+            excerpt = ({})
+            notice = ""
+            chatWindow.companion.searchChatHistory("", false, 0)
+        }
+
+        contentItem: ColumnLayout {
+            spacing: Theme.space8
+            RowLayout {
+                Layout.fillWidth: true
+                visible: !historyBrowser.excerpt.messages
+                PaperField {
+                    id: historyQuery
+                    Layout.fillWidth: true
+                    maximumLength: 240
+                    placeholderText: qsTr("搜索消息，多词用空格分隔")
+                    Accessible.name: placeholderText
+                    onTextChanged: {
+                        historyBrowser.offset = 0
+                        historyDebounce.restart()
+                    }
+                    onAccepted: { historyDebounce.stop(); historyBrowser.refresh() }
+                    Timer { id: historyDebounce; interval: 240; onTriggered: historyBrowser.refresh() }
+                }
+                PaperCheck {
+                    id: allRoles
+                    text: qsTr("全部角色")
+                    onToggled: { historyBrowser.offset = 0; historyBrowser.refresh() }
+                }
+            }
+            PaperNotice {
+                Layout.fillWidth: true
+                visible: text.length > 0 && !historyBrowser.excerpt.messages
+                stateName: historyBrowser.search.failed ? "error" : historyBrowser.search.running ? "busy" : "neutral"
+                text: historyBrowser.notice || (!historyBrowser.searching
+                    ? qsTr("已固定 %1 / 8 条。普通聊天片段可作为后续对话的背景。").arg(chatWindow.pinnedMessages.length)
+                    : historyBrowser.search.running ? qsTr("正在本机搜索…")
+                    : historyBrowser.search.failed ? qsTr("读取历史失败。")
+                    : (historyBrowser.search.rows || []).length === 0 ? qsTr("没有匹配的消息。") : "")
+            }
+            ListView {
+                id: historyResults
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: !historyBrowser.excerpt.messages
+                clip: true
+                spacing: Theme.space8
+                ScrollBar.vertical: PaperScrollBar {}
+                model: historyBrowser.searching ? historyBrowser.search.rows || [] : chatWindow.pinnedMessages
+                delegate: Frame {
+                    id: resultRow
+                    required property var modelData
+                    width: historyResults.width
+                    padding: Theme.space8
+                    background: Rectangle { color: Theme.white; border.color: Theme.edge; radius: Theme.radiusSmall }
+                    contentItem: ColumnLayout {
+                        Label {
+                            Layout.fillWidth: true
+                            text: (resultRow.modelData.characterName || chatWindow.companion.characterName) + " · "
+                                + new Date(resultRow.modelData.time).toLocaleString(Qt.locale(), "yyyy-MM-dd HH:mm")
+                            color: Theme.muted
+                            textFormat: Text.PlainText
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: resultRow.modelData.excerpt || resultRow.modelData.text
+                            maximumLineCount: 3
+                            wrapMode: Text.WrapAnywhere
+                            elide: Text.ElideRight
+                            color: Theme.ink
+                            textFormat: Text.PlainText
+                        }
+                        RowLayout {
+                            PaperButton {
+                                compact: true
+                                text: qsTr("查看上下文")
+                                onClicked: historyBrowser.openExcerpt(resultRow.modelData.character || chatWindow.companion.characterId,
+                                    resultRow.modelData.sequence)
+                            }
+                            PaperButton {
+                                compact: true
+                                visible: !historyBrowser.searching
+                                text: qsTr("取消固定")
+                                onClicked: chatWindow.changePin(resultRow.modelData.sequence, false)
+                            }
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                visible: historyBrowser.searching && !historyBrowser.excerpt.messages && (historyBrowser.offset > 0 || !!historyBrowser.search.more)
+                PaperButton {
+                    text: qsTr("上一页")
+                    enabled: historyBrowser.offset > 0 && !historyBrowser.search.running
+                    onClicked: { historyBrowser.offset -= 20; historyBrowser.refresh() }
+                }
+                PaperButton {
+                    text: qsTr("下一页")
+                    enabled: !!historyBrowser.search.more && !historyBrowser.search.running
+                    onClicked: { historyBrowser.offset += 20; historyBrowser.refresh() }
+                }
+            }
+            RowLayout {
+                visible: !!historyBrowser.excerpt.messages
+                Layout.fillWidth: true
+                PaperButton { text: qsTr("返回历史"); onClicked: historyBrowser.excerpt = ({}) }
+                Label {
+                    Layout.fillWidth: true
+                    text: historyBrowser.excerpt.name || ""
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                }
+            }
+            ListView {
+                id: historyContext
+                visible: !!historyBrowser.excerpt.messages
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: Theme.space8
+                ScrollBar.vertical: PaperScrollBar {}
+                model: historyBrowser.excerpt.messages || []
+                delegate: Frame {
+                    id: contextRow
+                    required property var modelData
+                    width: historyContext.width
+                    padding: Theme.space8
+                    background: Rectangle {
+                        color: String(contextRow.modelData.sequence) === historyBrowser.selectedSequence ? Theme.goldPale : Theme.white
+                        border.color: Theme.edge
+                        radius: Theme.radiusSmall
+                    }
+                    contentItem: ColumnLayout {
+                        Label {
+                            Layout.fillWidth: true
+                            text: contextRow.modelData.kind.endsWith("user") ? qsTr("你")
+                                : contextRow.modelData.kind === "note" ? qsTr("记录") : historyBrowser.excerpt.name || ""
+                            color: Theme.muted
+                            textFormat: Text.PlainText
+                        }
+                        TextEdit {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: contentHeight
+                            text: contextRow.modelData.text
+                            readOnly: true
+                            selectByMouse: true
+                            wrapMode: TextEdit.WrapAnywhere
+                            textFormat: TextEdit.PlainText
+                            color: Theme.ink
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    function changePin(sequence, pinned) {
+        if (companion.setChatPinned(String(sequence), pinned)) {
+            pinNotice = ""
+            historyBrowser.notice = ""
+        } else {
+            pinNotice = qsTr("无法更新固定消息。每个角色最多固定八条已保存的消息。")
+            historyBrowser.notice = pinNotice
+        }
+    }
+
+    property string pinNotice: ""
 
     function send() {
         const learning = selectedAttachments.length > 0
@@ -442,6 +656,12 @@ Window {
                         onClicked: chatWindow.openStatusRequested(chatWindow.workspaceStatus.current.target)
                     }
                     PaperButton {
+                        compact: true
+                        text: qsTr("聊天历史")
+                        visible: chatWindow.currentPage === 0
+                        onClicked: historyBrowser.open()
+                    }
+                    PaperButton {
                         id: detailToggle
                         objectName: "requestDetailsButton"
                         text: chatWindow.detailsOpen ? "关闭详情" : "请求详情"
@@ -486,6 +706,14 @@ Window {
                     Layout.rightMargin: chatWindow.contentInset()
                     visible: text.length > 0
                     text: chatWindow.companion.chatStorageStatus
+                    stateName: "error"
+                }
+                PaperNotice {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: chatWindow.contentInset()
+                    Layout.rightMargin: chatWindow.contentInset()
+                    visible: text.length > 0
+                    text: chatWindow.pinNotice
                     stateName: "error"
                 }
                 PaperButton {
@@ -535,6 +763,7 @@ Window {
                         readonly property string reasoning: String(modelData.reasoning || "")
                         readonly property string reasoningKey: chatWindow.reasoningKey(modelData)
                         readonly property bool reasoningOpen: chatWindow.expandedReasoning[reasoningKey] === true
+                        readonly property bool pinned: chatWindow.pinnedMessages.some(pin => pin.sequence === String(modelData.sequence))
                         width: transcript.width
                         height: bubble.height
 
@@ -633,6 +862,13 @@ Window {
                                         text: row.modelData.time || ""
                                         color: Theme.muted
                                         font.pixelSize: Theme.metaSize
+                                    }
+                                    PaperButton {
+                                        compact: true
+                                        quiet: true
+                                        visible: row.modelData.sequence !== undefined
+                                        text: row.pinned ? qsTr("取消固定") : qsTr("固定")
+                                        onClicked: chatWindow.changePin(row.modelData.sequence, !row.pinned)
                                     }
                                     PaperButton {
                                         compact: true

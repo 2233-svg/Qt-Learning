@@ -12,7 +12,13 @@ namespace ChatHistory
 {
 struct Page { QVariantList entries; bool hasOlder = false; };
 struct ReviewTurn { QString question; QString answer; QDateTime asked; };
+constexpr int MaxPins = 8;
 QVariantMap entry(const QSqlQuery &row);
+bool ensurePinsTable(QSqlDatabase &database);
+QVariantList pins(const QSqlDatabase &database, const QString &character);
+bool setPinned(QSqlDatabase &database, const QString &character, qint64 sequence, bool pinned);
+std::optional<QVariantList> search(const QSqlDatabase &database, const QString &character, const QString &text, int offset);
+std::optional<QVariantList> around(const QSqlDatabase &database, const QString &character, qint64 sequence, int radius);
 QList<ReviewTurn> reviewTurns(const QSqlDatabase &database, const QString &character, const QDateTime &before);
 std::optional<Page> page(const QSqlDatabase &database, const QString &character, int size,
                          std::optional<qint64> before = {});

@@ -62,6 +62,8 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QVariantList chat READ chat NOTIFY chatChanged)
     Q_PROPERTY(bool hasOlderChat READ hasOlderChat NOTIFY chatChanged)
     Q_PROPERTY(QString chatStorageStatus READ chatStorageStatus NOTIFY chatChanged)
+    Q_PROPERTY(QVariantList chatPins READ chatPins NOTIFY chatPinsChanged)
+    Q_PROPERTY(QVariantMap chatSearch READ chatSearch NOTIFY chatSearchChanged)
     Q_PROPERTY(QString dataMigrationStatus READ dataMigrationStatus NOTIFY dataMigrationChanged)
     Q_PROPERTY(QString dataRestorePreview READ dataRestorePreview NOTIFY dataMigrationChanged)
     Q_PROPERTY(bool dataRestorePending READ dataRestorePending NOTIFY dataMigrationChanged)
@@ -272,6 +274,11 @@ public:
     Q_INVOKABLE void retry();
     Q_INVOKABLE void clearChat();
     Q_INVOKABLE int loadOlderChat();
+    QVariantList chatPins() const;
+    QVariantMap chatSearch() const { return m_chatSearchState; }
+    Q_INVOKABLE bool setChatPinned(const QString &sequence, bool pinned);
+    Q_INVOKABLE void searchChatHistory(const QString &query, bool allCharacters, int offset);
+    Q_INVOKABLE QVariantMap chatHistoryAround(const QString &character, const QString &sequence) const;
     Q_INVOKABLE void exportChat();
     Q_INVOKABLE QString exportSettingsBackup();
     Q_INVOKABLE QString importSettingsBackup();
@@ -447,6 +454,8 @@ signals:
     void importingAvatarChanged();
     void avatarImportFailed(const QString &message);
     void chatChanged();
+    void chatPinsChanged();
+    void chatSearchChanged();
     void contextChanged();
     void usageChanged();
     void busyChanged();
@@ -532,6 +541,7 @@ private:
     void saveConversation(const QString &characterId);
     bool initializeChatDatabase();
     bool restoreConversationFromDatabase(const QString &characterId);
+    void startChatHistorySearch();
     void migrateLegacyConversations();
     static int estimateTokens(const QString &text);
     void setVoiceStatus(const QString &status);
@@ -662,6 +672,12 @@ private:
     bool m_hasOlderChat = false;
     bool m_chatHistoryExpanded = false;
     QString m_chatStorageStatus;
+    QVariantMap m_chatSearchState;
+    QString m_chatSearchQuery;
+    QString m_chatSearchCharacter;
+    int m_chatSearchOffset = 0;
+    quint64 m_chatSearchRevision = 0;
+    QThread *m_chatSearchThread = nullptr;
     QThread *m_dataMigrationThread = nullptr;
     QString m_dataMigrationStatus;
     bool m_dataRestorePending = false;

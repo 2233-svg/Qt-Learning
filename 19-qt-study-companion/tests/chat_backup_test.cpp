@@ -64,8 +64,65 @@ private slots:
     void damagedBackupPreservesChat();
     void appendsAndPagesWithoutRewriting();
     void selectsStaleCompletedTurnsForReview();
+    void searchesHistoryAndRestoresPinnedMessages();
     void migratesBetweenDirectoriesAndRejectsDamage();
 };
+
+void ChatBackupTest::searchesHistoryAndRestoresPinnedMessages()
+{
+    QTemporaryDir directory;
+    const auto path = directory.filePath(QStringLiteral("live.sqlite3"));
+    TestDatabase fixture(path);
+    QVERIFY(fixture.database.open());
+    QSqlQuery query(fixture.database);
+    createSchema(query, QStringLiteral("reasoning TEXT NOT NULL,"));
+    const auto owner = QStringLiteral("role-a");
+    const auto other = QStringLiteral("role-b");
+    const auto time = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+    const auto entry = [&](const QString &kind, const QString &message) {
+        return QVariantMap{{QStringLiteral("kind"), kind}, {QStringLiteral("text"), message}, {QStringLiteral("time"), time}};
+    };
+    const QVariantList source{entry(QStringLiteral("user"), QStringLiteral("Compare Qt layouts and anchor behavior.")),
+        entry(QStringLiteral("assistant"), QStringLiteral("A Qt layout assigns size to its children.")),
+        entry(QStringLiteral("local-assistant"), QStringLiteral("Local notes about Qt layouts.")),
+        entry(QStringLiteral("note"), QStringLiteral("Qt layout operation complete."))};
+    QVERIFY(ChatHistory::save(fixture.database, owner, source, {}, {}).has_value());
+    QVERIFY(ChatHistory::save(fixture.database, other, {entry(QStringLiteral("user"), QStringLiteral("Qt layout margins."))}, {}, {}).has_value());
+
+    const auto history = ChatHistory::search(fixture.database, owner, QStringLiteral("Qt Layout"), 0);
+    QVERIFY(history.has_value());
+    QCOMPARE(history->size(), 3);
+    const auto all = ChatHistory::search(fixture.database, {}, QStringLiteral("Qt Layout"), 0);
+    QVERIFY(all.has_value());
+    QCOMPARE(all->size(), 4);
+    const auto literal = ChatHistory::search(fixture.database, owner, QStringLiteral("%'_"), 0);
+    QVERIFY(literal && literal->isEmpty());
+    const auto around = ChatHistory::around(fixture.database, owner, 1, 1);
+    QVERIFY(around.has_value());
+    QCOMPARE(around->size(), 3);
+    QCOMPARE(around->at(1).toMap().value(QStringLiteral("sequence")).toInt(), 1);
+    QVERIFY(!ChatHistory::around(fixture.database, owner, 11, 1).has_value());
+
+    QVERIFY(ChatHistory::setPinned(fixture.database, owner, 0, true));
+    QVERIFY(ChatHistory::setPinned(fixture.database, owner, 0, true));
+    QVERIFY(ChatHistory::setPinned(fixture.database, owner, 2, true));
+    QVERIFY(!ChatHistory::setPinned(fixture.database, owner, 3, true));
+    QCOMPARE(ChatHistory::pins(fixture.database, owner).size(), 2);
+    for (const auto &pin : ChatHistory::pins(fixture.database, owner)) {
+        const auto row = pin.toMap();
+        QCOMPARE(row.value(QStringLiteral("context")).toBool(), row.value(QStringLiteral("sequence")).toInt() == 0);
+    }
+    QVERIFY(ChatHistory::pins(fixture.database, other).isEmpty());
+
+    const auto snapshot = directory.filePath(QStringLiteral("snapshot.sqlite3"));
+    QVERIFY(ChatDatabaseBackup::save(fixture.database, snapshot));
+    QVERIFY(ChatHistory::clear(fixture.database, owner));
+    QVERIFY(ChatHistory::pins(fixture.database, owner).isEmpty());
+    QVERIFY(ChatDatabaseBackup::restore(fixture.database, snapshot, directory.filePath(QStringLiteral("old.sqlite3"))));
+    QCOMPARE(ChatHistory::pins(fixture.database, owner).size(), 2);
+    QVERIFY(ChatHistory::save(fixture.database, owner, {}, {}, {}, 2).has_value());
+    QCOMPARE(ChatHistory::pins(fixture.database, owner).size(), 1);
+}
 
 void ChatBackupTest::restoresBackup_data()
 {

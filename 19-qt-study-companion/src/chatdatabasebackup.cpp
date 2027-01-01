@@ -1,4 +1,5 @@
 #include "chatdatabasebackup.h"
+#include "chathistory.h"
 #include "projectdata.h"
 
 #include <QSqlError>
@@ -67,6 +68,11 @@ bool ChatDatabaseBackup::restore(QSqlDatabase &database, const QString &source, 
             return false;
         query.finish();
 
+        if (!query.exec(QStringLiteral("SELECT 1 FROM chat_backup.sqlite_master WHERE type='table' AND name='chat_pins'")))
+            return false;
+        const bool hasPins = query.next();
+        query.finish();
+
         if (!query.exec(QStringLiteral("PRAGMA chat_backup.table_info(chat_messages)")))
             return false;
         bool hasReasoning = false;
@@ -86,11 +92,12 @@ bool ChatDatabaseBackup::restore(QSqlDatabase &database, const QString &source, 
             return false;
         query.finish();
 
-        if (!save(database, previous) || !ensureEvidenceColumn(database) || !database.transaction())
+        if (!save(database, previous) || !ensureEvidenceColumn(database) || !ChatHistory::ensurePinsTable(database) || !database.transaction())
             return false;
         const QString reasoning = hasReasoning ? QStringLiteral("COALESCE(reasoning,'')") : QStringLiteral("''");
         const QString evidence = hasEvidence ? QStringLiteral("COALESCE(evidence_json,'[]')") : QStringLiteral("'[]'");
-        const bool restored = query.exec(QStringLiteral("DELETE FROM main.chat_messages"))
+        const bool restored = query.exec(QStringLiteral("DELETE FROM main.chat_pins"))
+            && query.exec(QStringLiteral("DELETE FROM main.chat_messages"))
             && query.exec(QStringLiteral("DELETE FROM main.conversations"))
             && query.exec(QStringLiteral("INSERT INTO main.conversations "
                 "(character_id, context_json, request_context_json, updated_at) "
@@ -98,6 +105,9 @@ bool ChatDatabaseBackup::restore(QSqlDatabase &database, const QString &source, 
             && query.exec(QStringLiteral("INSERT INTO main.chat_messages "
                 "(character_id, sequence, kind, text, reasoning, created_at, evidence_json) "
                 "SELECT character_id, sequence, kind, text, %1, created_at, %2 FROM chat_backup.chat_messages").arg(reasoning, evidence))
+            && (!hasPins || query.exec(QStringLiteral("INSERT INTO main.chat_pins(character_id,sequence,created_at) "
+                "SELECT p.character_id,p.sequence,p.created_at FROM chat_backup.chat_pins p JOIN main.chat_messages m "
+                "ON m.character_id=p.character_id AND m.sequence=p.sequence WHERE m.kind!='note'")))
             && database.commit();
         if (!restored)
             database.rollback();
