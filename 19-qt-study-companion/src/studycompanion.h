@@ -13,6 +13,7 @@
 #include "knowledgestore.h"
 #include "documentimport.h"
 #include "localembeddings.h"
+#include "modelrouting.h"
 #include <QStringList>
 #include <QTimer>
 #include <QVariantList>
@@ -20,10 +21,12 @@
 #include <QWindow>
 #include <QImage>
 #include <QtQml/qqmlregistration.h>
+#include <functional>
 #include <memory>
 
 class QThread;
 class QTemporaryDir;
+class DailyToolClient;
 
 class StudyCompanion : public QObject
 {
@@ -53,6 +56,14 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString modelOperationStatus READ modelOperationStatus NOTIFY modelConnectionChanged)
     Q_PROPERTY(QStringList availableModels READ availableModels NOTIFY modelConnectionChanged)
     Q_PROPERTY(QVariantList modelProviders READ modelProviders NOTIFY modelProvidersChanged)
+    Q_PROPERTY(QVariantList modelRouting READ modelRouting NOTIFY modelRoutingChanged)
+    Q_PROPERTY(QString activeModelRoute READ activeModelRoute NOTIFY modelRouteChanged)
+    Q_PROPERTY(QString lastModelRoute READ lastModelRoute NOTIFY modelRouteChanged)
+    Q_PROPERTY(int dailyTokenBudget READ dailyTokenBudget NOTIFY budgetChanged)
+    Q_PROPERTY(int dailyTokensUsed READ dailyTokensUsed NOTIFY budgetChanged)
+    Q_PROPERTY(int dailyTokensRemaining READ dailyTokensRemaining NOTIFY budgetChanged)
+    Q_PROPERTY(QString budgetNotice READ budgetNotice NOTIFY budgetChanged)
+    Q_PROPERTY(QString budgetState READ budgetState NOTIFY budgetChanged)
     Q_PROPERTY(QUrl avatarRig READ avatarRig NOTIFY avatarRigChanged)
     Q_PROPERTY(bool importingAvatar READ importingAvatar NOTIFY importingAvatarChanged)
     Q_PROPERTY(bool customAvatar READ customAvatar NOTIFY avatarRigChanged)
@@ -72,6 +83,7 @@ class StudyCompanion : public QObject
     Q_PROPERTY(bool dataRestorePending READ dataRestorePending NOTIFY dataMigrationChanged)
     Q_PROPERTY(QVariantList requestContext READ requestContext NOTIFY contextChanged)
     Q_PROPERTY(bool preparingVision READ preparingVision NOTIFY busyChanged)
+    Q_PROPERTY(QString dailyToolActivity READ dailyToolActivity NOTIFY busyChanged)
     Q_PROPERTY(int contextTokenEstimate READ contextTokenEstimate NOTIFY contextChanged)
     Q_PROPERTY(int inputTokens READ inputTokens NOTIFY usageChanged)
     Q_PROPERTY(int outputTokens READ outputTokens NOTIFY usageChanged)
@@ -274,6 +286,17 @@ public:
     Q_INVOKABLE QVariantMap modelProviderAt(int index) const;
     Q_INVOKABLE QString saveModelProvider(const QString &name, const QString &baseUrl,
                                           const QString &model);
+    QVariantList modelRouting() const;
+    QString activeModelRoute() const { return m_activeModelRoute; }
+    QString lastModelRoute() const { return m_lastModelRoute; }
+    Q_INVOKABLE QString setModelRoute(const QString &task, const QString &primary,
+                                      const QString &fallback);
+    int dailyTokenBudget() const;
+    int dailyTokensUsed() const;
+    int dailyTokensRemaining() const;
+    QString budgetNotice() const;
+    QString budgetState() const;
+    Q_INVOKABLE QString setDailyTokenBudget(int tokens);
     Q_INVOKABLE QString importAvatar(const QUrl &file);
     Q_INVOKABLE void restoreAvatar();
     Q_INVOKABLE void selectAvatarPreset(const QString &id);
@@ -291,6 +314,10 @@ public:
     Q_INVOKABLE void clearVisionScreenshots();
     Q_INVOKABLE bool sendVisionQuestion(const QString &question, const QVariantList &images, const QString &destination);
     bool preparingVision() const { return m_visionThread != nullptr; }
+    QString dailyToolActivity() const;
+    Q_INVOKABLE bool runDailyTool(const QString &tool, const QString &argument = {});
+    Q_INVOKABLE bool openDailyLocation(const QString &location, const QString &query = {});
+    Q_INVOKABLE void inspectDailyFile();
     Q_INVOKABLE void cancelReply();
     Q_INVOKABLE void cancelChatReply();
     Q_INVOKABLE void retry();
@@ -488,6 +515,9 @@ signals:
     void settingsChanged();
     void modelConnectionChanged();
     void modelProvidersChanged();
+    void modelRoutingChanged();
+    void modelRouteChanged();
+    void budgetChanged();
     void avatarRigChanged();
     void characterChanged();
     void importingAvatarChanged();
@@ -535,6 +565,22 @@ private:
     qsizetype activeDocumentReviewIndex() const;
     bool flushDocumentReviewEdits();
     QVariantMap callLearningTool(const QString &name, const QVariantMap &arguments = {});
+    void finishDailyTool(const QString &answer);
+    void failDailyTool(const QString &reason);
+    struct ReplyRoute {
+        QString provider;
+        QString displayName;
+        QUrl endpoint;
+        QString model;
+        QString apiKey;
+        bool local = false;
+    };
+    QList<ReplyRoute> replyRoutes(TaskCategory category, bool withSources) const;
+    bool replyRouteAllowed(const ReplyRoute &route, bool withSources) const;
+    void sendActiveReplyRoute();
+    void handleReplyFailure(const QString &reason, bool canceled);
+    void recordDailyUsage(int tokens);
+    void refreshBudgetDay();
     void refreshLearningSuggestion();
     void loadPromptLibrary();
     bool writePromptLibrary(const QJsonArray &entries);
@@ -656,6 +702,12 @@ private:
     QString m_documentPreviewKey;
     std::shared_ptr<QTemporaryDir> m_documentPreviewDirectory;
     QNetworkAccessManager m_embeddingNetwork;
+    DailyToolClient *m_dailyTools = nullptr;
+    QString m_dailyToolQuestion;
+    QString m_dailyToolCommand;
+    QString m_dailyToolArgument;
+    QString m_dailyRetryTool;
+    QString m_dailyRetryArgument;
     LocalEmbeddings m_bundledEmbeddings;
     QPointer<QNetworkReply> m_knowledgeReply;
     QThread *m_knowledgeSearchThread = nullptr;
@@ -693,6 +745,16 @@ private:
     QString m_modelOperationStatus;
     QStringList m_availableModels;
     QVariantList m_modelProviders;
+    DailyTokenBudget m_tokenBudget;
+    QList<ReplyRoute> m_replyRoutes;
+    QJsonArray m_replyBaseMessages;
+    int m_replyPromptIndex = -1;
+    bool m_replyPromptPresent = false;
+    int m_replyRouteIndex = -1;
+    int m_replyOutputAllowance = -1;
+    QString m_activeModelRoute;
+    QString m_lastModelRoute;
+    QString m_replyTaskLabel;
     QString m_reasoningEffort;
     bool m_showReasoning = true;
     QString m_liveReasoning;

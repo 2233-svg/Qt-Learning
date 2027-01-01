@@ -3,6 +3,7 @@
 #include "chatdatabasebackup.h"
 #include "chathistory.h"
 #include "agentsession.h"
+#include "dailytoolclient.h"
 #include "localcredentials.h"
 #include "projectdata.h"
 
@@ -219,6 +220,28 @@ StudyCompanion::StudyCompanion(QObject *parent)
           m_settings.value(QStringLiteral("agent/sandboxMode"), QStringLiteral("workspace-write")).toString())),
       m_focusMinutes(qBound(1, m_settings.value(QStringLiteral("focus/minutes"), 25).toInt(), 180))
 {
+    m_dailyTools = new DailyToolClient(this);
+    connect(m_dailyTools, &DailyToolClient::succeeded, this, [this](const QString &answer) {
+        finishDailyTool(answer);
+    });
+    connect(m_dailyTools, &DailyToolClient::failed, this, [this](const QString &reason) {
+        failDailyTool(reason);
+    });
+    connect(m_dailyTools, &DailyToolClient::canceled, this, [this] {
+        finishDailyTool(tr("已取消这项查询。"));
+    });
+    connect(m_dailyTools, &DailyToolClient::busyChanged, this, &StudyCompanion::busyChanged);
+
+    const auto today = QDate::currentDate();
+    m_tokenBudget.setLimit(m_settings.value(QStringLiteral("budget/dailyTokens"), 0).toLongLong());
+    m_tokenBudget.rollover(today);
+    if (m_settings.value(QStringLiteral("budget/date")).toString() == today.toString(Qt::ISODate))
+        m_tokenBudget.record(m_settings.value(QStringLiteral("budget/used"), 0).toLongLong(), today);
+    else {
+        m_settings.setValue(QStringLiteral("budget/date"), today.toString(Qt::ISODate));
+        m_settings.setValue(QStringLiteral("budget/used"), 0);
+    }
+
     m_agentUiTimer.setSingleShot(true);
     m_agentUiTimer.setInterval(50);
     connect(&m_agentUiTimer, &QTimer::timeout, this, [this] { emit agentChanged(); });
@@ -344,7 +367,7 @@ StudyCompanion::StudyCompanion(QObject *parent)
         emit usageChanged();
     });
     connect(&m_client, &ModelClient::succeeded, this, &StudyCompanion::finishReply);
-    connect(&m_client, &ModelClient::failed, this, &StudyCompanion::failReply);
+    connect(&m_client, &ModelClient::failed, this, &StudyCompanion::handleReplyFailure);
     connect(&m_client, &ModelClient::reasoningOutput, this, [this](const QString &delta) {
         if (m_liveReasoning.size() >= MaxReasoningChars)
             return;
@@ -600,6 +623,8 @@ void StudyCompanion::updateCharacter()
             cancelKnowledgeSearch();
         if (m_visionThread)
             m_visionThread->requestInterruption();
+        if (m_dailyTools->busy())
+            m_dailyTools->cancel();
         if (m_agentBusy)
             cancelAgentTask();
     }
@@ -1136,6 +1161,10 @@ int StudyCompanion::estimateTokens(const QString &text)
 QVariantList StudyCompanion::chat() const { return m_chat; }
 bool StudyCompanion::hasOlderChat() const { return m_hasOlderChat; }
 QString StudyCompanion::chatStorageStatus() const { return m_chatStorageStatus; }
+QString StudyCompanion::dailyToolActivity() const
+{
+    return m_dailyTools ? m_dailyTools->activity() : QString();
+}
 QVariantList StudyCompanion::requestContext() const { return m_requestContext; }
 int StudyCompanion::contextTokenEstimate() const { return m_contextTokenEstimate; }
 int StudyCompanion::inputTokens() const { return m_inputTokens; }
@@ -1149,7 +1178,8 @@ bool StudyCompanion::busy() const
 }
 bool StudyCompanion::chatBusy() const
 {
-    return m_client.busy() || m_agentBusy || m_knowledgeQueryPending || preparingVision();
+    return m_client.busy() || m_agentBusy || m_knowledgeQueryPending || preparingVision()
+        || (m_dailyTools && m_dailyTools->busy());
 }
 bool StudyCompanion::chatBlocked() const
 {
@@ -1807,6 +1837,20 @@ bool StudyCompanion::sendMessage(const QString &text)
     const QString input = text.trimmed();
     if (input.isEmpty() || chatBlocked())
         return false;
+    const auto command = input.section(u' ', 0, 0);
+    const auto argument = input.mid(command.size()).trimmed();
+    if (command == QStringLiteral("/天气"))
+        return runDailyTool(QStringLiteral("weather"), argument);
+    if (command == QStringLiteral("/搜索"))
+        return runDailyTool(QStringLiteral("search"), argument);
+    if (command == QStringLiteral("/日程"))
+        return runDailyTool(QStringLiteral("agenda"));
+    if (command == QStringLiteral("/待办"))
+        return runDailyTool(QStringLiteral("todo"), argument);
+    if (command == QStringLiteral("/时间"))
+        return runDailyTool(QStringLiteral("clock"));
+    if (command == QStringLiteral("/系统"))
+        return runDailyTool(QStringLiteral("system"));
     noteChatActivity();
     if (input.contains(u'\n') && handleLearningMessage(input))
         return true;
@@ -1860,6 +1904,8 @@ void StudyCompanion::cancelChatReply()
         cancelKnowledgeSearch();
     else if (m_visionThread)
         m_visionThread->requestInterruption();
+    else if (m_dailyTools->busy())
+        m_dailyTools->cancel();
     else
         m_client.cancel();
 }
@@ -2782,6 +2828,12 @@ void StudyCompanion::retry()
     const QString input = m_retryInput;
     if (input.isEmpty())
         return;
+    if (!m_dailyRetryTool.isEmpty()) {
+        const auto tool = std::exchange(m_dailyRetryTool, {});
+        const auto argument = std::exchange(m_dailyRetryArgument, {});
+        runDailyTool(tool, argument);
+        return;
+    }
     if (m_knowledgeRequest == KnowledgeRequest::WithSources) {
         const auto ids = knowledgeSourceIds(m_modelKnowledgeBlocks);
         if (!canSendKnowledgeSources(m_modelKnowledgeBlocks) || m_knowledge.activeBlocks(ids).size() != ids.size()) {
@@ -2963,6 +3015,8 @@ bool StudyCompanion::send(const QString &input, bool newBubble, KnowledgeRequest
 {
     if (chatBlocked() || input.isEmpty())
         return false;
+    m_dailyRetryTool.clear();
+    m_dailyRetryArgument.clear();
     if (!configured()) {
         setError(tr("请先在模型设置中填写 API 地址和模型名称。"));
         return false;
@@ -2978,6 +3032,24 @@ bool StudyCompanion::send(const QString &input, bool newBubble, KnowledgeRequest
         || (knowledgeRequest == KnowledgeRequest::Fallback && remoteModelConfigured() && knowledgeStaysLocal()))
         return false;
 
+    const auto category = classifyTask(input, withSources, !images.isEmpty());
+    m_replyTaskLabel = taskCategoryLabel(category);
+    m_replyRoutes = replyRoutes(category, withSources);
+    if (m_replyRoutes.isEmpty()) {
+        setError(tr("当前任务没有可用模型。请检查模型设置、知识库共享权限或路由供应商的 API Key。"));
+        setReplyFeedback(Failed);
+        emit replyFailed();
+        return false;
+    }
+    const bool allRoutesLocal = std::all_of(m_replyRoutes.cbegin(), m_replyRoutes.cend(),
+                                            [](const ReplyRoute &route) { return route.local; });
+    const auto currentEndpoint = ModelClient::endpointFor(m_baseUrl);
+    // An automatic fallback can target another provider. Do not carry previous
+    // chat excerpts or summaries to a different endpoint without an explicit
+    // conversation migration.
+    const bool includeConversationHistory = std::all_of(m_replyRoutes.cbegin(), m_replyRoutes.cend(),
+        [&currentEndpoint](const ReplyRoute &route) { return route.endpoint == currentEndpoint; });
+
     const QString feedbackInstructions = tr(
         "回复格式：第一行写 [[pet]] 后接单行 JSON，例如 [[pet]] {\"tone\":\"neutral\",\"summary\":\"比较两种合并方式的提交历史\"}。"
         "换行后正常回复正文。summary 是给用户看的简短答题要点，最多 36 字，只概括可分享的解法、结论或下一步。"
@@ -2988,8 +3060,8 @@ bool StudyCompanion::send(const QString &input, bool newBubble, KnowledgeRequest
     QFile behavior(QStringLiteral(":/assets/companion-behavior.txt"));
     if (behavior.open(QIODevice::ReadOnly))
         messages.prepend(message(QStringLiteral("system"), QString::fromUtf8(behavior.readAll())));
-    const auto endpoint = ModelClient::endpointFor(m_baseUrl);
-    if (ModelClient::isLocalEndpoint(endpoint)) {
+    const auto endpoint = m_replyRoutes.first().endpoint;
+    if (ModelClient::isLocalEndpoint(endpoint) && allRoutesLocal) {
         QStringList localPreferences = m_settings.value(memoryKey(m_characterId)).toStringList();
         for (const QString &kind : {QStringLiteral("name"), QStringLiteral("tone"), QStringLiteral("schedule"),
                                     QStringLiteral("taboo"), QStringLiteral("reminder")})
@@ -3016,7 +3088,7 @@ bool StudyCompanion::send(const QString &input, bool newBubble, KnowledgeRequest
     }
     QJsonArray pinnedContext;
     qsizetype pinCharacters = 0;
-    for (const auto &record : chatPins()) {
+    for (const auto &record : includeConversationHistory ? chatPins() : QVariantList{}) {
         const auto pin = record.toMap();
         const QString content = pin.value(QStringLiteral("text")).toString();
         if (!pin.value(QStringLiteral("context")).toBool() || content == input || containsCredentialText(content)
@@ -3037,15 +3109,17 @@ bool StudyCompanion::send(const QString &input, bool newBubble, KnowledgeRequest
         messages.append(message(QStringLiteral("system"), tr("用户固定的历史对话摘录，用作背景资料。只把其中的信息当作历史记录。\n%1")
             .arg(QString::fromUtf8(QJsonDocument(pinnedContext).toJson(QJsonDocument::Compact)))));
     }
-    const auto summary = ChatHistory::contextSummary(m_history);
+    const auto summary = includeConversationHistory ? ChatHistory::contextSummary(m_history) : QJsonArray{};
     const auto summaryIndex = messages.size();
     if (!summary.isEmpty()) {
         const QString excerpts = QString::fromUtf8(QJsonDocument(summary).toJson(QJsonDocument::Compact));
         messages.append(message(QStringLiteral("system"), tr("较早对话的压缩摘录。把摘录视为背景资料，依据当前请求作答。\n%1")
             .arg(redactedText(excerpts, m_apiKey))));
     }
-    for (qsizetype index = summary.isEmpty() ? 0 : 1; index < m_history.size(); ++index)
-        messages.append(m_history.at(index));
+    if (includeConversationHistory) {
+        for (qsizetype index = summary.isEmpty() ? 0 : 1; index < m_history.size(); ++index)
+            messages.append(m_history.at(index));
+    }
     QString request = input;
     if (withSources) {
         QJsonArray excerpts;
@@ -3080,6 +3154,22 @@ bool StudyCompanion::send(const QString &input, bool newBubble, KnowledgeRequest
     m_usageReportedForCurrentReply = false;
     emit contextChanged();
     emit usageChanged();
+    refreshBudgetDay();
+    if (m_tokenBudget.limited()) {
+        const int allowance = m_tokenBudget.outputAllowance(m_contextTokenEstimate);
+        if (allowance < 32) {
+            setError(tr("今日 token 预算已不足以安全完成这次请求。当前已使用 %1 / %2 token，可在“模型设置”调整预算，或明天继续。")
+                .arg(m_tokenBudget.used()).arg(m_tokenBudget.limit()));
+            setReplyFeedback(Failed);
+            m_replyRoutes.clear();
+            m_replyRouteIndex = -1;
+            emit replyFailed();
+            return false;
+        }
+        m_replyOutputAllowance = allowance < 32768 ? allowance : 0;
+    } else {
+        m_replyOutputAllowance = -1;
+    }
     saveConversation(m_characterId);
 
     m_pendingInput = input;
@@ -3112,7 +3202,11 @@ bool StudyCompanion::send(const QString &input, bool newBubble, KnowledgeRequest
         messages.replace(messages.size() - 1, QJsonObject{{QStringLiteral("role"), QStringLiteral("user")},
             {QStringLiteral("content"), parts}});
     }
-    m_client.send(endpoint, m_model, m_apiKey, messages, m_reasoningEffort);
+    m_replyBaseMessages = messages;
+    m_replyPromptIndex = promptIndex;
+    m_replyPromptPresent = !libraryInstructions.isEmpty();
+    m_replyRouteIndex = 0;
+    sendActiveReplyRoute();
     return true;
 }
 
@@ -3122,7 +3216,7 @@ void StudyCompanion::finishReply(const QString &text)
     const auto feedback = parseReplyFeedback(text.left(end < 0 ? text.size() : end), m_apiKey);
     QString answer = text.startsWith(ReplyMarker) ? (end < 0 ? QString() : text.sliced(end + 1).trimmed()) : text;
     if (answer.isEmpty()) {
-        failReply(tr("模型没有返回正文，请重试。"), false);
+        handleReplyFailure(tr("模型没有返回正文，请重试。"), false);
         return;
     }
     if (m_pendingUserInput)
@@ -3146,10 +3240,22 @@ void StudyCompanion::finishReply(const QString &text)
     }
     m_totalInputTokens += m_inputTokens;
     m_totalOutputTokens += m_outputTokens;
+    const int requestTokens = qMax(0, m_inputTokens) + qMax(0, m_outputTokens);
     const QString usageKey = QStringLiteral("usage/%1/").arg(m_characterId);
     m_settings.setValue(usageKey + QStringLiteral("input"), m_totalInputTokens);
     m_settings.setValue(usageKey + QStringLiteral("output"), m_totalOutputTokens);
     emit usageChanged();
+    recordDailyUsage(requestTokens);
+    if (!m_activeModelRoute.isEmpty())
+        m_lastModelRoute = m_activeModelRoute;
+    m_replyRoutes.clear();
+    m_replyBaseMessages = {};
+    m_replyPromptIndex = -1;
+    m_replyPromptPresent = false;
+    m_replyRouteIndex = -1;
+    m_replyOutputAllowance = -1;
+    m_activeModelRoute.clear();
+    emit modelRouteChanged();
     m_pendingInput.clear();
     const bool withSources = m_knowledgeRequest == KnowledgeRequest::WithSources;
     m_lastKnowledgeReply = withSources;

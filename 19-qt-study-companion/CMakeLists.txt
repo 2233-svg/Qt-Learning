@@ -29,6 +29,9 @@ qt_add_executable(StudyCompanion WIN32
     src/localcredentials.h
     src/modelclient.cpp
     src/modelclient.h
+    src/modelrouting.cpp
+    src/modelrouting.h
+    src/modelroutingcontroller.cpp
     src/chatdatabasebackup.cpp
     src/chathistory.cpp
     src/datamigration.cpp
@@ -44,6 +47,8 @@ qt_add_executable(StudyCompanion WIN32
     src/studyproofreading.cpp
     src/studyvision.cpp
     src/ocrproofreading.cpp
+    src/dailytoolclient.cpp
+    src/dailytoolclient.h
     src/studytools.cpp
     src/localembeddings.cpp
     src/desktoppresentation.cpp

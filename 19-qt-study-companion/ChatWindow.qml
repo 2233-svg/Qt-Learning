@@ -584,8 +584,15 @@ Window {
             .map(item => "- " + item.path).join("\n")
     }
 
+    function prepareDailyCommand(command) {
+        attachmentMenu.close()
+        composer.text = command + " "
+        composer.forceActiveFocus()
+    }
+
     PaperMenu {
         id: attachmentMenu
+        objectName: "attachmentMenu"
         PaperMenuItem {
             text: "添加文件"
             onTriggered: attachmentFileDialog.open()
@@ -599,6 +606,111 @@ Window {
             text: qsTr("看图提问…")
             onTriggered: visionQuestion.present(composer.text.trim())
         }
+        ToolMenuSeparator {}
+        PaperMenuItem {
+            text: qsTr("今日日程")
+            enabled: !chatWindow.companion.chatBlocked
+            onTriggered: {
+                attachmentMenu.close()
+                chatWindow.companion.runDailyTool("agenda")
+            }
+        }
+        PaperMenuItem {
+            text: qsTr("添加待办…")
+            enabled: !chatWindow.companion.chatBlocked
+            onTriggered: chatWindow.prepareDailyCommand("/待办")
+        }
+        PaperMenuItem {
+            text: qsTr("查询天气…")
+            enabled: !chatWindow.companion.chatBlocked
+            onTriggered: chatWindow.prepareDailyCommand("/天气")
+        }
+        PaperMenuItem {
+            text: qsTr("搜索维基百科…")
+            enabled: !chatWindow.companion.chatBlocked
+            onTriggered: chatWindow.prepareDailyCommand("/搜索")
+        }
+        PaperMenuItem {
+            text: qsTr("系统信息")
+            enabled: !chatWindow.companion.chatBlocked
+            onTriggered: {
+                attachmentMenu.close()
+                chatWindow.companion.runDailyTool("system")
+            }
+        }
+        PaperMenuItem {
+            objectName: "dailyFilePropertiesMenuItem"
+            text: qsTr("本机文件属性…")
+            enabled: !chatWindow.companion.chatBlocked
+            onTriggered: {
+                attachmentMenu.close()
+                Qt.callLater(function() { chatWindow.companion.inspectDailyFile() })
+            }
+        }
+        PaperMenuItem {
+            objectName: "dailyDocumentsMenuItem"
+            text: qsTr("打开文档文件夹")
+            onTriggered: {
+                attachmentMenu.close()
+                chatWindow.companion.openDailyLocation("documents")
+            }
+        }
+        PaperMenuItem {
+            objectName: "dailyDownloadsMenuItem"
+            text: qsTr("打开下载文件夹")
+            onTriggered: {
+                attachmentMenu.close()
+                chatWindow.companion.openDailyLocation("downloads")
+            }
+        }
+        PaperMenuItem {
+            objectName: "dailyBrowserSearchMenuItem"
+            text: qsTr("用浏览器搜索…")
+            enabled: !chatWindow.companion.chatBlocked
+            onTriggered: {
+                attachmentMenu.close()
+                dailySearchInput.text = ""
+                dailySearch.returnFocus = attachmentButton
+                dailySearch.open()
+            }
+        }
+    }
+
+    PaperDialog {
+        id: dailySearch
+        objectName: "dailySearchDialog"
+        title: qsTr("用浏览器搜索公开内容")
+        acceptLabel: qsTr("打开浏览器")
+        implicitHeight: 190
+        contentItem: ColumnLayout {
+            spacing: Theme.space8
+            Text {
+                Layout.fillWidth: true
+                text: qsTr("关键词会发送到必应，请勿输入密码或私人资料。")
+                wrapMode: Text.Wrap
+                color: Theme.muted
+                font.pixelSize: Theme.metaSize
+            }
+            PaperField {
+                id: dailySearchInput
+                Layout.fillWidth: true
+                maximumLength: 180
+                placeholderText: qsTr("输入公开关键词")
+                Accessible.name: qsTr("浏览器搜索关键词")
+            }
+        }
+        onAccepted: {
+            if (chatWindow.companion.openDailyLocation("browserSearch", dailySearchInput.text))
+                dailySearchInput.text = ""
+        }
+        onOpened: dailySearchInput.forceActiveFocus()
+    }
+
+    component ToolMenuSeparator: MenuSeparator {
+        padding: Theme.space4
+        leftPadding: Theme.space12
+        rightPadding: Theme.space12
+        contentItem: Rectangle { implicitHeight: 1; color: Theme.edge }
     }
 
     VisionQuestion {
@@ -1179,6 +1291,13 @@ Window {
 
                     PaperNotice {
                         Layout.fillWidth: true
+                        visible: chatWindow.companion.budgetNotice.length > 0
+                        text: chatWindow.companion.budgetNotice
+                        stateName: chatWindow.companion.budgetState === "exceeded" ? "error" : "pending"
+                    }
+
+                    PaperNotice {
+                        Layout.fillWidth: true
                         visible: chatWindow.companion.chatError.length > 0
                         text: chatWindow.companion.chatError
                         stateName: "error"
@@ -1316,11 +1435,12 @@ Window {
                         Layout.fillWidth: true
                         spacing: Theme.space8
                         PaperButton {
+                            id: attachmentButton
                             compact: true
                             quiet: true
                             text: "＋"
                             glyph: "add"
-                            accessibleLabel: "添加文件或文件夹"
+                            accessibleLabel: "添加附件或打开日常工具"
                             onClicked: attachmentMenu.open()
                         }
                         PaperButton {

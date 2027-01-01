@@ -51,11 +51,14 @@ Rectangle {
             ColumnLayout {
                 spacing: Theme.space8
                 PaperNotice {
+                    readonly property string route: root.companion.activeModelRoute.length
+                        ? root.companion.activeModelRoute : root.companion.lastModelRoute
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: root.companion.requestContext.length
+                    text: (root.companion.requestContext.length
                         ? root.companion.requestContext.length + " 条消息 · 约 " + root.companion.contextTokenEstimate + " tokens"
-                        : "还没有可查看的请求上下文。"
+                        : "还没有可查看的请求上下文。")
+                        + (route.length ? "\n路由：" + route : "")
                 }
                 ListView {
                     id: requests
@@ -109,6 +112,9 @@ Rectangle {
                         model: [
                             { label: "最近请求 · 输入", value: root.companion.inputTokens },
                             { label: "最近请求 · 输出", value: root.companion.outputTokens },
+                            { label: "今日 · 已用 token", value: root.companion.dailyTokensUsed },
+                            { label: "今日 · 剩余 token", value: root.companion.dailyTokensRemaining < 0
+                                ? "不限制" : root.companion.dailyTokensRemaining },
                             { label: "当前角色累计 · 输入", value: root.companion.totalInputTokens },
                             { label: "当前角色累计 · 输出", value: root.companion.totalOutputTokens }
                         ]
@@ -117,7 +123,12 @@ Rectangle {
                             Layout.fillWidth: true
                             Layout.minimumHeight: 32
                             Label { Layout.fillWidth: true; text: modelData.label; color: Theme.ink; font.pixelSize: Theme.bodySize }
-                            Label { text: modelData.value.toLocaleString(); color: Theme.ink; font.pixelSize: Theme.bodySize; font.weight: Font.DemiBold }
+                            Label {
+                                text: typeof modelData.value === "number" ? modelData.value.toLocaleString() : modelData.value
+                                color: Theme.ink
+                                font.pixelSize: Theme.bodySize
+                                font.weight: Font.DemiBold
+                            }
                         }
                     }
                     PaperNotice {

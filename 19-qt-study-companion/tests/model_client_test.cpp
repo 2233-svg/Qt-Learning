@@ -17,6 +17,8 @@ private slots:
     void response();
     void imageInput_data();
     void imageInput();
+    void budgetRequest_data();
+    void budgetRequest();
 };
 
 void ModelClientTest::response_data()
@@ -155,6 +157,51 @@ void ModelClientTest::response()
         QCOMPARE(succeeded.count(), 1);
         QCOMPARE(succeeded.first().first().toString(), answer);
     }
+}
+
+void ModelClientTest::budgetRequest_data()
+{
+    QTest::addColumn<bool>("responses");
+    QTest::newRow("chat_completions") << false;
+    QTest::newRow("responses") << true;
+}
+
+void ModelClientTest::budgetRequest()
+{
+    QFETCH(bool, responses);
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QJsonObject request;
+    connect(&server, &QTcpServer::newConnection, &server, [&] {
+        auto *socket = server.nextPendingConnection();
+        connect(socket, &QTcpSocket::readyRead, socket, [socket, &request, responses] {
+            const auto received = socket->property("received").toByteArray() + socket->readAll();
+            socket->setProperty("received", received);
+            const auto boundary = received.indexOf("\r\n\r\n");
+            if (boundary < 0 || !request.isEmpty())
+                return;
+            request = QJsonDocument::fromJson(received.sliced(boundary + 4)).object();
+            const QByteArray payload = responses
+                ? QByteArray(R"({"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","content":[{"type":"output_text","text":"bounded reply"}]}]})")
+                : QByteArray(R"({"choices":[{"message":{"content":"bounded reply"},"finish_reason":"length"}]})");
+            socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
+                          + QByteArray::number(payload.size()) + "\r\n\r\n" + payload);
+            socket->disconnectFromHost();
+        });
+    });
+    const auto endpoint = QStringLiteral("http://127.0.0.1:%1/v1/%2").arg(server.serverPort())
+        .arg(responses ? QStringLiteral("responses") : QStringLiteral("chat/completions"));
+    ModelClient client;
+    QSignalSpy succeeded(&client, &ModelClient::succeeded);
+    QSignalSpy failed(&client, &ModelClient::failed);
+    client.send(QUrl(endpoint), QStringLiteral("fixture-model"), {}, QJsonArray{
+        QJsonObject{{QStringLiteral("role"), QStringLiteral("user")}, {QStringLiteral("content"), QStringLiteral("fixture")}}},
+        QString(), 128, true);
+    QTRY_COMPARE_WITH_TIMEOUT(succeeded.count() + failed.count(), 1, 4000);
+    QCOMPARE(failed.count(), 0);
+    QCOMPARE(succeeded.count(), 1);
+    QCOMPARE(succeeded.first().first().toString(), QStringLiteral("bounded reply"));
+    QCOMPARE(request.value(responses ? QStringLiteral("max_output_tokens") : QStringLiteral("max_tokens")).toInt(), 128);
 }
 
 QTEST_GUILESS_MAIN(ModelClientTest)

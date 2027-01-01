@@ -36,6 +36,8 @@ Item {
                 qsTr("正在本机查找相关片段。"), true)
         if (companion.preparingVision)
             return status("vision", qsTr("正在准备图片"), "busy", "chat", "", true)
+        if (companion.dailyToolActivity.length > 0)
+            return status("daily-tool", companion.dailyToolActivity, "busy", "chat", "", true)
         if (companion.aiProofreading.running)
             return status("ocr", qsTr("正在核对 OCR"), "busy", "confirm",
                 companion.aiProofreading.status || "", true)

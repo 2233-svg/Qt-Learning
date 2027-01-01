@@ -22,7 +22,8 @@ public:
     bool busy() const;
     bool operationBusy() const;
     void send(const QUrl &endpoint, const QString &model, const QString &apiKey,
-              const QJsonArray &messages, const QString &reasoningEffort = QString());
+              const QJsonArray &messages, const QString &reasoningEffort = QString(),
+              int maxOutputTokens = 0, bool acceptBudgetTruncation = false);
     void testConnection(const QUrl &endpoint, const QString &model, const QString &apiKey);
     void fetchModels(const QUrl &baseUrl, const QString &apiKey);
     void cancel();
@@ -65,4 +66,5 @@ private:
     bool m_sawEventData = false;
     bool m_afterEventCr = false;
     bool m_fetchingModels = false;
+    bool m_acceptBudgetTruncation = false;
 };

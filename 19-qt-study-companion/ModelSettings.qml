@@ -10,6 +10,12 @@ Item {
     objectName: "settingsWindow"
     property bool shown: false
     property string savedStatus: ""
+    property string routeStatus: ""
+    property string budgetStatus: ""
+    readonly property var providerNames: Array.from(companion.modelProviders).map(function(provider) {
+        return String(provider.name || "")
+    }).filter(function(name) { return name.length > 0 })
+    readonly property var routeOptions: ["当前模型（默认）"].concat(providerNames)
     readonly property bool hasKeyForAddress: companion.hasApiKey
         && companion.isCurrentModelAddress(address.text)
     readonly property var effortValues: ["auto", "none", "low", "medium", "high", "max"]
@@ -30,6 +36,15 @@ Item {
     function selectedEffort() {
         const index = effortSelector.currentIndex
         return index >= 0 && index < effortValues.length ? effortValues[index] : "auto"
+    }
+
+    function routeSelection(index) {
+        return index > 0 && index <= providerNames.length ? providerNames[index - 1] : ""
+    }
+
+    function routeOptionIndex(name) {
+        const index = providerNames.indexOf(String(name || ""))
+        return index >= 0 ? index + 1 : 0
     }
 
     function loadProvider(index) {
@@ -59,6 +74,9 @@ Item {
             showReasoning.checked = companion.showReasoning
             error.text = ""
             savedStatus = ""
+            routeStatus = ""
+            budgetStatus = ""
+            dailyBudget.text = String(companion.dailyTokenBudget)
         } else {
             sources.close()
         }
@@ -365,6 +383,185 @@ Item {
                             color: Theme.muted
                             font.pixelSize: Theme.metaSize
                             lineHeight: 1.15
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: routingContent.implicitHeight + 30
+                    radius: Theme.radiusCard
+                    color: Theme.white
+                    border.color: Theme.edge
+
+                    ColumnLayout {
+                        id: routingContent
+                        anchors.fill: parent
+                        anchors.margins: 15
+                        spacing: Theme.space8
+
+                        Text {
+                            text: "任务路由与失败回退"
+                            color: Theme.ink
+                            font.pixelSize: Theme.sectionSize
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "不同任务可使用不同供应商。每个任务先尝试主模型，再尝试备用模型，仍失败时回退到当前模型。"
+                                + "未选择的项保持默认。供应商复用这里保存的连接和本机凭据。"
+                            wrapMode: Text.Wrap
+                            color: Theme.muted
+                            font.pixelSize: Theme.metaSize
+                            lineHeight: 1.15
+                        }
+                        Repeater {
+                            model: settingsWindow.companion.modelRouting
+                            delegate: ColumnLayout {
+                                id: routeRow
+                                required property var modelData
+                                required property int index
+                                Layout.fillWidth: true
+                                spacing: Theme.space4
+
+                                Text {
+                                    text: routeRow.modelData.label || ""
+                                    color: Theme.ink
+                                    font.pixelSize: Theme.bodySize
+                                    font.weight: Font.DemiBold
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Theme.space8
+                                    PaperChoice {
+                                        id: primaryChoice
+                                        objectName: "route_" + routeRow.modelData.key + "_primary"
+                                        Layout.fillWidth: true
+                                        accessibleLabel: (routeRow.modelData.label || "") + "主模型"
+                                        model: settingsWindow.routeOptions
+                                        currentIndex: settingsWindow.routeOptionIndex(routeRow.modelData.primary)
+                                        onActivated: function(index) {
+                                            const result = settingsWindow.companion.setModelRoute(
+                                                routeRow.modelData.key,
+                                                settingsWindow.routeSelection(index),
+                                                settingsWindow.routeSelection(fallbackChoice.currentIndex))
+                                            settingsWindow.routeStatus = result || "路由已保存"
+                                        }
+                                    }
+                                    PaperChoice {
+                                        id: fallbackChoice
+                                        objectName: "route_" + routeRow.modelData.key + "_fallback"
+                                        Layout.fillWidth: true
+                                        accessibleLabel: (routeRow.modelData.label || "") + "备用模型"
+                                        model: settingsWindow.routeOptions
+                                        currentIndex: settingsWindow.routeOptionIndex(routeRow.modelData.fallback)
+                                        onActivated: function(index) {
+                                            const result = settingsWindow.companion.setModelRoute(
+                                                routeRow.modelData.key,
+                                                settingsWindow.routeSelection(primaryChoice.currentIndex),
+                                                settingsWindow.routeSelection(index))
+                                            settingsWindow.routeStatus = result || "路由已保存"
+                                        }
+                                    }
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "左：主模型　右：备用模型。带 Key 的远程供应商只允许 HTTPS。"
+                                    color: Theme.muted
+                                    font.pixelSize: Theme.metaSize
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                        }
+                        PaperNotice {
+                            Layout.fillWidth: true
+                            visible: text.length > 0
+                            text: settingsWindow.routeStatus
+                            stateName: text.indexOf("找不到") >= 0 || text.indexOf("不能") >= 0 ? "error" : "done"
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: budgetContent.implicitHeight + 30
+                    radius: Theme.radiusCard
+                    color: Theme.white
+                    border.color: Theme.edge
+
+                    ColumnLayout {
+                        id: budgetContent
+                        anchors.fill: parent
+                        anchors.margins: 15
+                        spacing: Theme.space8
+
+                        Text {
+                            text: "每日预算与告警"
+                            color: Theme.ink
+                            font.pixelSize: Theme.sectionSize
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "按自然日累计输入和输出 token。达到 80% 时提醒；接近或达到上限时会限制本次输出，用尽后暂停新的模型请求。"
+                                + " 0 表示不限制。"
+                            wrapMode: Text.Wrap
+                            color: Theme.muted
+                            font.pixelSize: Theme.metaSize
+                            lineHeight: 1.15
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Theme.space8
+                            PaperField {
+                                id: dailyBudget
+                                objectName: "dailyTokenBudget"
+                                Layout.fillWidth: true
+                                maximumLength: 10
+                                inputMethodHints: Qt.ImhDigitsOnly
+                                validator: IntValidator { bottom: 0; top: 1000000000 }
+                                Accessible.name: "每日 token 预算"
+                                placeholderText: "例如 200000；0 表示不限制"
+                            }
+                            PaperButton {
+                                objectName: "saveDailyTokenBudget"
+                                compact: true
+                                text: "保存预算"
+                                onClicked: {
+                                    const value = parseInt(dailyBudget.text, 10)
+                                    if (isNaN(value)) {
+                                        settingsWindow.budgetStatus = "请输入 0 到 10 亿之间的整数。"
+                                        return
+                                    }
+                                    const result = settingsWindow.companion.setDailyTokenBudget(value)
+                                    settingsWindow.budgetStatus = result || "今日预算已保存"
+                                }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: settingsWindow.companion.dailyTokenBudget > 0
+                                ? "今日已用 " + settingsWindow.companion.dailyTokensUsed.toLocaleString()
+                                  + " / " + settingsWindow.companion.dailyTokenBudget.toLocaleString()
+                                  + " token，剩余 " + settingsWindow.companion.dailyTokensRemaining.toLocaleString()
+                                : "当前未设置每日上限；今日已用 "
+                                  + settingsWindow.companion.dailyTokensUsed.toLocaleString() + " token。"
+                            wrapMode: Text.Wrap
+                            color: settingsWindow.companion.budgetState === "exceeded" ? Theme.error
+                                : settingsWindow.companion.budgetState === "warning" ? Theme.pending : Theme.muted
+                            font.pixelSize: Theme.metaSize
+                        }
+                        PaperNotice {
+                            Layout.fillWidth: true
+                            visible: settingsWindow.companion.budgetNotice.length > 0
+                            text: settingsWindow.companion.budgetNotice
+                            stateName: settingsWindow.companion.budgetState === "exceeded" ? "error" : "pending"
+                        }
+                        PaperNotice {
+                            Layout.fillWidth: true
+                            visible: text.length > 0
+                            text: settingsWindow.budgetStatus
+                            stateName: text.indexOf("请输入") >= 0 ? "error" : "done"
                         }
                     }
                 }

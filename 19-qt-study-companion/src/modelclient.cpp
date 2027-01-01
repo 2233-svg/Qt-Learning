@@ -33,7 +33,7 @@ QString serverMessage(const QJsonObject &body, const QString &apiKey)
 }
 
 QJsonObject responsesRequest(const QString &model, const QJsonArray &messages,
-                             const QString &reasoningEffort)
+                             const QString &reasoningEffort, int maxOutputTokens)
 {
     QJsonArray input;
     QStringList instructions;
@@ -79,6 +79,8 @@ QJsonObject responsesRequest(const QString &model, const QJsonArray &messages,
             reasoning.insert(QStringLiteral("summary"), QStringLiteral("auto"));
         request.insert(QStringLiteral("reasoning"), reasoning);
     }
+    if (maxOutputTokens > 0)
+        request.insert(QStringLiteral("max_output_tokens"), maxOutputTokens);
     return request;
 }
 
@@ -391,7 +393,8 @@ void ModelClient::fetchModels(const QUrl &baseUrl, const QString &apiKey)
 }
 
 void ModelClient::send(const QUrl &endpoint, const QString &model, const QString &apiKey,
-                       const QJsonArray &messages, const QString &reasoningEffort)
+                       const QJsonArray &messages, const QString &reasoningEffort,
+                       int maxOutputTokens, bool acceptBudgetTruncation)
 {
     if (busy())
         return;
@@ -404,11 +407,13 @@ void ModelClient::send(const QUrl &endpoint, const QString &model, const QString
     if (!apiKey.isEmpty())
         request.setRawHeader("Authorization", "Bearer " + apiKey.toUtf8());
 
-    QJsonObject payload = responses ? responsesRequest(model, messages, reasoningEffort) : QJsonObject{
+    QJsonObject payload = responses ? responsesRequest(model, messages, reasoningEffort, maxOutputTokens) : QJsonObject{
         {QStringLiteral("model"), model},
         {QStringLiteral("messages"), messages},
         {QStringLiteral("stream"), true}
     };
+    if (!responses && maxOutputTokens > 0)
+        payload.insert(QStringLiteral("max_tokens"), maxOutputTokens);
     if (!responses && !reasoningEffort.isEmpty()
         && reasoningEffort != QStringLiteral("auto"))
         payload.insert(QStringLiteral("reasoning_effort"), reasoningEffort);
@@ -425,6 +430,7 @@ void ModelClient::send(const QUrl &endpoint, const QString &model, const QString
     m_streamState = StreamState::Reading;
     m_sawEventData = false;
     m_afterEventCr = false;
+    m_acceptBudgetTruncation = acceptBudgetTruncation && maxOutputTokens > 0;
     auto *reply = m_manager.post(request, QJsonDocument(payload).toJson(QJsonDocument::Compact));
     m_reply = reply;
     connect(reply, &QIODevice::readyRead, this, [this, reply, responses] {
@@ -593,6 +599,11 @@ void ModelClient::finish(QNetworkReply *reply, const QString &apiKey,
     const auto firstChoice = body.value(QStringLiteral("choices")).toArray();
     const QString finishReason = firstChoice.isEmpty() ? QString()
         : firstChoice.at(0).toObject().value(QStringLiteral("finish_reason")).toString();
+    const bool limitReached = responses
+        ? responseStatus == QStringLiteral("incomplete")
+            && body.value(QStringLiteral("incomplete_details")).toObject()
+                   .value(QStringLiteral("reason")).toString() == QStringLiteral("max_output_tokens")
+        : finishReason == QStringLiteral("length");
     m_deadline.stop();
     m_reply.clear();
     reply->deleteLater();
@@ -617,10 +628,13 @@ void ModelClient::finish(QNetworkReply *reply, const QString &apiKey,
         emit failed(detail);
     } else if (m_streamState == StreamState::Failed || responseStatus == QStringLiteral("failed")) {
         emit failed(tr("模型服务返回错误或无效的流式数据，请重试。"));
-    } else if (m_streamState == StreamState::Incomplete || (responses && !responseStatus.isEmpty()
-               && responseStatus != QStringLiteral("completed")) || (!finishReason.isEmpty() && finishReason != QStringLiteral("stop"))) {
+    } else if ((!limitReached || !m_acceptBudgetTruncation)
+               && (m_streamState == StreamState::Incomplete || (responses && !responseStatus.isEmpty()
+                   && responseStatus != QStringLiteral("completed"))
+                   || (!finishReason.isEmpty() && finishReason != QStringLiteral("stop")))) {
         emit failed(tr("模型未完整生成回复。请重试，或调整模型的输出限制。"));
-    } else if (streaming && m_streamState != StreamState::Completed) {
+    } else if (streaming && m_streamState != StreamState::Completed
+               && !(m_acceptBudgetTruncation && limitReached)) {
         emit failed(tr("模型连接在回复完成前结束，请重试。"));
     } else {
         QString content = responses ? responsesText(body) : completionText(body);
