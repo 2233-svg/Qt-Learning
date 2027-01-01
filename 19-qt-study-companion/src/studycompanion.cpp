@@ -2873,6 +2873,8 @@ void StudyCompanion::tick()
 
     m_reviewGoal = m_focusGoal;
     m_reviewPending = true;
+    if (m_knowledge.recordStudyFocus(m_totalSeconds))
+        emit studyDashboardChanged();
     callLearningTool(QStringLiteral("log_event"), {{QStringLiteral("event_type"), QStringLiteral("focus")},
         {QStringLiteral("content"), tr("完成了一轮专注")}});
     const auto reminderPreference = m_knowledge.memories(QStringLiteral("relation"), QStringLiteral("reminder"), 1).value(0);

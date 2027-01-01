@@ -312,9 +312,20 @@ public:
     Q_INVOKABLE QString askKnowledge(const QString &question);
     Q_INVOKABLE QString resolveKnowledgeConflict(qint64 id, bool useNew);
     Q_INVOKABLE QString startKnowledgeQuiz();
+    Q_INVOKABLE QString startStudyReview(bool missedOnly, const QString &source);
     Q_INVOKABLE QString finishKnowledgeQuiz(const QString &answers);
     Q_INVOKABLE QString rateKnowledgeQuiz(bool correct);
     Q_INVOKABLE QString declineKnowledgeQuiz();
+    Q_INVOKABLE QString studyToday() const;
+    Q_INVOKABLE QVariantList studyPlan(bool todayOnly, int offset) const;
+    Q_INVOKABLE bool saveStudyTask(const QString &id, const QString &kind, const QString &title, const QString &date);
+    Q_INVOKABLE bool completeStudyTask(const QString &id, bool complete);
+    Q_INVOKABLE bool deleteStudyTask(const QString &id);
+    Q_INVOKABLE QVariantList studyReviewQueue(bool missedOnly) const;
+    Q_INVOKABLE QVariantMap studyReviewProgress() const;
+    Q_INVOKABLE QVariantList studyNotes(int offset) const;
+    Q_INVOKABLE bool saveStudyNote(const QString &id, bool highlighted, const QString &note);
+    Q_INVOKABLE QVariantMap studyReport(int days) const;
     Q_INVOKABLE QString consolidateKnowledge();
     Q_INVOKABLE QString configureLocalEmbeddings(const QString &model);
     Q_INVOKABLE QString rememberRelationship(const QString &kind, const QString &content);
@@ -383,6 +394,7 @@ signals:
     void aiProofreadingChanged();
     void promptLibraryChanged();
     void knowledgeChanged();
+    void studyDashboardChanged();
     void knowledgeAnalysisChanged();
     void libraryDocumentsChanged();
     void agentConfirmationRequested(const QString &request, const QString &directory, const QString &sandbox);

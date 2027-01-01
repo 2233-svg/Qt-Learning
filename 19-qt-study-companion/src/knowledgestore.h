@@ -35,6 +35,7 @@ struct KnowledgeImport {
 };
 
 struct QuizReviewGap { KnowledgeBlock block; QString terms; bool missed = true; };
+struct QuizReviewCard { KnowledgeBlock block; QString term; QString due; bool missed = false; };
 
 enum class RelationshipResult { Unavailable, AlreadyKnown, Saved, NeedsConfirmation, Suppressed };
 
@@ -75,10 +76,21 @@ public:
     QList<KnowledgeBlock> reviewBlocks(const QDateTime &before) const;
     QList<KnowledgeBlock> unreviewedBlocks(const QDateTime &before) const;
     QList<QuizReviewGap> quizReviewGaps() const;
+    QList<QuizReviewCard> quizReviewCards(bool missedOnly, int limit, qint64 document = 0) const;
+    int dueQuizReviewCount() const;
+    int completedDueReviews(const QDate &date) const;
     bool updateQuizReviewGap(qint64 block, const QString &term, bool needsReview);
     bool scheduleQuizReview(qint64 block, const QString &term, bool recalled);
     bool discardQuizReview(qint64 block, const QString &term);
     bool quizTermAvailable(qint64 block, const QString &term) const;
+    QVariantList studyPlan(bool todayOnly, int offset) const;
+    bool saveStudyTask(qint64 id, const QString &kind, const QString &title, const QDate &date);
+    bool completeStudyTask(qint64 id, bool complete);
+    bool deleteStudyTask(qint64 id);
+    QVariantList studyNotes(int offset) const;
+    bool saveStudyNote(qint64 block, bool highlighted, const QString &note);
+    bool recordStudyFocus(int seconds);
+    QVariantMap studyReport(const QDate &from, const QDate &through) const;
     bool idleReviewDue() const;
     bool idleReviewContextAvailable(const QString &context) const;
     bool reserveIdleReview(const QString &context, const QString &source);

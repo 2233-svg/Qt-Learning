@@ -16,6 +16,7 @@ ScrollView {
     objectName: "learningPage"
     property string quiz: ""
     property string quizFeedback: ""
+    property bool fromStudyQueue: false
     property string sectionNotice: ""
     property bool pasteVisible: false
     property bool evidenceVisible: false
@@ -104,17 +105,19 @@ ScrollView {
             companion.requestLibraryPdf(id, page, libraryPdfFile)
     }
 
-    function openEvidencePage(id, page) {
+    function openEvidencePage(id, page, blockId) {
         sectionTabs.currentIndex = 0
         libraryVisible = true
         refreshLibrary()
-        openLibraryPage(id, page, true)
+        openLibraryPage(id, page, !blockId)
         Qt.callLater(function() {
             if (!libraryReading.visible)
                 return
             closeLibraryReading.forceActiveFocus()
             const flickable = root.contentItem
-            const target = libraryReading.mapToItem(flickable.contentItem, 0, 0)
+            const blockIndex = blockId ? Array.from(root.libraryPage.blocks || []).findIndex(block => block.id === blockId) : -1
+            const targetItem = blockIndex >= 0 ? libraryBlockRows.itemAt(blockIndex) : libraryReading
+            const target = (targetItem || libraryReading).mapToItem(flickable.contentItem, 0, 0)
             flickable.contentY = Math.max(0, Math.min(target.y - Theme.space8,
                 flickable.contentHeight - flickable.height))
         })
@@ -127,6 +130,28 @@ ScrollView {
             root.evidence = []
             root.answer = root.companion.askKnowledge(text)
         }
+    }
+
+    function startStudyReview(missedOnly, documentId) {
+        sectionTabs.currentIndex = 2
+        fromStudyQueue = true
+        quiz = companion.startStudyReview(missedOnly, documentId)
+        quizFeedback = ""
+        quizAnswer.clear()
+        Qt.callLater(function() {
+            const flickable = root.contentItem
+            const target = quizResult.mapToItem(flickable.contentItem, 0, 0)
+            flickable.contentY = Math.max(0, Math.min(target.y - Theme.space12,
+                flickable.contentHeight - flickable.height))
+            if (root.quiz.startsWith("1."))
+                quizAnswer.forceActiveFocus()
+        })
+    }
+
+    function showStudyReviews() {
+        sectionTabs.currentIndex = 4
+        studyDashboard.showReviews()
+        root.contentItem.contentY = 0
     }
 
     function refreshKeywordSources() {
@@ -224,7 +249,7 @@ ScrollView {
         property string documentId: ""
         property string documentName: ""
         contentItem: Label {
-            text: qsTr("将从知识库删除《%1》的正文和检索索引。此操作无法撤销，磁盘上的原始文件会保留。")
+            text: qsTr("将从知识库删除《%1》的正文、检索索引及其片段笔记。此操作无法撤销，磁盘上的原始文件会保留。")
                 .arg(deleteConfirmation.documentName)
             wrapMode: Text.Wrap
             color: Theme.ink
@@ -233,6 +258,47 @@ ScrollView {
             root.libraryOffset = 0
             root.libraryNotice = root.companion.deleteLibraryDocument(documentId)
             root.refreshLibrary()
+        }
+    }
+
+    Dialog {
+        id: studyNoteEditor
+        property string blockId: ""
+        title: qsTr("片段笔记")
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(430, Overlay.overlay ? Overlay.overlay.width - 32 : 430)
+        modal: true
+        onOpened: studyNoteText.forceActiveFocus()
+        contentItem: ColumnLayout {
+            PaperCheck { id: highlightBlock; text: qsTr("收藏并高亮片段") }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 126
+                clip: true
+                ScrollBar.vertical: PaperScrollBar {}
+                DocumentInput {
+                    id: studyNoteText
+                    placeholderText: qsTr("写下批注。清空批注并取消收藏即可移除。")
+                    Accessible.name: qsTr("片段批注")
+                }
+            }
+            PaperNotice { id: studyNoteError; Layout.fillWidth: true; visible: text.length > 0; stateName: "error" }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                PaperButton { text: qsTr("取消"); onClicked: studyNoteEditor.close() }
+                PaperButton {
+                    text: qsTr("保存")
+                    primary: true
+                    onClicked: {
+                        if (!root.companion.saveStudyNote(studyNoteEditor.blockId, highlightBlock.checked, studyNoteText.text)) {
+                            studyNoteError.text = qsTr("无法保存，批注最多 4000 字。")
+                            return
+                        }
+                        root.libraryPage = root.companion.libraryDocumentPage(root.libraryPage.id, root.libraryPage.page)
+                        studyNoteEditor.close()
+                    }
+                }
+            }
         }
     }
 
@@ -321,6 +387,17 @@ ScrollView {
             PaperTab { text: "待确认" }
             PaperTab { text: "成长与测验" }
             PaperTab { text: "偏好与记忆" }
+            PaperTab { text: qsTr("学习计划") }
+        }
+
+        StudyDashboard {
+            id: studyDashboard
+            Layout.fillWidth: true
+            visible: root.section === 4
+            companion: root.companion
+            onStartReview: (missedOnly, documentId) => root.startStudyReview(missedOnly, documentId)
+            onOpenSource: (documentId, page, line, blockId) => root.openEvidencePage(documentId,
+                page || root.companion.libraryPageForLine(documentId, line), blockId)
         }
 
         Card {
@@ -354,6 +431,11 @@ ScrollView {
                 }
                 RowLayout {
                     Layout.fillWidth: true
+                    PaperButton {
+                        text: qsTr("打开复习队列")
+                        visible: root.idleReview.kind === "quiz"
+                        onClicked: root.showStudyReviews()
+                    }
                     PaperButton {
                         text: qsTr("查看来源页")
                         visible: !!root.idleReview.documentId
@@ -681,6 +763,7 @@ ScrollView {
                                 }
                             }
                             Repeater {
+                                id: libraryBlockRows
                                 model: root.libraryPage.blocks || []
                                 delegate: ColumnLayout {
                                     required property var modelData
@@ -691,7 +774,24 @@ ScrollView {
                                                 ? "置信度" + (modelData.confidence > 0 ? "高" : modelData.confidence < 0 ? "低" : "中")
                                                 : "未参与检索")
                                     }
-                                    Wrapped { text: modelData.summary || modelData.heading || "" }
+                                    Frame {
+                                        Layout.fillWidth: true
+                                        padding: modelData.highlighted ? Theme.space8 : 0
+                                        background: Rectangle { color: modelData.highlighted ? Theme.goldPale : "transparent"; radius: Theme.radiusSmall }
+                                        contentItem: Wrapped { text: modelData.summary || modelData.heading || "" }
+                                    }
+                                    Wrapped { visible: !!modelData.note; text: modelData.note || ""; color: Theme.muted }
+                                    PaperButton {
+                                        compact: true
+                                        text: modelData.highlighted || modelData.note ? qsTr("编辑笔记") : qsTr("笔记 / 收藏")
+                                        onClicked: {
+                                            studyNoteEditor.blockId = modelData.id
+                                            highlightBlock.checked = modelData.highlighted
+                                            studyNoteText.text = modelData.note
+                                            studyNoteError.text = ""
+                                            studyNoteEditor.open()
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1633,6 +1733,7 @@ ScrollView {
                         text: "开始测验"
                         enabled: (root.companion.growthProfile.blocks || 0) > 0
                         onClicked: {
+                            root.fromStudyQueue = false
                             root.quiz = root.companion.startKnowledgeQuiz()
                             root.quizFeedback = ""
                             quizAnswer.clear()
@@ -1647,7 +1748,7 @@ ScrollView {
                         }
                     }
                 }
-                Wrapped { visible: text.length > 0; text: root.quiz }
+                Wrapped { id: quizResult; visible: text.length > 0; text: root.quiz }
                 ScrollView {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 86
@@ -1659,7 +1760,7 @@ ScrollView {
                     visible: root.quiz.startsWith("1.")
                     PaperButton {
                         text: "提交答案"
-                        enabled: quizAnswer.text.trim().length > 0
+                        enabled: quizAnswer.text.trim().length > 0 && !root.quizFeedback.startsWith("1.")
                         onClicked: root.quizFeedback = root.companion.finishKnowledgeQuiz(quizAnswer.text)
                     }
                     PaperButton {
@@ -1674,6 +1775,11 @@ ScrollView {
                     }
                 }
                 Wrapped { visible: text.length > 0; text: root.quizFeedback }
+                PaperButton {
+                    visible: root.fromStudyQueue
+                    text: qsTr("返回复习队列")
+                    onClicked: root.showStudyReviews()
+                }
 
             }
         }

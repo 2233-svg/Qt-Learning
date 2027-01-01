@@ -512,7 +512,7 @@ IdleReviewCandidate findIdleReview(const KnowledgeStore &knowledge, const QSqlDa
             || !selectContext(QStringLiteral("quiz:%1").arg(block.id),
                                                QStringLiteral("quiz")))
             continue;
-        result.review = {{QStringLiteral("character"), character},
+        result.review = {{QStringLiteral("character"), character}, {QStringLiteral("kind"), QStringLiteral("quiz")},
             {QStringLiteral("title"), tr("测验待复习：%1").arg(gap.terms.left(180))},
             {QStringLiteral("body"), block.text},
             {QStringLiteral("source"), sourceLabel(block)},
@@ -1700,6 +1700,106 @@ QString StudyCompanion::resolveKnowledgeConflict(qint64 id, bool useNew)
         return tr("这次未能保存冲突选择。");
     emit knowledgeChanged();
     return tr("已记录你选用的来源，两个原文都已保留。");
+}
+
+QString StudyCompanion::studyToday() const
+{
+    return QDate::currentDate().toString(Qt::ISODate);
+}
+
+QVariantList StudyCompanion::studyPlan(bool todayOnly, int offset) const
+{
+    return m_knowledge.studyPlan(todayOnly, offset);
+}
+
+bool StudyCompanion::saveStudyTask(const QString &id, const QString &kind, const QString &title, const QString &date)
+{
+    bool validId = false;
+    const auto task = id.toLongLong(&validId);
+    const auto due = QDate::fromString(date.trimmed(), Qt::ISODate);
+    if ((!id.isEmpty() && !validId) || !m_knowledge.saveStudyTask(task, kind, title, due))
+        return false;
+    emit studyDashboardChanged();
+    return true;
+}
+
+bool StudyCompanion::completeStudyTask(const QString &id, bool complete)
+{
+    if (!m_knowledge.completeStudyTask(id.toLongLong(), complete))
+        return false;
+    emit studyDashboardChanged();
+    return true;
+}
+
+bool StudyCompanion::deleteStudyTask(const QString &id)
+{
+    if (!m_knowledge.deleteStudyTask(id.toLongLong()))
+        return false;
+    emit studyDashboardChanged();
+    return true;
+}
+
+QVariantList StudyCompanion::studyReviewQueue(bool missedOnly) const
+{
+    QVariantList result;
+    for (const auto &card : m_knowledge.quizReviewCards(missedOnly, 12)) {
+        result.append(QVariantMap{{QStringLiteral("source"), sourceLabel(card.block)},
+            {QStringLiteral("documentId"), QString::number(card.block.documentId)},
+            {QStringLiteral("missed"), card.missed},
+            {QStringLiteral("due"), QDateTime::fromString(card.due, Qt::ISODateWithMs).toLocalTime().date().toString(Qt::ISODate)}});
+    }
+    return result;
+}
+
+QVariantMap StudyCompanion::studyReviewProgress() const
+{
+    return {{QStringLiteral("remaining"), m_knowledge.dueQuizReviewCount()},
+        {QStringLiteral("completed"), m_knowledge.completedDueReviews(QDate::currentDate())}};
+}
+
+QVariantList StudyCompanion::studyNotes(int offset) const
+{
+    return m_knowledge.studyNotes(offset);
+}
+
+bool StudyCompanion::saveStudyNote(const QString &id, bool highlighted, const QString &note)
+{
+    if (!m_knowledge.saveStudyNote(id.toLongLong(), highlighted, note))
+        return false;
+    emit studyDashboardChanged();
+    return true;
+}
+
+QVariantMap StudyCompanion::studyReport(int days) const
+{
+    const auto today = QDate::currentDate();
+    return m_knowledge.studyReport(today.addDays(days == 30 ? -29 : -6), today);
+}
+
+QString StudyCompanion::startStudyReview(bool missedOnly, const QString &source)
+{
+    m_quizBlocks.clear();
+    m_quizAnswers.clear();
+    m_quizRevealed = false;
+    QStringList questions;
+    for (const auto &card : m_knowledge.quizReviewCards(missedOnly, 12, source.toLongLong())) {
+        if (card.term.isEmpty())
+            continue;
+        QString prompt = card.block.summary;
+        if (!prompt.contains(card.term, Qt::CaseInsensitive))
+            prompt = card.block.text;
+        if (!prompt.contains(card.term, Qt::CaseInsensitive))
+            continue;
+        prompt.replace(card.term, QStringLiteral("____"), Qt::CaseInsensitive);
+        m_quizBlocks.append(card.block);
+        m_quizAnswers.append(card.term);
+        questions.append(QStringLiteral("%1. %2（《%3》）").arg(questions.size() + 1).arg(prompt, card.block.document));
+        if (questions.size() == 3)
+            break;
+    }
+    if (!questions.isEmpty())
+        return questions.join(u'\n');
+    return missedOnly ? tr("这份范围内没有可练习的错题。") : tr("这份范围内没有可练习的到期题目。");
 }
 
 QString StudyCompanion::startKnowledgeQuiz()

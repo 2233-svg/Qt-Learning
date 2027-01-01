@@ -47,8 +47,71 @@ private slots:
     void deletesDocumentsWithoutReusingCitationIds();
     void rotatesIdleReviewAndTracksQuizGaps();
     void schedulesQuizReviewsFromAnswerHistory();
+    void storesStudyPlanNotesAndReviewProgress();
     void searchWithLargeCollection();
 };
+
+void KnowledgeStoreTest::storesStudyPlanNotesAndReviewProgress()
+{
+    QTemporaryDir dir;
+    const auto path = dir.filePath(QStringLiteral("knowledge.sqlite3"));
+    const auto today = QDate::currentDate();
+    KnowledgeStore store;
+    QVERIFY(store.open(path));
+    QVERIFY(!store.saveStudyTask(0, QStringLiteral("class"), QStringLiteral("Invalid"), {}));
+    QVERIFY(store.saveStudyTask(0, QStringLiteral("goal"), QStringLiteral("Review electrical circuits"), today));
+    QVERIFY(store.saveStudyTask(0, QStringLiteral("class"), QStringLiteral("Lab"), today.addDays(1)));
+    QCOMPARE(store.studyPlan(false, 0).size(), 2);
+    const auto tasks = store.studyPlan(true, 0);
+    QCOMPARE(tasks.size(), 1);
+    const auto task = tasks.first().toMap().value(QStringLiteral("id")).toLongLong();
+    QVERIFY(store.saveStudyTask(task, QStringLiteral("goal"), QStringLiteral("Review series circuits"), today));
+    QVERIFY(store.completeStudyTask(task, true));
+
+    const auto document = store.learn(QStringLiteral("Circuits"), QStringLiteral("In a series circuit, current is shared by every component."));
+    QVERIFY(document.saved);
+    const auto blocks = store.search(QStringLiteral("series circuit"), 1);
+    QCOMPARE(blocks.size(), 1);
+    const auto block = blocks.first().id;
+    const auto term = QStringLiteral("current");
+    QVERIFY(!store.saveStudyNote(block + 1, true, QStringLiteral("Missing")));
+    QVERIFY(store.saveStudyNote(block, true, QStringLiteral("Compare with parallel circuits")));
+    const auto page = store.documentPage(document.documentId, 1);
+    const auto annotated = page.value(QStringLiteral("blocks")).toList().first().toMap();
+    QCOMPARE(annotated.value(QStringLiteral("id")).toLongLong(), block);
+    QVERIFY(annotated.value(QStringLiteral("highlighted")).toBool());
+    QCOMPARE(annotated.value(QStringLiteral("note")).toString(), QStringLiteral("Compare with parallel circuits"));
+
+    QVERIFY(store.updateQuizReviewGap(block, term, true));
+    QVERIFY(store.reserveIdleReview(QStringLiteral("quiz:%1").arg(block), QStringLiteral("fixture")));
+    QVERIFY(store.quizReviewGaps().isEmpty());
+    QCOMPARE(store.dueQuizReviewCount(), 1);
+    QCOMPARE(store.quizReviewCards(false, 3, document.documentId).first().term, term);
+    QVERIFY(store.quizReviewCards(false, 3, document.documentId + 1).isEmpty());
+    QVERIFY(store.scheduleQuizReview(block, term, false));
+    QCOMPARE(store.dueQuizReviewCount(), 0);
+    QCOMPARE(store.quizReviewCards(true, 3).size(), 1);
+    QVERIFY(store.scheduleQuizReview(block, term, true));
+    QVERIFY(store.quizReviewCards(true, 3).isEmpty());
+    QVERIFY(store.recordStudyFocus(1500));
+
+    QVERIFY(store.open(path));
+    QVERIFY(store.studyPlan(true, 0).first().toMap().value(QStringLiteral("done")).toBool());
+    QCOMPARE(store.studyNotes(0).size(), 1);
+    const auto report = store.studyReport(today.addDays(-6), today);
+    QCOMPARE(report.value(QStringLiteral("focusSeconds")).toInt(), 1500);
+    QCOMPARE(report.value(QStringLiteral("focusSessions")).toInt(), 1);
+    QCOMPARE(report.value(QStringLiteral("tasksDone")).toInt(), 1);
+    QCOMPARE(report.value(QStringLiteral("reviews")).toInt(), 2);
+    QCOMPARE(report.value(QStringLiteral("recalled")).toInt(), 1);
+    QCOMPARE(report.value(QStringLiteral("dueReviewed")).toInt(), 1);
+    QVERIFY(store.deleteDocument(document.documentId).has_value());
+    QVERIFY(store.studyNotes(0).isEmpty());
+    QVERIFY(store.completeStudyTask(task, false));
+    QVERIFY(!store.studyPlan(true, 0).first().toMap().value(QStringLiteral("done")).toBool());
+    QVERIFY(store.deleteStudyTask(task));
+    QVERIFY(store.studyPlan(true, 0).isEmpty());
+}
 
 void KnowledgeStoreTest::savesChatSummariesForSearchWithoutCreatingReviewItems()
 {

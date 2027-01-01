@@ -145,6 +145,7 @@ qt_add_qml_module(StudyCompanion
         Theme.qml
         ToolsPage.qml
         LearningPage.qml
+        StudyDashboard.qml
         PromptLibrary.qml
         PracticePage.qml
         ${cppIdeView}
