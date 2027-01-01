@@ -168,6 +168,24 @@ ScrollView {
             onToggled: root.companion.autonomousBehavior = checked
         }
         Label {
+            Layout.fillWidth: true
+            text: root.reducedMotion
+                ? "系统已开启「减少动效」：桌宠保持静态姿态，并停用光标跟随与悬浮动画。"
+                : "动效跟随系统设置；可在 Windows 设置 → 辅助功能 → 视觉效果 中调整动画效果。"
+            wrapMode: Text.Wrap
+            font.pixelSize: Theme.metaSize
+            color: Theme.muted
+            objectName: "reducedMotionHint"
+        }
+        Label {
+            Layout.fillWidth: true
+            text: "键盘：聚焦桌宠后方向键移动（按住 Shift 大步移动），回车打开聊天，F1 专注，菜单键打开功能菜单；在任意本应用窗口可按 Ctrl+Alt+C 打开聊天、Ctrl+Alt+F 专注、Ctrl+Alt+M 打开桌宠菜单。"
+            wrapMode: Text.Wrap
+            font.pixelSize: Theme.metaSize
+            color: Theme.muted
+            objectName: "keyboardHint"
+        }
+        Label {
             text: "预设角色"
             font.pixelSize: Theme.sectionSize
             font.weight: Font.DemiBold

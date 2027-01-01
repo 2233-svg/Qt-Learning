@@ -1,6 +1,9 @@
 #include "studycompanion.h"
+#include "windowplacement.h"
+#include <QGuiApplication>
 #include <QPainterPath>
 #include <QRegion>
+#include <QScreen>
 
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -69,4 +72,35 @@ void StudyCompanion::roundPopup(QWindow *window, int radius) const
     QPainterPath path;
     path.addRoundedRect(QRectF(QPointF(), QSizeF(window->size())), radius, radius);
     window->setMask(QRegion(path.toFillPolygon().toPolygon()));
+}
+
+namespace
+{
+QList<QRect> availableScreenAreas()
+{
+    QList<QRect> areas;
+    const auto screens = QGuiApplication::screens();
+    areas.reserve(screens.size());
+    for (const QScreen *screen : screens)
+        areas.append(screen->availableGeometry());
+    return areas;
+}
+}
+
+QRect StudyCompanion::snapPosition(const QRect &rect) const
+{
+    const auto areas = availableScreenAreas();
+    return areas.isEmpty() ? rect : WindowPlacement::snapToEdges(rect, areas);
+}
+
+QRect StudyCompanion::clampPosition(const QRect &rect) const
+{
+    const auto areas = availableScreenAreas();
+    return areas.isEmpty() ? rect : WindowPlacement::fitPosition(rect, areas);
+}
+
+QRect StudyCompanion::movePosition(const QRect &rect, int dx, int dy) const
+{
+    const auto areas = availableScreenAreas();
+    return areas.isEmpty() ? rect.translated(dx, dy) : WindowPlacement::nudge(rect, QPoint(dx, dy), areas);
 }

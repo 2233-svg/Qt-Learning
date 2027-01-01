@@ -76,18 +76,25 @@ Window {
     }
 
     function resizeAvatar(percent: int) {
-        const area = companion.workArea(pet)
         const right = x + width
         const bottom = y + height
         companion.avatarSize = percent
-        x = Math.max(area.x, Math.min(right - width, area.x + area.width - width))
-        y = Math.max(area.y, Math.min(bottom - height, area.y + area.height - height))
+        const adjusted = companion.clampPosition(Qt.rect(Math.round(right - width), Math.round(bottom - height), width, height))
+        x = adjusted.x
+        y = adjusted.y
+    }
+
+    function moveBy(dx: int, dy: int) {
+        const adjusted = companion.movePosition(Qt.rect(x, y, width, height), dx, dy)
+        x = adjusted.x
+        y = adjusted.y
     }
 
     onWidthChanged: {
-        if (previousWidth > 0 && screenWorkArea.width > 0) {
-            const centered = x + (previousWidth - width) / 2
-            x = Math.round(Math.max(screenWorkArea.x, Math.min(centered, screenWorkArea.x + screenWorkArea.width - width)))
+        if (previousWidth > 0 && width > 0) {
+            const centered = Math.round(x + (previousWidth - width) / 2)
+            const adjusted = companion.clampPosition(Qt.rect(centered, y, width, height))
+            x = adjusted.x
         }
         previousWidth = width
     }
@@ -231,6 +238,57 @@ Window {
 
     Component.onCompleted: resetPosition()
     onClosing: Qt.quit()
+
+    Shortcut {
+        sequence: "Ctrl+Alt+C"
+        context: Qt.ApplicationShortcut
+        onActivated: pet.openChat("")
+    }
+    Shortcut {
+        sequence: "Ctrl+Alt+F"
+        context: Qt.ApplicationShortcut
+        onActivated: pet.openFocus()
+    }
+    Shortcut {
+        sequence: "Ctrl+Alt+M"
+        context: Qt.ApplicationShortcut
+        onActivated: pet.openPetMenu(pet.height / 2)
+    }
+
+    Item {
+        id: keyboardFocus
+        objectName: "petKeyboardTarget"
+        anchors.fill: parent
+        focus: true
+        Accessible.role: Accessible.Button
+        Accessible.name: "桌宠 " + pet.companion.avatarName + "，" + pet.companion.companionMoodLabel
+        Accessible.description: "方向键移动桌宠，按住 Shift 移动更远；回车打开聊天面板，F1 开始专注，菜单键打开功能菜单。"
+        Accessible.onPressAction: pet.openChat("")
+        Keys.onPressed: function(event) {
+            const step = (event.modifiers & Qt.ShiftModifier) ? 96 : 24
+            let handled = true
+            if (event.key === Qt.Key_Left)
+                pet.moveBy(-step, 0)
+            else if (event.key === Qt.Key_Right)
+                pet.moveBy(step, 0)
+            else if (event.key === Qt.Key_Up)
+                pet.moveBy(0, -step)
+            else if (event.key === Qt.Key_Down)
+                pet.moveBy(0, step)
+            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space)
+                pet.openChat("")
+            else if (event.key === Qt.Key_F1)
+                pet.openFocus()
+            else if (event.key === Qt.Key_Menu)
+                pet.openPetMenu(pet.height / 2)
+            else
+                handled = false
+            if (handled) {
+                pet.companion.noteUserInteraction()
+                event.accepted = true
+            }
+        }
+    }
 
     Connections {
         target: pet.companion
@@ -438,6 +496,9 @@ Window {
         function finishDrag() {
             if (dragging) {
                 dragging = false
+                const adjusted = pet.companion.snapPosition(Qt.rect(pet.x, pet.y, pet.width, pet.height))
+                pet.x = adjusted.x
+                pet.y = adjusted.y
                 character.react("settle")
             }
         }

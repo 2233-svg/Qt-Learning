@@ -4,6 +4,7 @@
 #include "chathistory.h"
 #include "agentsession.h"
 #include "companionbehavior.h"
+#include "windowplacement.h"
 #include "dailytoolclient.h"
 #include "localcredentials.h"
 #include "projectdata.h"
@@ -1796,8 +1797,16 @@ void StudyCompanion::avatarLoadFinished(const QUrl &rig, bool ready)
 
 QRect StudyCompanion::workArea(QWindow *window) const
 {
-    const auto *screen = window && window->screen() ? window->screen() : QGuiApplication::primaryScreen();
-    return screen ? screen->availableGeometry() : QRect();
+    const QScreen *fallback = window && window->screen() ? window->screen() : QGuiApplication::primaryScreen();
+    if (!window || window->width() <= 0 || window->height() <= 0)
+        return fallback ? fallback->availableGeometry() : QRect();
+    QList<QRect> areas;
+    for (const QScreen *screen : QGuiApplication::screens())
+        areas.append(screen->availableGeometry());
+    if (areas.isEmpty())
+        return fallback ? fallback->availableGeometry() : QRect();
+    const int index = WindowPlacement::bestAreaIndex(window->geometry(), areas);
+    return index >= 0 ? areas.at(index) : fallback->availableGeometry();
 }
 
 QPoint StudyCompanion::cursorPosition(QWindow *window) const

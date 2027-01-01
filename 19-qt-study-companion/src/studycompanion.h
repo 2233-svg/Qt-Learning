@@ -315,6 +315,9 @@ public:
     Q_INVOKABLE void selectAvatarPreset(const QString &id);
     Q_INVOKABLE void avatarLoadFinished(const QUrl &rig, bool ready);
     Q_INVOKABLE QRect workArea(QWindow *window) const;
+    Q_INVOKABLE QRect snapPosition(const QRect &rect) const;
+    Q_INVOKABLE QRect clampPosition(const QRect &rect) const;
+    Q_INVOKABLE QRect movePosition(const QRect &rect, int dx, int dy) const;
     Q_INVOKABLE QPoint cursorPosition(QWindow *window) const;
     Q_INVOKABLE bool desktopReducesMotion() const;
     Q_INVOKABLE bool alphaHit(const QImage &image, const QPointF &point, const QSizeF &extent) const;

@@ -44,6 +44,7 @@ int main(int argc, char *argv[])
 #ifdef STUDY_COMPANION_CPP_IDE
     QtWebEngineQuick::initialize();
 #endif
+    QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
     QApplication application(argc, argv);
     if (application.arguments().contains(QStringLiteral("--check-runtime"))) {
         if (QSqlDatabase::isDriverAvailable(QStringLiteral("QSQLITE"))) {

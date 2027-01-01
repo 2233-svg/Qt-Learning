@@ -35,6 +35,8 @@ qt_add_executable(StudyCompanion WIN32
     src/companionbehavior.cpp
     src/companionbehavior.h
     src/studybehavior.cpp
+    src/windowplacement.cpp
+    src/windowplacement.h
     src/chatdatabasebackup.cpp
     src/chathistory.cpp
     src/datamigration.cpp
