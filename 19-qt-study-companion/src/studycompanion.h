@@ -67,6 +67,7 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QVariantList chatBranches READ chatBranches NOTIFY chatBranchesChanged)
     Q_PROPERTY(QString activeChatBranch READ activeChatBranch NOTIFY chatBranchesChanged)
     Q_PROPERTY(QString dataMigrationStatus READ dataMigrationStatus NOTIFY dataMigrationChanged)
+    Q_PROPERTY(QVariantMap automaticBackup READ automaticBackup NOTIFY dataMigrationChanged)
     Q_PROPERTY(QString dataRestorePreview READ dataRestorePreview NOTIFY dataMigrationChanged)
     Q_PROPERTY(bool dataRestorePending READ dataRestorePending NOTIFY dataMigrationChanged)
     Q_PROPERTY(QVariantList requestContext READ requestContext NOTIFY contextChanged)
@@ -198,6 +199,7 @@ public:
     bool hasOlderChat() const;
     QString chatStorageStatus() const;
     QString dataMigrationStatus() const;
+    QVariantMap automaticBackup() const;
     bool dataRestorePending() const;
     QString dataRestorePreview() const { return m_dataRestorePreview; }
     static bool applyMigratedSettings(const QString &path);
@@ -305,6 +307,11 @@ public:
     Q_INVOKABLE QString migratePersonalAssets();
     Q_INVOKABLE void exportDataBundle();
     Q_INVOKABLE void restoreDataBundle();
+    Q_INVOKABLE void exportEncryptedDataBundle(const QString &password);
+    Q_INVOKABLE void openEncryptedDataBundle(const QString &password, bool rehearse);
+    Q_INVOKABLE bool setAutomaticBackup(bool enabled, const QString &time, int keep);
+    Q_INVOKABLE void runAutomaticBackup();
+    Q_INVOKABLE void openAutomaticBackup(const QString &name, bool rehearse);
     Q_INVOKABLE void confirmDataRestore();
     Q_INVOKABLE void discardDataRestorePreview();
     Q_INVOKABLE void quitForDataRestore();
@@ -505,7 +512,9 @@ signals:
     void resetPositionRequested();
 
 private:
-    void startDataMigration(const QString &path, bool restore);
+    enum class DataMigrationAction { Export, Restore, ExportEncrypted, RestoreEncrypted, Rehearse, Scheduled };
+    void startDataMigration(const QString &path, DataMigrationAction action, const QString &password = {});
+    void checkAutomaticBackup();
     bool startDocumentImport(const QVariantList &paths, bool fromChat, const QString &followup = {}, qint64 replaces = 0);
     void startDocumentTask(std::function<DocumentImport::Result(const QString &, const DocumentImport::Progress &)> work,
                            bool fromChat, const QString &followup, bool reviewed = false);
@@ -704,6 +713,8 @@ private:
     quint64 m_chatSearchRevision = 0;
     QThread *m_chatSearchThread = nullptr;
     QThread *m_dataMigrationThread = nullptr;
+    QTimer m_automaticBackupTimer;
+    QDateTime m_nextAutomaticBackupAttempt;
     QString m_dataMigrationStatus;
     bool m_dataRestorePending = false;
     QString m_dataRestorePreview;

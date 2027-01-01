@@ -1,17 +1,22 @@
 #include "studycompanion.h"
 #include "chatdatabasebackup.h"
 #include "datamigration.h"
+#include "documentarchive.h"
+#include "localcredentials.h"
 #include "projectdata.h"
 
+#include <QCryptographicHash>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <QRandomGenerator>
 #include <QSaveFile>
 #include <QThread>
 #include <QUuid>
+#include <array>
 #include <memory>
 
 namespace
@@ -114,6 +119,57 @@ QString backupDirectory()
     return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
 }
 
+QString backupProfile()
+{
+    QString data = ProjectData::persistentDataDirectory();
+    if (data.isEmpty())
+        return {};
+#ifdef Q_OS_WIN
+    data = data.toCaseFolded();
+#endif
+    return QString::fromLatin1(QCryptographicHash::hash(data.toUtf8(), QCryptographicHash::Sha256).toHex());
+}
+
+QString automaticBackupDirectory()
+{
+    const auto profile = backupProfile();
+    const auto base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    if (base.isEmpty() || profile.isEmpty())
+        return {};
+    const QFileInfo appData(base);
+    return QDir(appData.absolutePath()).filePath(appData.fileName() + QStringLiteral("-automatic-backups/") + profile);
+}
+
+QStringList automaticBackupFiles(const QString &directory)
+{
+    if (directory.isEmpty() || QFileInfo(directory).isSymLink() || QFileInfo(directory).isJunction())
+        return {};
+    const auto files = QDir(directory).entryInfoList({QStringLiteral("StudyCompanion-auto-*.zip")},
+                                                   QDir::Files | QDir::NoSymLinks, QDir::Name | QDir::Reversed);
+    static const QRegularExpression name(QStringLiteral(R"(^StudyCompanion-auto-\d{8}-\d{9}-[0-9a-f]{8}\.zip$)"));
+    QStringList result;
+    for (const auto &file : files) {
+        if (name.match(file.fileName()).hasMatch())
+            result.append(file.fileName());
+    }
+    return result;
+}
+
+QString backupName(const QString &prefix, const QString &suffix = {})
+{
+    return prefix + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-HHmmsszzz")) + u'-'
+        + QUuid::createUuid().toString(QUuid::Id128).left(8) + suffix;
+}
+
+QDate latestBackupDate(const QTime &scheduled, const QDateTime &now)
+{
+    return now.time() < scheduled ? now.date().addDays(-1) : now.date();
+}
+
+bool validBackupPassword(const QString &password)
+{
+    return !password.isEmpty() && password.size() <= 128 && !password.contains(QChar::Null);
+}
 }
 
 bool StudyCompanion::applyMigratedSettings(const QString &path)
@@ -152,6 +208,17 @@ bool StudyCompanion::applyMigratedSettings(const QString &path)
 QString StudyCompanion::dataMigrationStatus() const { return m_dataMigrationStatus; }
 bool StudyCompanion::dataRestorePending() const { return m_dataRestorePending; }
 
+QVariantMap StudyCompanion::automaticBackup() const
+{
+    return {{QStringLiteral("available"), LocalCredentials::available() && DocumentArchive::encryptedZipAvailable()},
+        {QStringLiteral("encryptedAvailable"), DocumentArchive::encryptedZipAvailable()},
+        {QStringLiteral("enabled"), m_settings.value(QStringLiteral("backup/enabled"), false)},
+        {QStringLiteral("keep"), m_settings.value(QStringLiteral("backup/keep"), 7)},
+        {QStringLiteral("time"), m_settings.value(QStringLiteral("backup/time"), QStringLiteral("21:00"))},
+        {QStringLiteral("files"), automaticBackupFiles(automaticBackupDirectory())},
+        {QStringLiteral("folder"), QDir::toNativeSeparators(automaticBackupDirectory())}};
+}
+
 void StudyCompanion::quitForDataRestore()
 {
     if (m_dataRestorePending)
@@ -162,11 +229,8 @@ void StudyCompanion::exportDataBundle()
 {
     const QString parent = QFileDialog::getExistingDirectory(nullptr, tr("选择迁移备份的保存位置"),
         QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
-    if (!parent.isEmpty()) {
-        const auto name = QStringLiteral("StudyCompanion-backup-%1-%2").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")),
-            QUuid::createUuid().toString(QUuid::Id128).left(8));
-        startDataMigration(QDir(parent).filePath(name), false);
-    }
+    if (!parent.isEmpty())
+        startDataMigration(QDir(parent).filePath(backupName(QStringLiteral("StudyCompanion-backup-"))), DataMigrationAction::Export);
 }
 
 void StudyCompanion::restoreDataBundle()
@@ -174,7 +238,103 @@ void StudyCompanion::restoreDataBundle()
     const QString bundle = QFileDialog::getExistingDirectory(nullptr, tr("选择带 manifest.json 的迁移备份目录"),
         QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
     if (!bundle.isEmpty())
-        startDataMigration(bundle, true);
+        startDataMigration(bundle, DataMigrationAction::Restore);
+}
+
+void StudyCompanion::exportEncryptedDataBundle(const QString &password)
+{
+    if (!validBackupPassword(password) || password.size() < 16) {
+        m_dataMigrationStatus = tr("加密备份密码需要 16 至 128 个字符。请单独保存密码。");
+        emit dataMigrationChanged();
+        return;
+    }
+    const auto name = backupName(QStringLiteral("StudyCompanion-encrypted-"), QStringLiteral(".zip"));
+    const auto path = QFileDialog::getSaveFileName(nullptr, tr("保存加密迁移备份"),
+        QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(name), tr("ZIP 备份 (*.zip)"));
+    if (!path.isEmpty())
+        startDataMigration(path.endsWith(QStringLiteral(".zip"), Qt::CaseInsensitive) ? path : path + QStringLiteral(".zip"),
+                           DataMigrationAction::ExportEncrypted, password);
+}
+
+void StudyCompanion::openEncryptedDataBundle(const QString &password, bool rehearse)
+{
+    if (!validBackupPassword(password))
+        return;
+    const auto path = QFileDialog::getOpenFileName(nullptr, tr("选择加密迁移备份"),
+        QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation), tr("ZIP 备份 (*.zip)"));
+    if (!path.isEmpty())
+        startDataMigration(path, rehearse ? DataMigrationAction::Rehearse : DataMigrationAction::RestoreEncrypted, password);
+}
+
+bool StudyCompanion::setAutomaticBackup(bool enabled, const QString &time, int keep)
+{
+    const QTime scheduled = QTime::fromString(time, QStringLiteral("HH:mm"));
+    if (busy() || !scheduled.isValid() || keep < 1 || keep > 30
+        || (enabled && (!LocalCredentials::available() || !DocumentArchive::encryptedZipAvailable())))
+        return false;
+    m_settings.setValue(QStringLiteral("backup/enabled"), enabled);
+    m_settings.setValue(QStringLiteral("backup/time"), scheduled.toString(QStringLiteral("HH:mm")));
+    m_settings.setValue(QStringLiteral("backup/keep"), keep);
+    m_nextAutomaticBackupAttempt = {};
+    emit dataMigrationChanged();
+    if (enabled)
+        QTimer::singleShot(0, this, &StudyCompanion::checkAutomaticBackup);
+    return true;
+}
+
+void StudyCompanion::checkAutomaticBackup()
+{
+    const auto now = QDateTime::currentDateTime();
+    if (!m_settings.value(QStringLiteral("backup/enabled"), false).toBool() || busy() || focusing() || importingAvatar()
+        || voiceBusy() || voiceBuildBusy() || officialVoiceBuildBusy() || voiceTrainerBusy()
+        || (m_nextAutomaticBackupAttempt.isValid() && now < m_nextAutomaticBackupAttempt))
+        return;
+    const auto scheduled = QTime::fromString(m_settings.value(QStringLiteral("backup/time")).toString(), QStringLiteral("HH:mm"));
+    const auto last = QDate::fromString(m_settings.value(QStringLiteral("backup/completedDate")).toString(), Qt::ISODate);
+    if (scheduled.isValid() && (!last.isValid() || last < latestBackupDate(scheduled, now)))
+        runAutomaticBackup();
+}
+
+void StudyCompanion::runAutomaticBackup()
+{
+    const auto directory = automaticBackupDirectory();
+    const auto profile = backupProfile();
+    m_nextAutomaticBackupAttempt = QDateTime::currentDateTime().addSecs(15 * 60);
+    if (busy() || focusing() || importingAvatar() || voiceBusy() || voiceBuildBusy() || officialVoiceBuildBusy() || voiceTrainerBusy()) {
+        m_dataMigrationStatus = tr("桌宠空闲后可运行加密备份。");
+        emit dataMigrationChanged();
+        return;
+    }
+    auto password = LocalCredentials::backupPassword(profile);
+    if (password.isEmpty() && LocalCredentials::available() && DocumentArchive::encryptedZipAvailable()
+        && !directory.isEmpty() && automaticBackupFiles(directory).isEmpty()) {
+        std::array<quint32, 8> random;
+        QRandomGenerator::system()->fillRange(random.data(), qsizetype(random.size()));
+        password = QString::fromLatin1(QByteArrayView(reinterpret_cast<const char *>(random.data()), sizeof(random)).toByteArray().toHex());
+        if (!LocalCredentials::saveBackupPassword(profile, password))
+            password.clear();
+    }
+    const QFileInfo target(directory);
+    if (password.isEmpty() || directory.isEmpty() || target.isSymLink() || target.isJunction() || !QDir().mkpath(directory)) {
+        m_dataMigrationStatus = tr("无法打开自动备份目录或读取 Windows 凭据。已有备份会保留。");
+        emit dataMigrationChanged();
+        return;
+    }
+    startDataMigration(QDir(directory).filePath(backupName(QStringLiteral("StudyCompanion-auto-"), QStringLiteral(".zip"))),
+                       DataMigrationAction::Scheduled, password);
+}
+
+void StudyCompanion::openAutomaticBackup(const QString &name, bool rehearse)
+{
+    const auto directory = automaticBackupDirectory();
+    const auto password = LocalCredentials::backupPassword(backupProfile());
+    if (password.isEmpty() || !automaticBackupFiles(directory).contains(name)) {
+        m_dataMigrationStatus = tr("找不到本机备份或 Windows 凭据。");
+        emit dataMigrationChanged();
+        return;
+    }
+    startDataMigration(QDir(directory).filePath(name), rehearse ? DataMigrationAction::Rehearse : DataMigrationAction::RestoreEncrypted,
+                       password);
 }
 
 void StudyCompanion::discardDataRestorePreview()
@@ -204,7 +364,7 @@ void StudyCompanion::confirmDataRestore()
     emit busyChanged();
 }
 
-void StudyCompanion::startDataMigration(const QString &path, bool restore)
+void StudyCompanion::startDataMigration(const QString &path, DataMigrationAction action, const QString &password)
 {
     if (busy() || importingAvatar() || voiceBusy() || voiceBuildBusy() || officialVoiceBuildBusy() || voiceTrainerBusy()) {
         m_dataMigrationStatus = tr("请等当前任务完成，并退出在桌宠外运行的训练器，再迁移数据。");
@@ -217,8 +377,11 @@ void StudyCompanion::startDataMigration(const QString &path, bool restore)
         emit dataMigrationChanged();
         return;
     }
+    const bool restore = action == DataMigrationAction::Restore || action == DataMigrationAction::RestoreEncrypted;
+    const bool exporting = action == DataMigrationAction::Export || action == DataMigrationAction::ExportEncrypted
+        || action == DataMigrationAction::Scheduled;
     QByteArray settings;
-    if (!restore) {
+    if (exporting) {
         saveConversation(m_characterId);
         if (!m_conversations.isEmpty()) {
             m_dataMigrationStatus = tr("有聊天修改尚未写入数据库，已暂停导出。请先解决聊天保存错误。");
@@ -236,8 +399,12 @@ void StudyCompanion::startDataMigration(const QString &path, bool restore)
     }
     if (restore && m_dataRestoreStaging)
         discardDataRestorePreview();
+    const int keep = qBound(1, m_settings.value(QStringLiteral("backup/keep"), 7).toInt(), 30);
+    const auto scheduled = QTime::fromString(m_settings.value(QStringLiteral("backup/time"), QStringLiteral("21:00")).toString(),
+                                             QStringLiteral("HH:mm"));
+    const auto dueDate = latestBackupDate(scheduled.isValid() ? scheduled : QTime(21, 0), QDateTime::currentDateTime());
     const auto result = std::make_shared<DataMigration::RestorePreview>();
-    auto *worker = QThread::create([this, directory, path, restore, settings, chat = m_chatDatabaseFilePath, result] {
+    auto *worker = QThread::create([this, directory, path, action, password, settings, keep, chat = m_chatDatabaseFilePath, result] {
         auto *thread = QThread::currentThread();
         const auto progress = [this, thread](const QString &status) {
             QMetaObject::invokeMethod(this, [this, thread, status] {
@@ -247,18 +414,49 @@ void StudyCompanion::startDataMigration(const QString &path, bool restore)
                 }
             }, Qt::QueuedConnection);
         };
-        if (restore)
+        switch (action) {
+        case DataMigrationAction::Restore:
             *result = DataMigration::previewRestore(path, directory, progress);
-        else
+            break;
+        case DataMigrationAction::RestoreEncrypted:
+            *result = DataMigration::previewEncryptedRestore(path, directory, password, progress);
+            break;
+        case DataMigrationAction::Rehearse:
+            result->result = DataMigration::rehearseEncryptedRestore(path, directory, password, progress);
+            break;
+        case DataMigrationAction::Export:
             result->result = DataMigration::exportBundle(directory, chat, settings, path, progress);
+            break;
+        case DataMigrationAction::ExportEncrypted:
+            result->result = DataMigration::exportEncryptedBundle(directory, chat, settings, path, password, progress);
+            break;
+        case DataMigrationAction::Scheduled: {
+            result->result = DataMigration::exportEncryptedBundle(directory, chat, settings, path, password, progress);
+            if (!result->result.ok || thread->isInterruptionRequested())
+                break;
+            const QDir backups(QFileInfo(path).absolutePath());
+            const auto expired = automaticBackupFiles(backups.absolutePath()).mid(keep);
+            for (const auto &name : expired) {
+                if (!QFile::remove(backups.filePath(name))) {
+                    result->result.message += tr("\n较早的备份无法删除，请检查备份目录权限。");
+                    break;
+                }
+            }
+            break;
+        }
+        }
     });
     worker->setParent(this);
     m_dataMigrationThread = worker;
     m_dataMigrationStatus = tr("正在准备数据迁移…");
-    connect(worker, &QThread::finished, this, [this, worker, result, restore, directory] {
+    connect(worker, &QThread::finished, this, [this, worker, result, restore, action, directory, dueDate] {
         m_dataMigrationThread = nullptr;
         worker->deleteLater();
         m_dataMigrationStatus = result->result.message;
+        if (action == DataMigrationAction::Scheduled && result->result.ok) {
+            m_settings.setValue(QStringLiteral("backup/completedDate"), dueDate.toString(Qt::ISODate));
+            m_settings.sync();
+        }
         if (restore && result->result.ok) {
             m_dataRestoreStaging = std::move(result->staging);
             m_dataRestoreTarget = directory;

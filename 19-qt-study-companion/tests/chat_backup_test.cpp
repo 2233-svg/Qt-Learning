@@ -1,6 +1,7 @@
 #include "chatdatabasebackup.h"
 #include "chathistory.h"
 #include "datamigration.h"
+#include "documentarchive.h"
 
 #include <QFile>
 #include <QDir>
@@ -483,6 +484,28 @@ void ChatBackupTest::migratesBetweenDirectoriesAndRejectsDamage()
     exec(knowledgeQuery, QStringLiteral("CREATE TABLE document_review_pages(body TEXT)"));
     exec(knowledgeQuery, QStringLiteral("INSERT INTO document_review_pages VALUES('pending review')"));
     const auto settings = QByteArray(R"({"format":"StudyCompanion-settings-v1","settings":{"focus/minutes":25}})");
+    if (DocumentArchive::encryptedZipAvailable()) {
+        const auto encrypted = isolated.filePath(QStringLiteral("私有迁移.zip"));
+        const auto password = QStringLiteral("unit-test-backup-fixture-password");
+        const auto encryptedResult = DataMigration::exportEncryptedBundle(source.path(), chat, settings, encrypted, password);
+        QVERIFY2(encryptedResult.ok, qPrintable(encryptedResult.message));
+        QVERIFY(!contents(encrypted).contains("cpp-practice/main.cpp"));
+        QVERIFY(!DataMigration::previewEncryptedRestore(encrypted, target.path(), QStringLiteral("wrong password")).result.ok);
+        const auto encryptedPreview = DataMigration::previewEncryptedRestore(encrypted, target.path(), password);
+        QVERIFY2(encryptedPreview.result.ok, qPrintable(encryptedPreview.result.message));
+        QCOMPARE(contents(encryptedPreview.staging->filePath(QStringLiteral("avatars/角色/test.bin"))), fixture);
+        const auto drill = DataMigration::rehearseEncryptedRestore(encrypted, target.path(), password);
+        QVERIFY2(drill.ok, qPrintable(drill.message));
+        QVERIFY(!QFileInfo::exists(DataMigration::pendingPath(target.path())));
+        QCOMPARE(contents(target.filePath(QStringLiteral("old.txt"))), QByteArray("preserve"));
+        auto damaged = contents(encrypted);
+        const auto archiveEnd = damaged.lastIndexOf(QByteArray("PK\x05\x06", 4));
+        QVERIFY(archiveEnd > 0);
+        damaged.truncate(archiveEnd);
+        const auto truncated = isolated.filePath(QStringLiteral("truncated.zip"));
+        QVERIFY(write(truncated, damaged));
+        QVERIFY(!DataMigration::previewEncryptedRestore(truncated, target.path(), password).result.ok);
+    }
     const QString bundle = isolated.filePath(QStringLiteral("portable export"));
     const auto exported = DataMigration::exportBundle(source.path(), chat, settings, bundle);
     QVERIFY2(exported.ok, qPrintable(exported.message));

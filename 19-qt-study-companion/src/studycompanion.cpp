@@ -493,6 +493,9 @@ StudyCompanion::StudyCompanion(QObject *parent)
         greet();
     m_voiceStatus = voiceRuntimeReady() ? tr("本机语音可用。") : tr("语音环境尚未构建。点击「语音」开始构建。");
     refreshOfficialVoice();
+    m_automaticBackupTimer.setInterval(60000);
+    connect(&m_automaticBackupTimer, &QTimer::timeout, this, &StudyCompanion::checkAutomaticBackup);
+    m_automaticBackupTimer.start();
 }
 
 QString StudyCompanion::baseUrl() const { return m_baseUrl; }

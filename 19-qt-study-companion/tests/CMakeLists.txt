@@ -12,7 +12,8 @@ target_compile_features(model_client_test PRIVATE cxx_std_17)
 target_link_libraries(model_client_test PRIVATE Qt6::Network Qt6::Test)
 add_test(NAME model_client COMMAND model_client_test -o model_client.txt,txt)
 
-qt_add_executable(chat_backup_test chat_backup_test.cpp ../src/chatdatabasebackup.cpp ../src/chathistory.cpp ../src/datamigration.cpp)
+qt_add_executable(chat_backup_test chat_backup_test.cpp ../src/chatdatabasebackup.cpp ../src/chathistory.cpp
+    ../src/datamigration.cpp ../src/documentarchive.cpp)
 target_include_directories(chat_backup_test PRIVATE ../src)
 target_compile_features(chat_backup_test PRIVATE cxx_std_17)
 target_link_libraries(chat_backup_test PRIVATE Qt6::Sql Qt6::Test)

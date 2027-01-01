@@ -7,6 +7,7 @@ Flickable {
     id: root
 
     required property StudyCompanion companion
+    readonly property var automaticBackup: companion.automaticBackup
     property string backupStatus: ""
     required property string section
     property string attachmentSuffix: ""
@@ -910,6 +911,118 @@ Flickable {
 
                 PaperNotice {
                     width: parent.width
+                    text: qsTr("迁移范围包含聊天、知识库、个人素材和可移植设置。API 凭据与历史备份需单独保存。")
+                }
+
+                Row {
+                    width: parent.width
+                    height: 36
+                    spacing: Theme.space8
+                    visible: !!root.automaticBackup.encryptedAvailable
+                    PaperButton {
+                        width: (parent.width - parent.spacing) / 2
+                        height: parent.height
+                        text: qsTr("导出加密备份")
+                        enabled: !root.companion.busy
+                        onClicked: backupPasswordDialog.present("export")
+                    }
+                    PaperButton {
+                        width: (parent.width - parent.spacing) / 2
+                        height: parent.height
+                        text: qsTr("打开加密备份")
+                        enabled: !root.companion.busy
+                        onClicked: backupPasswordDialog.present("restore")
+                    }
+                }
+
+                Column {
+                    width: parent.width
+                    visible: !!root.automaticBackup.available
+                    spacing: Theme.space8
+                    Label {
+                        text: qsTr("定时加密备份")
+                        font.pixelSize: Theme.bodySize
+                        font.weight: Font.DemiBold
+                        color: Theme.ink
+                        Accessible.role: Accessible.Heading
+                    }
+
+                    PaperNotice {
+                        width: parent.width
+                        text: qsTr("桌宠运行且空闲时按本机时间备份。自动备份密码保存在当前 Windows 帐户。")
+                    }
+
+                    Row {
+                        width: parent.width
+                        spacing: Theme.space8
+                        PaperCheck {
+                            id: backupEnabled
+                            text: qsTr("启用每日备份")
+                            checked: !!root.automaticBackup.enabled
+                        }
+                        PaperField {
+                            id: backupTime
+                            width: 72
+                            text: root.automaticBackup.time || "21:00"
+                            placeholderText: qsTr("时:分")
+                            maximumLength: 5
+                            Accessible.name: qsTr("每日备份时间，24 小时制")
+                        }
+                        PaperField {
+                            id: backupKeep
+                            width: 55
+                            text: String(root.automaticBackup.keep || 7)
+                            maximumLength: 2
+                            validator: IntValidator { bottom: 1; top: 30 }
+                            Accessible.name: qsTr("保留的自动备份份数")
+                        }
+                        Label { text: qsTr("份"); anchors.verticalCenter: parent.verticalCenter }
+                        PaperButton {
+                            text: qsTr("保存策略")
+                            enabled: !root.companion.busy
+                            onClicked: root.backupStatus = root.companion.setAutomaticBackup(backupEnabled.checked,
+                                backupTime.text, Number(backupKeep.text)) ? qsTr("自动备份策略已保存。") : qsTr("请填写有效时间和 1 至 30 份的保留数量。")
+                        }
+                    }
+
+                    PaperChoice {
+                        id: backupVersion
+                        width: parent.width
+                        visible: count > 0
+                        model: root.automaticBackup.files || []
+                        accessibleLabel: qsTr("选择已保存的自动备份")
+                    }
+                    Flow {
+                        width: parent.width
+                        spacing: Theme.space8
+                        PaperButton {
+                            text: qsTr("立即加密备份")
+                            enabled: !root.companion.busy
+                            onClicked: root.companion.runAutomaticBackup()
+                        }
+                        PaperButton {
+                            text: qsTr("恢复演练")
+                            enabled: !root.companion.busy && backupVersion.currentIndex >= 0
+                            onClicked: root.companion.openAutomaticBackup(backupVersion.currentText, true)
+                        }
+                        PaperButton {
+                            text: qsTr("恢复所选备份")
+                            enabled: !root.companion.busy && backupVersion.currentIndex >= 0
+                            onClicked: root.companion.openAutomaticBackup(backupVersion.currentText, false)
+                        }
+                    }
+                    Label {
+                        width: parent.width
+                        visible: backupVersion.count > 0
+                        wrapMode: Text.WrapAnywhere
+                        textFormat: Text.PlainText
+                        color: Theme.muted
+                        text: root.automaticBackup.folder || ""
+                    }
+                }
+
+                PaperNotice {
+                    width: parent.width
                     visible: root.companion.dataRestorePreview.length > 0
                     text: root.companion.dataRestorePreview
                 }
@@ -990,6 +1103,48 @@ Flickable {
                     width: parent.width
                     text: root.backupStatus
                     visible: text.length > 0
+                }
+
+                PaperDialog {
+                    id: backupPasswordDialog
+                    property string operation: ""
+                    title: operation === "export" ? qsTr("设置迁移备份密码") : qsTr("输入迁移备份密码")
+                    acceptLabel: operation === "export" ? qsTr("选择保存位置") : qsTr("选择备份文件")
+                    function present(action) {
+                        operation = action
+                        backupPassword.clear()
+                        backupRehearsal.checked = false
+                        open()
+                    }
+                    contentItem: Column {
+                        spacing: Theme.space8
+                        PaperNotice {
+                            width: parent.width
+                            visible: backupPasswordDialog.operation === "export"
+                            text: qsTr("使用至少 16 个字符。迁移到另一台电脑时需要这个密码。")
+                        }
+                        PaperField {
+                            id: backupPassword
+                            width: parent.width
+                            maximumLength: 128
+                            echoMode: TextInput.Password
+                            Accessible.name: qsTr("加密备份密码")
+                        }
+                        PaperCheck {
+                            id: backupRehearsal
+                            visible: backupPasswordDialog.operation === "restore"
+                            text: qsTr("在隔离目录演练恢复")
+                        }
+                    }
+                    onAccepted: {
+                        const password = backupPassword.text
+                        backupPassword.clear()
+                        if (operation === "export")
+                            root.companion.exportEncryptedDataBundle(password)
+                        else
+                            root.companion.openEncryptedDataBundle(password, backupRehearsal.checked)
+                    }
+                    onRejected: backupPassword.clear()
                 }
             }
         }
