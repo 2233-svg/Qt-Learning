@@ -21,7 +21,6 @@ ScrollView {
     property bool pasteVisible: false
     property bool evidenceVisible: false
     property bool historicalAnswer: false
-    property bool patchesVisible: false
     property bool keywordsVisible: false
     property bool libraryVisible: false
     property int libraryOffset: 0
@@ -449,7 +448,7 @@ ScrollView {
             PaperTab { text: "资料" }
             PaperTab { text: "待确认" }
             PaperTab { text: "成长与测验" }
-            PaperTab { text: "偏好与记忆" }
+            PaperTab { text: qsTr("记忆") }
             PaperTab { text: qsTr("学习计划") }
         }
 
@@ -1975,79 +1974,12 @@ ScrollView {
             }
         }
 
-        Card {
-            visible: root.section === 3
-            ColumnLayout {
-                width: parent.width
-                spacing: Theme.space8
-                CardTitle { text: "互动偏好" }
-                RowLayout {
-                    Layout.fillWidth: true
-                    PaperChoice {
-                        id: preference
-                        model: ["称呼", "语气", "作息", "不想聊的话题", "提醒"]
-                    }
-                    PaperField {
-                        id: preferenceText
-                        Layout.fillWidth: true
-                        placeholderText: "写下你希望桌宠记住的偏好"
-                    }
-                    PaperButton {
-                        text: "保存"
-                        enabled: preferenceText.text.trim().length > 0
-                        onClicked: {
-                            const kinds = ["name", "tone", "schedule", "taboo", "reminder"]
-                            preferenceResult.text = root.companion.rememberRelationship(kinds[preference.currentIndex], preferenceText.text)
-                            if (preferenceResult.text.startsWith("记住"))
-                                preferenceText.clear()
-                        }
-                    }
-                }
-                Wrapped { id: preferenceResult; visible: text.length > 0 }
-
-            }
-        }
-
-        Card {
-            visible: root.section === 3
-            ColumnLayout {
-                width: parent.width
-                spacing: Theme.space8
-                RowLayout {
-                    Layout.fillWidth: true
-                    CardTitle { text: "记忆补丁" }
-                    PaperButton {
-                        text: root.patchesVisible ? "收起" : "查看修改记录"
-                        leadingGlyph: root.patchesVisible ? "down" : "right"
-                        onClicked: root.patchesVisible = !root.patchesVisible
-                    }
-                }
-                Repeater {
-                    model: root.patchesVisible ? root.companion.learningPatches : []
-                    delegate: ColumnLayout {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        spacing: Theme.space4
-                        Wrapped { color: Theme.muted; text: modelData.reason + " · " + modelData.created }
-                        Wrapped { visible: modelData.before.length > 0; text: "原记忆  " + modelData.before }
-                        Wrapped { visible: modelData.after.length > 0; text: "本次记录  " + modelData.after }
-                    }
-                }
-                Wrapped {
-                    visible: root.patchesVisible && root.companion.learningPatches.length === 0
-                    text: "还没有记忆修改记录。"
-                    color: Theme.muted
-                }
-            }
-        }
-
-        ToolsPage {
+        MemoryPage {
+            id: memoryPage
             Layout.fillWidth: true
-            Layout.preferredHeight: contentHeight
             visible: root.section === 3
-            interactive: false
             companion: root.companion
-            section: "memory"
+            onReviewPreferences: root.showPending()
         }
 
         PaperNotice {

@@ -14,6 +14,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSet>
 #include <QTemporaryDir>
 #include <QThread>
@@ -740,6 +741,10 @@ StudyCompanion::~StudyCompanion()
     if (m_libraryIndexThread) {
         m_libraryIndexThread->requestInterruption();
         m_libraryIndexThread->wait();
+    }
+    if (m_memoryExportThread) {
+        m_memoryExportThread->requestInterruption();
+        m_memoryExportThread->wait();
     }
     if (m_keywordExtractionThread) {
         m_keywordExtractionThread->requestInterruption();
@@ -1978,10 +1983,11 @@ QString StudyCompanion::rememberRelationship(const QString &kind, const QString 
     if (!allowed.contains(kind) || content.trimmed().isEmpty() || containsPrivateCredential(content, m_apiKey))
         return tr("请提供明确的互动偏好，凭据请填写在模型设置中。");
     const auto result = m_knowledge.proposeRelationship(kind, content.simplified().left(220), tr("用户明确表达"), true);
+    if (result == RelationshipResult::Saved)
+        m_knowledge.logEvent(QStringLiteral("preference"), tr("用户更新了互动偏好"));
     emit knowledgeChanged();
     switch (result) {
     case RelationshipResult::Saved:
-        m_knowledge.logEvent(QStringLiteral("preference"), tr("用户更新了互动偏好"));
         return tr("记住这项互动偏好了。");
     case RelationshipResult::AlreadyKnown:
         return tr("这项互动偏好已经记住了。");
@@ -2001,6 +2007,89 @@ QString StudyCompanion::resolveRelationshipChange(qint64 id, bool accept)
         return tr("这次未能保存偏好选择。");
     emit knowledgeChanged();
     return tr("已记下你的选择，可在记忆补丁里核对。");
+}
+
+QVariantList StudyCompanion::learningMemories(const QString &layer, const QString &filter, int state, int offset) const
+{
+    return m_knowledge.memoryEntries(layer, filter, state, offset);
+}
+
+QVariantList StudyCompanion::learningMemoryVersions(const QString &id) const
+{
+    return m_knowledge.memoryVersions(id.toLongLong());
+}
+
+QVariantList StudyCompanion::learningMemoryEvents(int offset) const { return m_knowledge.memoryEvents(offset); }
+
+bool StudyCompanion::editLearningMemory(const QString &id, const QString &expected, const QString &replacement)
+{
+    if (m_dataMigrationThread || m_dataRestorePending || rebuildingLibraryIndex() || containsPrivateCredential(replacement, m_apiKey)
+        || !m_knowledge.editMemoryEntry(id.toLongLong(), expected, replacement))
+        return false;
+    emit knowledgeChanged();
+    return true;
+}
+
+bool StudyCompanion::setLearningMemoryActive(const QString &id, const QString &expected, bool active)
+{
+    if (m_dataMigrationThread || m_dataRestorePending || rebuildingLibraryIndex() || (active && containsPrivateCredential(expected, m_apiKey))
+        || !m_knowledge.setMemoryEntryActive(id.toLongLong(), expected, active))
+        return false;
+    emit knowledgeChanged();
+    return true;
+}
+
+bool StudyCompanion::restoreLearningMemory(const QString &id, const QString &expected, const QString &version)
+{
+    if (m_dataMigrationThread || m_dataRestorePending || rebuildingLibraryIndex())
+        return false;
+    const auto versions = m_knowledge.memoryVersions(id.toLongLong());
+    for (const auto &record : versions) {
+        const auto item = record.toMap();
+        if (item.value(QStringLiteral("id")).toString() != version)
+            continue;
+        if (containsPrivateCredential(item.value(QStringLiteral("content")).toString(), m_apiKey)
+            || !m_knowledge.restoreMemoryVersion(id.toLongLong(), expected, version.toLongLong()))
+            return false;
+        emit knowledgeChanged();
+        return true;
+    }
+    return false;
+}
+
+bool StudyCompanion::deleteLearningMemory(const QString &id, const QString &expected)
+{
+    if (m_dataMigrationThread || m_dataRestorePending || rebuildingLibraryIndex()
+        || !m_knowledge.deleteMemoryEntry(id.toLongLong(), expected))
+        return false;
+    emit knowledgeChanged();
+    return true;
+}
+
+bool StudyCompanion::exportMemories(const QUrl &destination)
+{
+    const auto path = destination.toLocalFile();
+    if (!destination.isLocalFile() || QFileInfo(path).suffix().compare(QStringLiteral("json"), Qt::CaseInsensitive) != 0
+        || exportingMemories() || !m_knowledge.ready() || m_dataMigrationThread || m_dataRestorePending)
+        return false;
+    const auto saved = std::make_shared<bool>(false);
+    auto *worker = QThread::create([saved, path, database = m_knowledgePath, character = m_characterId, preferences = memories()] {
+        KnowledgeStore store;
+        QSaveFile file(path);
+        *saved = store.open(database, true) && file.open(QIODevice::WriteOnly)
+            && store.writeMemoryExport(file, character, preferences)
+            && !QThread::currentThread()->isInterruptionRequested() && file.commit();
+    });
+    m_memoryExportThread = worker;
+    connect(worker, &QThread::finished, this, [this, worker, saved] {
+        m_memoryExportThread = nullptr;
+        worker->deleteLater();
+        emit memoryExportChanged();
+        emit memoryExportFinished(*saved, *saved ? tr("记忆已导出。") : tr("记忆导出失败，请检查保存目录后重试。"));
+    });
+    emit memoryExportChanged();
+    worker->start();
+    return true;
 }
 
 void StudyCompanion::observeLearningInteraction(const QString &input)

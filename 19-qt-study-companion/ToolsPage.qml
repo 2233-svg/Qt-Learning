@@ -13,6 +13,7 @@ Flickable {
     signal clearChatRequested(Item trigger)
     signal taskSubmitted()
     property string confirmationTitle: ""
+    property string preferenceNotice: ""
     property var confirmedAction
 
     function confirm(title, trigger, action) {
@@ -28,6 +29,26 @@ Flickable {
         destructive: true
         onAccepted: if (root.confirmedAction) root.confirmedAction()
         onClosed: root.confirmedAction = null
+    }
+
+    PaperDialog {
+        id: editPreference
+        property string character: ""
+        property int index: -1
+        property string previous: ""
+        title: qsTr("编辑角色对话偏好")
+        acceptLabel: qsTr("保存")
+        implicitHeight: 205
+        contentItem: PaperField {
+            id: rolePreferenceInput
+            maximumLength: 220
+            Accessible.name: qsTr("角色对话偏好")
+        }
+        onAccepted: {
+            const replacement = rolePreferenceInput.text.trim()
+            root.preferenceNotice = replacement && root.companion.updateRolePreference(character, index, previous, replacement)
+                ? "" : qsTr("未保存。请检查偏好是否为空、重复、包含凭据或已经变更。")
+        }
     }
 
     objectName: "toolsPage"
@@ -453,7 +474,7 @@ Flickable {
                     Text {
                         id: memoryHeading
                         width: parent.width - clearMemoryButton.width - parent.spacing
-                        text: "角色对话偏好"
+                        text: qsTr("%1的对话偏好").arg(root.companion.characterName)
                         color: Theme.ink
                         font.pixelSize: Theme.sectionSize
                         font.weight: Font.DemiBold
@@ -465,8 +486,13 @@ Flickable {
                         quiet: true
                         visible: root.companion.memories.length > 0
                         text: "全部清空"
-                        onClicked: root.confirm("清空当前角色的对话偏好？", clearMemoryButton,
-                                                function() { root.companion.clearMemories() })
+                        onClicked: {
+                            const character = root.companion.characterId
+                            root.confirm(qsTr("清空当前角色的对话偏好？"), clearMemoryButton, function() {
+                                if (root.companion.characterId === character)
+                                    root.companion.clearMemories()
+                            })
+                        }
                     }
                 }
 
@@ -504,6 +530,13 @@ Flickable {
                     }
                 }
 
+                PaperNotice {
+                    width: parent.width
+                    visible: root.preferenceNotice.length > 0
+                    text: root.preferenceNotice
+                    stateName: "error"
+                }
+
                 Text {
                     width: parent.width
                     visible: root.companion.memories.length === 0
@@ -529,7 +562,7 @@ Flickable {
                             required property var modelData
 
                             width: memoriesColumn.width
-                            height: memoryText.implicitHeight + 18
+                            height: Math.max(memoryText.implicitHeight + 18, preferenceActions.height + 8)
                             radius: Theme.radiusSmall
                             color: Theme.paper
                             border.color: Theme.edge
@@ -538,7 +571,7 @@ Flickable {
                                 id: memoryText
                                 x: 9
                                 y: 9
-                                width: parent.width - removeMemoryButton.width - 26
+                                width: Math.max(0, parent.width - preferenceActions.width - 26)
                                 text: String(memoryRow.modelData)
                                 textFormat: Text.PlainText
                                 color: Theme.ink
@@ -546,17 +579,41 @@ Flickable {
                                 wrapMode: Text.Wrap
                             }
 
-                            PaperButton {
-                                id: removeMemoryButton
-                                width: 52
-                                height: 28
+                            Row {
+                                id: preferenceActions
                                 anchors.right: parent.right
                                 anchors.rightMargin: 8
                                 anchors.verticalCenter: parent.verticalCenter
-                                compact: true
-                                quiet: true
-                                text: "删除"
-                                onClicked: root.companion.removeMemory(memoryRow.index)
+                                spacing: Theme.space4
+                                PaperButton {
+                                    id: editPreferenceButton
+                                    text: qsTr("编辑")
+                                    compact: true
+                                    quiet: true
+                                    onClicked: {
+                                        editPreference.character = root.companion.characterId
+                                        editPreference.index = memoryRow.index
+                                        editPreference.previous = String(memoryRow.modelData)
+                                        editPreference.returnFocus = editPreferenceButton
+                                        rolePreferenceInput.text = editPreference.previous
+                                        editPreference.open()
+                                    }
+                                }
+                                PaperButton {
+                                    id: removePreference
+                                    text: qsTr("删除")
+                                    compact: true
+                                    quiet: true
+                                    onClicked: {
+                                        const character = root.companion.characterId
+                                        const index = memoryRow.index
+                                        const previous = String(memoryRow.modelData)
+                                        root.confirm(qsTr("删除这条角色对话偏好？"), removePreference, function() {
+                                            root.preferenceNotice = root.companion.updateRolePreference(character, index, previous, "")
+                                                ? "" : qsTr("这条偏好已变更，请刷新后重试。")
+                                        })
+                                    }
+                                }
                             }
                         }
                     }

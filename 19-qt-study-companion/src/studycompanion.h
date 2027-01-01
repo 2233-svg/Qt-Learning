@@ -113,6 +113,7 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString agentWorkspace READ agentWorkspace NOTIFY agentChanged)
     Q_PROPERTY(QString chatDatabasePath READ chatDatabasePath CONSTANT)
     Q_PROPERTY(QVariantList memories READ memories NOTIFY memoriesChanged)
+    Q_PROPERTY(bool exportingMemories READ exportingMemories NOTIFY memoryExportChanged)
     Q_PROPERTY(bool knowledgeReady READ knowledgeReady NOTIFY knowledgeChanged)
     Q_PROPERTY(QString knowledgeAnalysisTopic READ knowledgeAnalysisTopic NOTIFY knowledgeAnalysisChanged)
     Q_PROPERTY(bool importingDocuments READ importingDocuments NOTIFY documentImportChanged)
@@ -383,6 +384,16 @@ public:
     Q_INVOKABLE void clearAgentEvents();
     Q_INVOKABLE bool addMemory(const QString &text);
     Q_INVOKABLE bool removeMemory(int index);
+    Q_INVOKABLE bool updateRolePreference(const QString &character, int index, const QString &expected, const QString &replacement);
+    Q_INVOKABLE QVariantList learningMemories(const QString &layer, const QString &filter, int state, int offset) const;
+    Q_INVOKABLE QVariantList learningMemoryVersions(const QString &id) const;
+    Q_INVOKABLE QVariantList learningMemoryEvents(int offset) const;
+    Q_INVOKABLE bool editLearningMemory(const QString &id, const QString &expected, const QString &replacement);
+    Q_INVOKABLE bool setLearningMemoryActive(const QString &id, const QString &expected, bool active);
+    Q_INVOKABLE bool restoreLearningMemory(const QString &id, const QString &expected, const QString &version);
+    Q_INVOKABLE bool deleteLearningMemory(const QString &id, const QString &expected);
+    Q_INVOKABLE bool exportMemories(const QUrl &destination);
+    bool exportingMemories() const { return m_memoryExportThread != nullptr; }
     Q_INVOKABLE void clearMemories();
     Q_INVOKABLE void prepareCharacterVoiceTraining();
     Q_INVOKABLE bool launchVoiceTrainer();
@@ -428,6 +439,8 @@ signals:
     void agentChanged();
     void reasoningChanged();
     void memoriesChanged();
+    void memoryExportChanged();
+    void memoryExportFinished(bool succeeded, const QString &message);
     void transcriptionReady(const QString &text);
     void replyReceived(const QString &text, const QString &tone, int durationMs);
     void replyFailed();
@@ -561,6 +574,7 @@ private:
     QString m_documentReviewSaveError;
     QThread *m_documentPreviewThread = nullptr;
     QThread *m_libraryIndexThread = nullptr;
+    QThread *m_memoryExportThread = nullptr;
     QVariantMap m_documentPreview;
     void startPdfPreview(const QString &id, int page, const QString &path, const QString &hash, bool retry);
     QString m_documentPreviewKey;

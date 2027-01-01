@@ -1,7 +1,11 @@
 #include "knowledgestore.h"
 #include "reviewschedule.h"
 
+#include <QBuffer>
 #include <QElapsedTimer>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QTemporaryDir>
@@ -43,6 +47,7 @@ private slots:
     void excludesWeakAndTitleOnlyEvidence();
     void synchronizesFullTextIndexWithImportedSources();
     void filtersLibraryAndRebuildsIndexesWithoutLosingReferences();
+    void managesMemoryVersionsAndExportsAConsistentSnapshot();
     void conflictLookupUsesOnlyReturnedBlocks();
     void replacesOnlyAfterSuccessfulCommit();
     void deletesDocumentsWithoutReusingCitationIds();
@@ -51,6 +56,75 @@ private slots:
     void storesStudyPlanNotesAndReviewProgress();
     void searchWithLargeCollection();
 };
+
+void KnowledgeStoreTest::managesMemoryVersionsAndExportsAConsistentSnapshot()
+{
+    QTemporaryDir dir;
+    const auto path = dir.filePath(QStringLiteral("knowledge.sqlite3"));
+    KnowledgeStore store;
+    QVERIFY(store.open(path));
+    const auto structured = QStringLiteral("structured");
+    const auto fact = QStringLiteral("fact");
+    const auto original = QStringLiteral("Mutex A protects the queue.");
+    const auto retired = QStringLiteral("The old answer used mutex B.");
+    const auto source = QStringLiteral("Local lesson");
+    QVERIFY(store.remember(structured, fact, original, source, 1));
+    const auto list = store.memoryEntries(structured, source, 1, 0);
+    QCOMPARE(list.size(), 1);
+    const auto id = list.first().toMap().value(QStringLiteral("id")).toLongLong();
+    QVERIFY(!store.editMemoryEntry(id, QStringLiteral("stale"), retired));
+    QVERIFY(store.editMemoryEntry(id, original, retired));
+    QCOMPARE(store.memories(structured, fact), QStringList{retired});
+    QVERIFY(store.setMemoryEntryActive(id, retired, false));
+    QVERIFY(store.remember(structured, fact, retired, source, 2));
+    QVERIFY(store.memories(structured, fact).isEmpty());
+    QCOMPARE(store.memoryEntries(structured, {}, 0, 0).size(), 1);
+    const auto versions = store.memoryVersions(id);
+    QCOMPARE(versions.size(), 2);
+    const auto first = versions.last().toMap().value(QStringLiteral("id")).toLongLong();
+    QVERIFY(store.restoreMemoryVersion(id, retired, first));
+    QCOMPARE(store.memories(structured, fact), QStringList{original});
+
+    const auto relation = QStringLiteral("relation");
+    const auto tone = QStringLiteral("tone");
+    const auto shortReplies = QStringLiteral("Keep answers brief.");
+    const auto detailedReplies = QStringLiteral("Explain the details.");
+    QCOMPARE(store.proposeRelationship(tone, shortReplies, source, true), RelationshipResult::Saved);
+    const auto old = store.memoryEntries(relation, {}, 1, 0).first().toMap().value(QStringLiteral("id")).toLongLong();
+    QCOMPARE(store.proposeRelationship(tone, detailedReplies, source, true), RelationshipResult::NeedsConfirmation);
+    const auto proposal = store.relationshipChanges().first().toMap().value(QStringLiteral("id")).toLongLong();
+    QVERIFY(store.resolveRelationship(proposal, true));
+    QCOMPARE(store.memories(relation, tone), QStringList{detailedReplies});
+    const auto archived = store.memoryVersions(old).first().toMap().value(QStringLiteral("id")).toLongLong();
+    QVERIFY(!store.restoreMemoryVersion(id, original, archived));
+    QVERIFY(store.restoreMemoryVersion(old, shortReplies, archived));
+    QCOMPARE(store.memories(relation, tone), QStringList{shortReplies});
+    QCOMPARE(store.memoryEntries(relation, {}, 0, 0).size(), 1);
+
+    QVERIFY(store.logEvent(QStringLiteral("focus"), QStringLiteral("Completed a focus session.")));
+    QVERIFY(store.logEvent(QStringLiteral("library_delete"), QStringLiteral("Library trace")));
+    QCOMPARE(store.memoryEvents(0).size(), 2);
+    QCOMPARE(store.memoryEvents(0).first().toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("focus"));
+    QVERIFY(store.deleteMemoryEntry(id, original));
+    QVERIFY(store.memoryVersions(id).isEmpty());
+    QVERIFY(store.remember(structured, fact, QStringLiteral("A semaphore counts permits."), source, 1));
+    QVERIFY(store.memoryEntries(structured, {}, 1, 0).first().toMap().value(QStringLiteral("id")).toLongLong() > id);
+    QVERIFY(store.open(path));
+    QCOMPARE(store.memories(relation, tone), QStringList{shortReplies});
+
+    KnowledgeStore reader;
+    QVERIFY(reader.open(path, true));
+    QBuffer buffer;
+    QVERIFY(buffer.open(QIODevice::WriteOnly));
+    QVERIFY(reader.writeMemoryExport(buffer, QStringLiteral("fixture-role"), {QStringLiteral("Use examples.")}));
+    const auto archive = QJsonDocument::fromJson(buffer.data()).object();
+    QCOMPARE(archive.value(QStringLiteral("events")).toArray().size(), 2);
+    QCOMPARE(archive.value(QStringLiteral("memories")).toArray().size(), 3);
+    QCOMPARE(archive.value(QStringLiteral("overview")).toObject().value(QStringLiteral("character")).toString(), QStringLiteral("fixture-role"));
+    QVERIFY(!buffer.data().contains(original.toUtf8()));
+    QVERIFY(!buffer.data().contains(retired.toUtf8()));
+    QVERIFY(!buffer.data().contains("Library trace"));
+}
 
 void KnowledgeStoreTest::storesStudyPlanNotesAndReviewProgress()
 {

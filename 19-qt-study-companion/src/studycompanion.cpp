@@ -1766,6 +1766,28 @@ bool StudyCompanion::removeMemory(int index)
     return true;
 }
 
+bool StudyCompanion::updateRolePreference(const QString &character, int index, const QString &expected,
+                                           const QString &replacement)
+{
+    if (character != m_characterId || m_dataMigrationThread || m_dataRestorePending)
+        return false;
+    QStringList entries = m_settings.value(memoryKey(character)).toStringList();
+    if (index < 0 || index >= entries.size() || entries.at(index) != expected)
+        return false;
+    if (replacement.isEmpty())
+        return removeMemory(index);
+    const auto content = replacement.simplified();
+    if (content == expected)
+        return true;
+    if (content.isEmpty() || content.size() > 220 || entries.contains(content) || containsCredentialText(content)
+        || (m_apiKey.size() >= 8 && content.contains(m_apiKey)))
+        return false;
+    entries[index] = content;
+    m_settings.setValue(memoryKey(character), entries);
+    emit memoriesChanged();
+    return true;
+}
+
 void StudyCompanion::clearMemories()
 {
     if (m_settings.value(memoryKey(m_characterId)).toStringList().isEmpty())

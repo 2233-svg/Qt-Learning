@@ -6,8 +6,10 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QHash>
+#include <QIODevice>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QSet>
 #include <QSqlQuery>
@@ -24,6 +26,24 @@ namespace
 QString now()
 {
     return QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+}
+
+const QString memoryColumns = QStringLiteral("SELECT id,layer,kind,content,source,confidence,active,updated FROM memories ");
+const QString memoryEventQuery = QStringLiteral("SELECT id,kind,detail,created FROM events WHERE kind IN "
+    "('focus','quiz','correction','preference','project','quiet','accept','decline') ORDER BY id DESC");
+
+QVariantMap memoryEntry(const QSqlQuery &query)
+{
+    return {{QStringLiteral("id"), QString::number(query.value(0).toLongLong())}, {QStringLiteral("layer"), query.value(1)},
+        {QStringLiteral("kind"), query.value(2)}, {QStringLiteral("content"), query.value(3)},
+        {QStringLiteral("source"), query.value(4)}, {QStringLiteral("confidence"), query.value(5)},
+        {QStringLiteral("active"), query.value(6).toBool()}, {QStringLiteral("updated"), query.value(7)}};
+}
+
+QVariantMap memoryEvent(const QSqlQuery &query)
+{
+    return {{QStringLiteral("id"), QString::number(query.value(0).toLongLong())}, {QStringLiteral("kind"), query.value(1)},
+        {QStringLiteral("content"), query.value(2)}, {QStringLiteral("created"), query.value(3)}};
 }
 
 QString digest(const QString &text)
@@ -354,7 +374,12 @@ bool KnowledgeStore::open(const QString &path, bool readOnly)
         QStringLiteral("CREATE INDEX IF NOT EXISTS conflicts_preferred ON conflicts(preferred)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY,layer TEXT,kind TEXT,"
                        "content TEXT,source TEXT,confidence INTEGER,seen INTEGER DEFAULT 1,created TEXT,"
-                       "updated TEXT,active INTEGER DEFAULT 1,UNIQUE(layer,kind,content))"),
+                       "updated TEXT,active INTEGER DEFAULT 1,manual_hold INTEGER NOT NULL DEFAULT 0,UNIQUE(layer,kind,content))"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS memories_layer_updated ON memories(layer,updated DESC,id DESC)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS memory_versions(id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                       "memory_id INTEGER NOT NULL REFERENCES memories,content TEXT NOT NULL,active INTEGER NOT NULL,"
+                       "manual_hold INTEGER NOT NULL,reason TEXT NOT NULL,created TEXT NOT NULL)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS memory_versions_entry ON memory_versions(memory_id,id DESC)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS patches(id INTEGER PRIMARY KEY,block_id INTEGER,delta INTEGER,reason TEXT,created TEXT)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS memory_patches(id INTEGER PRIMARY KEY,layer TEXT NOT NULL,kind TEXT NOT NULL,"
                        "previous TEXT NOT NULL,current TEXT NOT NULL,reason TEXT NOT NULL,created TEXT NOT NULL)"),
@@ -399,6 +424,11 @@ bool KnowledgeStore::open(const QString &path, bool readOnly)
     if (!columns.exec(QStringLiteral("SELECT origin FROM documents LIMIT 0"))
         && !exec(m_db, QStringLiteral("ALTER TABLE documents ADD COLUMN origin TEXT NOT NULL DEFAULT ''"))
         && !columns.exec(QStringLiteral("SELECT origin FROM documents LIMIT 0")))
+        return false;
+    columns.finish();
+    if (!columns.exec(QStringLiteral("SELECT manual_hold FROM memories LIMIT 0"))
+        && !exec(m_db, QStringLiteral("ALTER TABLE memories ADD COLUMN manual_hold INTEGER NOT NULL DEFAULT 0"))
+        && !columns.exec(QStringLiteral("SELECT manual_hold FROM memories LIMIT 0")))
         return false;
     columns.finish();
     m_ftsReady = initializeFtsIndex(m_db);
@@ -1835,7 +1865,7 @@ bool KnowledgeStore::recordAttention(const QString &topic)
                   QStringLiteral("问答主题"), 0))
         return false;
     QSqlQuery query(m_db);
-    query.prepare(QStringLiteral("SELECT seen FROM memories WHERE layer='reflection' AND kind='question_seen' AND content=?"));
+    query.prepare(QStringLiteral("SELECT seen FROM memories WHERE layer='reflection' AND kind='question_seen' AND content=? AND active=1"));
     query.addBindValue(content);
     if (!query.exec() || !query.next())
         return false;
@@ -1867,18 +1897,32 @@ bool KnowledgeStore::resolveConflict(qint64 id, bool useNew)
 }
 
 bool KnowledgeStore::remember(const QString &layer, const QString &type, const QString &text,
-                              const QString &source, int confidence)
+                              const QString &source, int confidence, bool confirmed)
 {
     const QString content = text.simplified().left(500);
     if (!m_ready || content.isEmpty() || !exec(m_db, QStringLiteral("SAVEPOINT remember_item")))
         return false;
     const QString before = memories(layer, type, 10).contains(content) ? content : QStringLiteral("");
-    const bool saved = exec(m_db, QStringLiteral(
-        "INSERT INTO memories(layer,kind,content,source,confidence,created,updated) VALUES (?,?,?,?,?,?,?) "
+    const bool versioned = !confirmed || exec(m_db, QStringLiteral(
+        "INSERT INTO memory_versions(memory_id,content,active,manual_hold,reason,created) "
+        "SELECT id,content,active,manual_hold,?,? FROM memories WHERE layer=? AND kind=? AND content=? AND active=0"),
+        {QStringLiteral("用户重新确认互动偏好"), now(), layer, type, content});
+    QSqlQuery query(m_db);
+    const bool prepared = query.prepare(QStringLiteral(
+        "INSERT INTO memories(id,layer,kind,content,source,confidence,created,updated) VALUES ("
+        "max(coalesce((SELECT max(id) FROM memories),0),"
+        "coalesce((SELECT cast(value AS INTEGER) FROM state WHERE key='deletedMemoryId'),0))+1,?,?,?,?,?,?,?) "
         "ON CONFLICT(layer,kind,content) DO UPDATE SET seen=seen+1,updated=excluded.updated,"
-        "confidence=max(confidence,excluded.confidence),active=1"),
-        {layer, type, content, source, qBound(-2, confidence, 2), now(), now()})
-        && (type == QStringLiteral("question_seen") || addMemoryPatch(layer, type, before, content, source));
+        "confidence=max(confidence,excluded.confidence),active=1,manual_hold=0 WHERE manual_hold=0 OR ?"));
+    if (prepared) {
+        for (const auto &value : QVariantList{layer, type, content, source, qBound(-2, confidence, 2), now(), now(), confirmed})
+            query.addBindValue(value);
+    }
+    const bool written = versioned && prepared && query.exec();
+    const bool changed = written && query.numRowsAffected() > 0;
+    query.finish();
+    const bool saved = written && (!changed || type == QStringLiteral("question_seen")
+        || addMemoryPatch(layer, type, before, content, source));
     if (!saved)
         exec(m_db, QStringLiteral("ROLLBACK TO remember_item"));
     return exec(m_db, QStringLiteral("RELEASE remember_item")) && saved;
@@ -1902,7 +1946,7 @@ RelationshipResult KnowledgeStore::proposeRelationship(const QString &kind, cons
     if (existing.value(0).compare(content, Qt::CaseInsensitive) == 0)
         return RelationshipResult::AlreadyKnown;
     if (existing.isEmpty() && explicitPreference) {
-        return remember(QStringLiteral("relation"), kind, content, source, 2)
+        return remember(QStringLiteral("relation"), kind, content, source, 2, true)
             ? RelationshipResult::Saved : RelationshipResult::Unavailable;
     }
     QSqlQuery prior(m_db);
@@ -1998,9 +2042,9 @@ bool KnowledgeStore::resolveRelationship(qint64 id, bool accept)
     bool ok = exec(m_db, QStringLiteral("UPDATE relationship_changes SET resolved=?,accepted=? WHERE id=? AND resolved IS NULL"),
                    {now(), accept ? 1 : 0, id});
     if (ok && (accept || review)) {
-        ok = exec(m_db, QStringLiteral("UPDATE memories SET active=0 WHERE layer='relation' AND kind=?"), {kind});
+        ok = archiveRelationshipEntries(kind);
         if (ok && accept)
-            ok = remember(QStringLiteral("relation"), kind, proposed, reason, 2);
+            ok = remember(QStringLiteral("relation"), kind, proposed, reason, 2, true);
         if (ok)
             ok = exec(m_db, QStringLiteral("UPDATE relationship_changes SET resolved=?,accepted=0 "
                 "WHERE kind=? AND resolved IS NULL"), {now(), kind});
@@ -2010,6 +2054,15 @@ bool KnowledgeStore::resolveRelationship(qint64 id, bool accept)
         return true;
     m_db.rollback();
     return false;
+}
+
+bool KnowledgeStore::archiveRelationshipEntries(const QString &kind, qint64 except)
+{
+    return exec(m_db, QStringLiteral("INSERT INTO memory_versions(memory_id,content,active,manual_hold,reason,created) "
+        "SELECT id,content,active,manual_hold,?,? FROM memories WHERE layer='relation' AND kind=? AND active=1 AND id!=?"),
+        {QStringLiteral("归档旧互动偏好"), now(), kind, except})
+        && exec(m_db, QStringLiteral("UPDATE memories SET active=0 WHERE layer='relation' AND kind=? AND active=1 AND id!=?"),
+            {kind, except});
 }
 
 bool KnowledgeStore::offerInteraction(const QString &kind, const QString &context, int cooldownHours)
@@ -2090,6 +2143,207 @@ QStringList KnowledgeStore::memories(const QString &layer, const QString &type, 
             result.append(query.value(0).toString());
     }
     return result;
+}
+
+QVariantList KnowledgeStore::memoryEntries(const QString &layer, const QString &filter, int state, int offset) const
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || !query.prepare(memoryColumns + QStringLiteral("WHERE layer=? AND (?=-1 OR active=?) "
+        "AND instr(lower(coalesce(content,'') || ' ' || coalesce(source,'')),lower(?))>0 "
+        "ORDER BY updated DESC,id DESC LIMIT 21 OFFSET ?")))
+        return {};
+    const QString term = filter.trimmed().left(220);
+    for (const auto &value : QVariantList{layer, state, state, term.isEmpty() ? QStringLiteral("") : term, qMax(0, offset)})
+        query.addBindValue(value);
+    QVariantList result;
+    if (query.exec()) {
+        while (query.next())
+            result.append(memoryEntry(query));
+    }
+    return result;
+}
+
+QVariantList KnowledgeStore::memoryVersions(qint64 id) const
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || !query.prepare(QStringLiteral("SELECT id,content,active,reason,created FROM memory_versions "
+        "WHERE memory_id=? ORDER BY id DESC LIMIT 20")))
+        return {};
+    query.addBindValue(id);
+    QVariantList result;
+    if (query.exec()) {
+        while (query.next()) {
+            result.append(QVariantMap{{QStringLiteral("id"), QString::number(query.value(0).toLongLong())},
+                {QStringLiteral("content"), query.value(1)}, {QStringLiteral("active"), query.value(2).toBool()},
+                {QStringLiteral("reason"), query.value(3)}, {QStringLiteral("created"), query.value(4)}});
+        }
+    }
+    return result;
+}
+
+QVariantList KnowledgeStore::memoryEvents(int offset) const
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || !query.prepare(memoryEventQuery + QStringLiteral(" LIMIT 21 OFFSET ?")))
+        return {};
+    query.addBindValue(qMax(0, offset));
+    QVariantList result;
+    if (query.exec()) {
+        while (query.next())
+            result.append(memoryEvent(query));
+    }
+    return result;
+}
+
+bool KnowledgeStore::editMemoryEntry(qint64 id, const QString &expected, const QString &replacement)
+{
+    if (replacement.simplified().isEmpty())
+        return false;
+    return changeMemoryEntry(id, expected, replacement, std::nullopt, false, QStringLiteral("用户编辑记忆"));
+}
+
+bool KnowledgeStore::setMemoryEntryActive(qint64 id, const QString &expected, bool active)
+{
+    return changeMemoryEntry(id, expected, {}, active, !active,
+        active ? QStringLiteral("用户启用记忆") : QStringLiteral("用户停用记忆"));
+}
+
+bool KnowledgeStore::restoreMemoryVersion(qint64 id, const QString &expected, qint64 version)
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || !query.prepare(QStringLiteral("SELECT content,active,manual_hold FROM memory_versions WHERE memory_id=? AND id=?")))
+        return false;
+    query.addBindValue(id);
+    query.addBindValue(version);
+    if (!query.exec() || !query.next())
+        return false;
+    const QString content = query.value(0).toString();
+    const bool active = query.value(1).toBool();
+    const bool hold = query.value(2).toBool();
+    query.finish();
+    return changeMemoryEntry(id, expected, content, active, hold, QStringLiteral("用户恢复旧版本"));
+}
+
+bool KnowledgeStore::changeMemoryEntry(qint64 id, const QString &expected, const QString &replacement,
+                                       std::optional<bool> active, bool hold, const QString &reason)
+{
+    if (!m_ready || id <= 0 || !m_db.transaction())
+        return false;
+    const auto change = [&] {
+        QSqlQuery query(m_db);
+        if (!query.prepare(QStringLiteral("SELECT layer,kind,content,active,manual_hold FROM memories WHERE id=? AND content=?")))
+            return false;
+        query.addBindValue(id);
+        query.addBindValue(expected);
+        if (!query.exec() || !query.next())
+            return false;
+        const QString layer = query.value(0).toString();
+        const QString kind = query.value(1).toString();
+        const QString old = query.value(2).toString();
+        const bool wasActive = query.value(3).toBool();
+        const bool wasHeld = query.value(4).toBool();
+        query.finish();
+        const QString content = replacement.isNull() ? old : replacement.simplified();
+        const bool enabled = active.value_or(wasActive);
+        const bool held = active.has_value() ? hold : wasHeld;
+        if (content.isEmpty() || content.size() > 500)
+            return false;
+        if (content == old && enabled == wasActive && held == wasHeld)
+            return true;
+        const QString time = now();
+        if (!exec(m_db, QStringLiteral("INSERT INTO memory_versions(memory_id,content,active,manual_hold,reason,created) "
+            "VALUES(?,?,?,?,?,?)"), {id, old, wasActive, wasHeld, reason, time}))
+            return false;
+        if (layer == QStringLiteral("relation")) {
+            if (enabled && !archiveRelationshipEntries(kind, id))
+                return false;
+            if ((wasActive || enabled) && !exec(m_db, QStringLiteral("UPDATE relationship_changes SET resolved=?,accepted=0 "
+                "WHERE kind=? AND resolved IS NULL"), {time, kind}))
+                return false;
+        }
+        return exec(m_db, QStringLiteral("UPDATE memories SET content=?,active=?,manual_hold=?,updated=? WHERE id=?"),
+            {content, enabled, held, time, id}) && addMemoryPatch(layer, kind, old, enabled ? content : QString(), reason);
+    };
+    if (change() && m_db.commit())
+        return true;
+    m_db.rollback();
+    return false;
+}
+
+bool KnowledgeStore::deleteMemoryEntry(qint64 id, const QString &expected)
+{
+    if (!m_ready || id <= 0 || !m_db.transaction())
+        return false;
+    const auto remove = [&] {
+        QSqlQuery query(m_db);
+        if (!query.prepare(QStringLiteral("SELECT layer,kind,active FROM memories WHERE id=? AND content=?")))
+            return false;
+        query.addBindValue(id);
+        query.addBindValue(expected);
+        if (!query.exec() || !query.next())
+            return false;
+        const QString layer = query.value(0).toString();
+        const QString kind = query.value(1).toString();
+        const bool wasActive = query.value(2).toBool();
+        query.finish();
+        const QString versions = QStringLiteral("WITH removed AS (SELECT content FROM memory_versions WHERE memory_id=? UNION SELECT ?) ");
+        if (!exec(m_db, versions + QStringLiteral("DELETE FROM memory_patches WHERE layer=? AND kind=? AND "
+            "(previous IN (SELECT content FROM removed) OR current IN (SELECT content FROM removed))"), {id, expected, layer, kind}))
+            return false;
+        if (layer == QStringLiteral("relation")) {
+            if (!exec(m_db, versions + QStringLiteral("DELETE FROM relationship_changes WHERE kind=? AND "
+                "(previous IN (SELECT content FROM removed) OR proposed IN (SELECT content FROM removed))"), {id, expected, kind}))
+                return false;
+            if (wasActive && !exec(m_db, QStringLiteral("UPDATE relationship_changes SET resolved=?,accepted=0 "
+                "WHERE kind=? AND resolved IS NULL"), {now(), kind}))
+                return false;
+        }
+        return exec(m_db, QStringLiteral("INSERT INTO state(key,value) VALUES('deletedMemoryId',?) "
+            "ON CONFLICT(key) DO UPDATE SET value=max(cast(state.value AS INTEGER),cast(excluded.value AS INTEGER))"), {id})
+            && exec(m_db, QStringLiteral("DELETE FROM memory_versions WHERE memory_id=?"), {id})
+            && exec(m_db, QStringLiteral("DELETE FROM memories WHERE id=?"), {id});
+    };
+    if (remove() && m_db.commit())
+        return true;
+    m_db.rollback();
+    return false;
+}
+
+bool KnowledgeStore::writeMemoryExport(QIODevice &file, const QString &character, const QVariantList &preferences) const
+{
+    QSqlDatabase database = m_db;
+    if (!m_ready || !database.transaction())
+        return false;
+    const auto write = [&file](const QByteArray &data) { return file.write(data) == data.size(); };
+    const auto writeArray = [&](const QByteArray &key, const QString &sql, auto convert) {
+        QSqlQuery query(database);
+        query.setForwardOnly(true);
+        if (!query.exec(sql) || !write(",\n\"" + key + "\":["))
+            return false;
+        bool first = true;
+        while (query.next()) {
+            if (QThread::currentThread()->isInterruptionRequested()
+                || (!first && !write(",")) || !write(QJsonDocument(QJsonObject::fromVariantMap(convert(query))).toJson(QJsonDocument::Compact)))
+                return false;
+            first = false;
+        }
+        return !query.lastError().isValid() && write("]");
+    };
+    const QJsonObject overview{{QStringLiteral("character"), character},
+        {QStringLiteral("characterPreferences"), QJsonArray::fromVariantList(preferences)},
+        {QStringLiteral("growth"), QJsonObject::fromVariantMap(growth())}};
+    const bool written = write("{\n\"version\":1,\n\"overview\":") && write(QJsonDocument(overview).toJson(QJsonDocument::Compact))
+        && writeArray("memories", memoryColumns + QStringLiteral("ORDER BY id"), memoryEntry)
+        && writeArray("events", memoryEventQuery, memoryEvent)
+        && writeArray("versions", QStringLiteral("SELECT v.id,v.memory_id,v.content,v.active,v.reason,v.created "
+            "FROM memory_versions v JOIN memories m ON m.id=v.memory_id ORDER BY v.id"), [](const QSqlQuery &query) {
+                return QVariantMap{{QStringLiteral("id"), QString::number(query.value(0).toLongLong())},
+                    {QStringLiteral("memoryId"), QString::number(query.value(1).toLongLong())},
+                    {QStringLiteral("content"), query.value(2)}, {QStringLiteral("active"), query.value(3).toBool()},
+                    {QStringLiteral("reason"), query.value(4)}, {QStringLiteral("created"), query.value(5)}};
+            }) && write("\n}\n");
+    database.rollback();
+    return written;
 }
 
 bool KnowledgeStore::logEvent(const QString &kind, const QString &detail)

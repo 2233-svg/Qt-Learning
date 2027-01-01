@@ -9,6 +9,8 @@
 #include <QVector>
 #include <optional>
 
+class QIODevice;
+
 struct KnowledgeBlock {
     qint64 id = 0;
     QString document;
@@ -116,8 +118,16 @@ public:
     bool correct(const QString &question, const QString &answer, const QList<KnowledgeBlock> &blocks);
     bool reinforce(const QList<KnowledgeBlock> &blocks, const QString &source);
     bool remember(const QString &layer, const QString &type, const QString &text,
-                  const QString &source, int confidence);
+                  const QString &source, int confidence, bool confirmed = false);
     QStringList memories(const QString &layer, const QString &type = {}, int limit = 6) const;
+    QVariantList memoryEntries(const QString &layer, const QString &filter, int state, int offset) const;
+    QVariantList memoryVersions(qint64 id) const;
+    QVariantList memoryEvents(int offset) const;
+    bool editMemoryEntry(qint64 id, const QString &expected, const QString &replacement);
+    bool setMemoryEntryActive(qint64 id, const QString &expected, bool active);
+    bool restoreMemoryVersion(qint64 id, const QString &expected, qint64 version);
+    bool deleteMemoryEntry(qint64 id, const QString &expected);
+    bool writeMemoryExport(QIODevice &file, const QString &character, const QVariantList &preferences) const;
     bool logEvent(const QString &kind, const QString &detail);
     bool adjustConfidence(qint64 block, int delta, const QString &reason);
     void markUsed(const QList<KnowledgeBlock> &blocks);
@@ -138,6 +148,9 @@ private:
                                  const QString &origin = {});
     bool addMemoryPatch(const QString &layer, const QString &type, const QString &before,
                         const QString &after, const QString &reason);
+    bool changeMemoryEntry(qint64 id, const QString &expected, const QString &replacement,
+                           std::optional<bool> active, bool hold, const QString &reason);
+    bool archiveRelationshipEntries(const QString &kind, qint64 except = 0);
     QSqlDatabase m_db;
     QString m_connection;
     bool m_ready = false;
