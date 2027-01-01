@@ -18,7 +18,6 @@ Window {
     property int alphaRevision: 0
     readonly property bool searchingKnowledge: companion.knowledgeQueryPending
     readonly property bool agentActive: companion.agentBusy
-    readonly property int pendingCount: companion.knowledgeConflicts.length + companion.relationshipChanges.length
     onSearchingKnowledgeChanged: if (searchingKnowledge && companion.mayInterrupt()) character.react("inspect")
     onAgentActiveChanged: if (agentActive && companion.mayInterrupt()) character.react("taskStart")
     readonly property var avatarActions: [
@@ -105,12 +104,6 @@ Window {
         panel.y = area.y + Math.max(0, Math.round((area.height - panel.height) / 2))
     }
 
-    function countdown(seconds) {
-        const minutes = Math.floor(seconds / 60)
-        const rest = seconds % 60
-        return String(minutes).padStart(2, "0") + ":" + String(rest).padStart(2, "0")
-    }
-
     function openPanel(page, section) {
         attended = true
         placePanel(chat)
@@ -130,10 +123,15 @@ Window {
         switch (target) {
         case "knowledge": placePanel(chat); chat.showKnowledgeEvidence(); break
         case "knowledge-library": placePanel(chat); chat.showKnowledgeLibrary(); break
+        case "knowledge-import": placePanel(chat); chat.showKnowledgeImport(); break
+        case "knowledge-keywords": placePanel(chat); chat.showKnowledgeKeywords(); break
+        case "memory": placePanel(chat); chat.showKnowledgeMemory(); break
         case "confirm": placePanel(chat); chat.showKnowledgeReview(); break
         case "agent": openPanel(2); break
         case "focus": openFocus(); break
         case "voice": openPanel(4, 2); break
+        case "avatar": openPanel(4, 1); break
+        case "data": openPanel(4, 3); break
         case "chat-reasoning": openPanel(0); chat.showReplyReasoning(); break
         default: openPanel(0); break
         }
@@ -271,9 +269,12 @@ Window {
         function onAvatarImportFailed(message) { chat.showAvatarError(message) }
     }
 
+    WorkspaceStatus { id: workspace; companion: pet.companion }
+
     ReplyBubble {
         anchorWindow: pet
         companion: pet.companion
+        workspaceStatus: workspace
         suspended: pointer.dragging || pet.menuVisible
         panelVisible: chat.visible
         onOpenRequested: target => pet.openFeedback(target)
@@ -371,6 +372,9 @@ Window {
         color: pointer.containsMouse ? "#35435F" : Theme.ink
         border.color: "#5C6474"
         Behavior on color { enabled: !pet.reducedMotion; ColorAnimation { duration: 140 } }
+        Accessible.role: Accessible.Button
+        Accessible.name: label.text
+        Accessible.onPressAction: if (workspace.current.target) pet.openFeedback(workspace.current.target)
 
         Row {
             anchors.centerIn: parent
@@ -380,22 +384,13 @@ Window {
                 width: 6
                 height: 6
                 radius: 3
-                color: Theme.gold
+                color: workspace.current.tone === "error" ? "#F08E83"
+                    : workspace.current.tone === "busy" ? "#9DC6F4" : Theme.gold
             }
             Text {
                 id: label
                 width: Math.min(implicitWidth, badge.width - 34)
-                text: pet.companion.focusing ? "专注 · " + pet.countdown(pet.companion.remainingSeconds)
-                      : pet.companion.doNotDisturb ? "勿扰"
-                      : pet.companion.gameCompanionMode ? "游戏陪玩"
-                      : pet.companion.agentBusy ? "Agent 执行中"
-                      : pet.companion.knowledgeQueryPending ? "正在检索"
-                      : pet.companion.importingDocuments ? "正在导入资料"
-                      : pet.companion.busy ? "正在回答"
-                      : pet.pendingCount > 0 ? "有待确认项"
-                      : pet.companion.reviewPending ? "待复盘"
-                      : pet.companion.importingAvatar ? "正在导入模型"
-                      : pet.companion.avatarName
+                text: workspace.current.key === "ready" ? pet.companion.avatarName : workspace.current.title
                 color: "#FFF7E4"
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
@@ -458,6 +453,10 @@ Window {
             if (mouse.button === Qt.RightButton && !dragging) {
                 pet.openPetMenu(mouse.y)
             } else if (mouse.button === Qt.LeftButton && !moved && !longPressFired) {
+                if (workspace.current.target && badge.contains(Qt.point(mouse.x - badge.x, mouse.y - badge.y))) {
+                    pet.openFeedback(workspace.current.target)
+                    return
+                }
                 if (overHair)
                     hairReacted = true
                 pet.openChat(overHair ? "head" : "click")
@@ -539,6 +538,8 @@ Window {
     ChatWindow {
         id: chat
         companion: pet.companion
+        workspaceStatus: workspace
+        onOpenStatusRequested: target => pet.openFeedback(target)
         reducedMotion: pet.reducedMotion
         avatarSupported: character.supports3D
         avatarReady: character.avatarReady

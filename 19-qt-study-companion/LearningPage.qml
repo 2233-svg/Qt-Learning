@@ -12,6 +12,8 @@ ScrollView {
     property var idleReview: ({})
     property string answer: ""
     property var evidence: []
+    property string latestAnswer: ""
+    property var latestEvidence: []
     property int section: 0
     objectName: "learningPage"
     property string quiz: ""
@@ -55,6 +57,10 @@ ScrollView {
             root.historicalAnswer = true
             root.answer = message.text
             root.evidence = snapshot
+        } else {
+            root.historicalAnswer = false
+            root.answer = root.latestAnswer
+            root.evidence = root.latestEvidence
         }
         evidenceVisible = true
         Qt.callLater(function() {
@@ -66,7 +72,35 @@ ScrollView {
 
     function showPending() {
         sectionTabs.currentIndex = 1
+        root.contentItem.contentY = 0
         Qt.callLater(function() { sectionTabs.forceActiveFocus() })
+    }
+
+    function showImport() {
+        sectionTabs.currentIndex = 0
+        Qt.callLater(function() {
+            const flickable = root.contentItem
+            const target = importCard.mapToItem(flickable.contentItem, 0, 0)
+            flickable.contentY = Math.max(0, Math.min(target.y, flickable.contentHeight - flickable.height))
+            importButton.forceActiveFocus()
+        })
+    }
+
+    function showKeywords() {
+        sectionTabs.currentIndex = 0
+        keywordsVisible = true
+        refreshKeywordSources()
+        Qt.callLater(function() {
+            const flickable = root.contentItem
+            const target = keywordCard.mapToItem(flickable.contentItem, 0, 0)
+            flickable.contentY = Math.max(0, Math.min(target.y, flickable.contentHeight - flickable.height))
+        })
+    }
+
+    function showMemory() {
+        sectionTabs.currentIndex = 3
+        root.contentItem.contentY = 0
+        sectionTabs.forceActiveFocus()
     }
 
     function showIdleReview(review) {
@@ -166,6 +200,8 @@ ScrollView {
             root.historicalAnswer = false
             root.evidence = []
             root.answer = root.companion.askKnowledge(text)
+            root.latestAnswer = root.answer
+            root.latestEvidence = root.evidence
         }
     }
 
@@ -213,19 +249,27 @@ ScrollView {
             root.idleReview = ({})
             root.answer = ""
             root.evidence = []
+            root.latestAnswer = ""
+            root.latestEvidence = []
             root.evidenceVisible = false
             root.historicalAnswer = false
         }
         function onKnowledgeAnswerReady(answer) {
+            root.latestAnswer = answer
+            root.latestEvidence = answer === "检索已取消。" ? [] : Array.from(root.companion.knowledgeEvidence)
             if (root.historicalAnswer)
                 return
-            root.answer = answer
-            root.evidence = answer === "检索已取消。" ? [] : Array.from(root.companion.knowledgeEvidence)
+            root.answer = root.latestAnswer
+            root.evidence = root.latestEvidence
         }
         function onKnowledgeChanged() { root.refreshKeywordSources() }
         function onLibraryDocumentDeleted(id) {
             if (root.idleReview.documentId === id)
                 root.idleReview = ({})
+            if (root.latestEvidence.some(item => item.documentId === id)) {
+                root.latestAnswer = ""
+                root.latestEvidence = []
+            }
             if (!root.historicalAnswer && root.evidence.some(item => item.documentId === id)) {
                 root.answer = ""
                 root.evidence = []
@@ -525,6 +569,7 @@ ScrollView {
         }
 
         Card {
+            id: importCard
             visible: root.section === 0
             ColumnLayout {
                 width: parent.width
@@ -553,6 +598,7 @@ ScrollView {
                 }
                 RowLayout {
                     PaperButton {
+                        id: importButton
                         text: "导入文档"
                         primary: true
                         enabled: root.companion.knowledgeReady && !root.companion.busy
@@ -1590,6 +1636,7 @@ ScrollView {
         }
 
         Card {
+            id: keywordCard
             visible: root.section === 0
             ColumnLayout {
                 width: parent.width

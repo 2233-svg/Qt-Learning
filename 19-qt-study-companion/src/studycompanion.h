@@ -421,6 +421,7 @@ signals:
     void agentConfirmationRequested(const QString &request, const QString &directory, const QString &sandbox);
     void knowledgeAnswerReady(const QString &answer);
     void localTaskFeedback(const QString &kind, const QString &outcome);
+    void workspaceTaskFinished(const QString &kind, const QString &outcome, const QString &summary);
     void learningSuggestionChanged();
     void quietModeChanged();
     void settingsChanged();

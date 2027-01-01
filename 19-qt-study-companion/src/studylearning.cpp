@@ -1048,6 +1048,8 @@ bool StudyCompanion::rebuildLibraryIndex(const QString &document)
         } else {
             emit libraryIndexFinished(tr("索引重建未完成。请检查数据库是否可写，并确认当前 Qt 支持 SQLite FTS5。"));
         }
+        emit workspaceTaskFinished(QStringLiteral("index"), *rebuilt ? QStringLiteral("done") : QStringLiteral("error"),
+            *rebuilt ? tr("语义索引将继续在后台建立。") : tr("打开资料页查看失败原因。"));
         indexMoreEmbeddings();
     });
     emit libraryIndexChanged();
@@ -1319,6 +1321,7 @@ bool StudyCompanion::startDocumentImport(const QVariantList &paths, bool fromCha
         m_documentImportStatus = tr("本地知识库未就绪，本批没有写入。");
         m_documentImportPercent = -1;
         emit documentImportChanged();
+        emit workspaceTaskFinished(QStringLiteral("import"), QStringLiteral("error"), m_documentImportStatus);
         if (fromChat)
             showLocalReply(tr("学习所选文档"), m_documentImportStatus);
         return fromChat;
@@ -1326,6 +1329,7 @@ bool StudyCompanion::startDocumentImport(const QVariantList &paths, bool fromCha
     if (m_documentReviewsUnavailable && !reloadDocumentReviews()) {
         m_documentImportStatus = tr("无法读取已保存的 OCR 草稿，本次未开始导入。");
         emit documentImportChanged();
+        emit workspaceTaskFinished(QStringLiteral("import"), QStringLiteral("error"), m_documentImportStatus);
         return false;
     }
     QStringList files;
@@ -1365,10 +1369,14 @@ void StudyCompanion::startDocumentTask(
         m_documentImportThread = nullptr;
         worker->deleteLater();
         m_documentImportStatus = result->report;
-        if (!reloadDocumentReviews())
+        const bool reviewsReady = reloadDocumentReviews();
+        if (!reviewsReady)
             m_documentImportStatus += tr("\n无法读取已保存的 OCR 草稿，请重启桌宠后重试。");
         emit documentImportChanged();
         emit busyChanged();
+        const QString outcome = !reviewsReady || result->failed ? QStringLiteral("error") : result->canceled ? QStringLiteral("canceled")
+            : result->pendingReviews ? QStringLiteral("pending") : QStringLiteral("done");
+        emit workspaceTaskFinished(QStringLiteral("import"), outcome, m_documentImportStatus.section(u'\n', 0, 0));
         if (result->imported) {
             m_lastKnowledgeBlocks.clear();
             m_lastKnowledgeQuestion.clear();
@@ -1710,6 +1718,7 @@ QString StudyCompanion::searchKnowledge(const QString &question, const QList<qin
                     m_lastKnowledgeReply = false;
                     m_lastKnowledgeBlocks.clear();
                     m_lastKnowledgeQuestion.clear();
+                    emit workspaceTaskFinished(QStringLiteral("search"), QStringLiteral("error"), answer);
                 }
                 if (!fromAttachments && (!result->opened || answer.isEmpty())) {
                     replyToKnowledgeMiss(input, result->opened ? tr("本地资料没有找到足以回答的内容。") : answer);
@@ -1725,6 +1734,9 @@ QString StudyCompanion::searchKnowledge(const QString &question, const QList<qin
                     emit knowledgeChanged();
                     showLocalReply(input, answer, knowledgeEvidence());
                     emit knowledgeAnswerReady(answer);
+                    if (result->opened)
+                        emit workspaceTaskFinished(QStringLiteral("search"), QStringLiteral("done"),
+                            result->blocks.isEmpty() ? tr("本次没有匹配的原文片段。") : tr("打开知识库查看结果和出处。"));
                 }
             }
             emit busyChanged();

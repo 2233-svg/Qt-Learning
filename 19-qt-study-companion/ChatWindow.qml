@@ -8,6 +8,8 @@ import QtQuick.Window
 Window {
     id: chatWindow
     required property StudyCompanion companion
+    required property WorkspaceStatus workspaceStatus
+    signal openStatusRequested(string target)
     signal resizeAvatarRequested(int percent)
     signal previewRequested(var action)
     property bool avatarSupported: true
@@ -39,28 +41,6 @@ Window {
     property var expandedReasoning: ({})
     property int currentPage: 0
     property var selectedAttachments: []
-    readonly property string currentStatus: companion.focusPaused ? "专注已暂停" : companion.focusing ? "专注中"
-        : companion.doNotDisturb ? "勿扰"
-        : companion.importingDocuments ? "正在导入资料"
-        : companion.agentBusy ? "Agent 执行中"
-        : companion.knowledgeQueryPending ? "正在检索"
-        : companion.extractingKeywords ? "正在提炼关键词"
-        : companion.voiceListening ? "正在听写"
-        : companion.voiceSpeaking ? "正在朗读"
-        : companion.importingAvatar ? "正在导入模型"
-        : companion.voiceTrainerBusy ? "正在准备训练"
-        : companion.busy ? "正在回答"
-        : companion.replyStage === StudyCompanion.Failed ? "回复失败"
-        : companion.reviewPending ? "待复盘"
-        : companion.knowledgeConflictCount + companion.relationshipChanges.length > 0 ? "有待确认项"
-        : "就绪"
-    readonly property string currentStatusStyle: companion.focusing ? "busy"
-        : companion.doNotDisturb ? "quiet"
-        : companion.busy || companion.voiceListening || companion.voiceSpeaking
-            || companion.importingAvatar || companion.voiceTrainerBusy ? "busy"
-        : companion.replyStage === StudyCompanion.Failed ? "error"
-        : companion.reviewPending || companion.knowledgeConflictCount + companion.relationshipChanges.length > 0 ? "pending"
-        : "neutral"
 
     palette.window: Theme.paper
     palette.windowText: Theme.ink
@@ -121,7 +101,7 @@ Window {
 
     function showKnowledgeEvidence(message) {
         present(1)
-        knowledgePage.showEvidence(message, message.evidence)
+        knowledgePage.showEvidence(message, message ? message.evidence || [] : [])
     }
 
     function showKnowledgeReview() {
@@ -132,6 +112,21 @@ Window {
     function showKnowledgeLibrary() {
         present(1)
         knowledgePage.showLibrary()
+    }
+
+    function showKnowledgeImport() {
+        present(1)
+        knowledgePage.showImport()
+    }
+
+    function showKnowledgeKeywords() {
+        present(1)
+        knowledgePage.showKeywords()
+    }
+
+    function showKnowledgeMemory() {
+        present(1)
+        knowledgePage.showMemory()
     }
 
     function showIdleReview(review) {
@@ -411,10 +406,30 @@ Window {
                         }
                     }
 
-                    StatusLabel {
-                        visible: chatWindow.width >= 650
-                        text: chatWindow.currentStatus
-                        stateName: chatWindow.currentStatusStyle
+                    Button {
+                        id: workspaceActivityButton
+                        objectName: "workspaceActivityButton"
+                        visible: chatWindow.width >= 620 || enabled
+                        enabled: !!chatWindow.workspaceStatus.current.target
+                        Layout.maximumWidth: chatWindow.narrow ? 122 : 188
+                        padding: 0
+                        text: chatWindow.workspaceStatus.current.title
+                        Accessible.name: text
+                        focusPolicy: Qt.StrongFocus
+                        contentItem: StatusLabel {
+                            text: workspaceActivityButton.text
+                            stateName: chatWindow.workspaceStatus.current.tone
+                            elide: Text.ElideRight
+                        }
+                        background: Rectangle {
+                            color: "transparent"
+                            radius: Theme.radiusSmall
+                            border.width: workspaceActivityButton.visualFocus ? 2 : 0
+                            border.color: Theme.focus
+                        }
+                        ToolTip.visible: hovered && enabled
+                        ToolTip.text: chatWindow.workspaceStatus.current.detail || text
+                        onClicked: chatWindow.openStatusRequested(chatWindow.workspaceStatus.current.target)
                     }
                     PaperButton {
                         id: detailToggle

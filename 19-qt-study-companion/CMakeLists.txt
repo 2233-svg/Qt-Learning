@@ -153,6 +153,7 @@ qt_add_qml_module(StudyCompanion
         AvatarPage.qml
         RequestDetails.qml
         StatusLabel.qml
+        WorkspaceStatus.qml
 )
 if(Qt6_VERSION VERSION_GREATER_EQUAL 6.11)
     # Local builds and private data can contain many generated files from
