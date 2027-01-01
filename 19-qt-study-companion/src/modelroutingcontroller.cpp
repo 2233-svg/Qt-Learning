@@ -221,6 +221,8 @@ void StudyCompanion::sendActiveReplyRoute()
 void StudyCompanion::handleReplyFailure(const QString &reason, bool canceled)
 {
     if (canceled || m_replyRouteIndex < 0 || m_replyRouteIndex + 1 >= m_replyRoutes.size()) {
+        if (!canceled)
+            recordDiagnostic(QStringLiteral("error"), QStringLiteral("model"), reason.left(200));
         const auto attempts = m_replyRouteIndex + 1;
         m_replyRoutes.clear();
         m_replyBaseMessages = {};
@@ -234,6 +236,9 @@ void StudyCompanion::handleReplyFailure(const QString &reason, bool canceled)
             : reason, canceled);
         return;
     }
+    recordDiagnostic(QStringLiteral("warn"), QStringLiteral("model"),
+        tr("模型路由 %1 失败，尝试下一个路由：%2")
+            .arg(m_replyRoutes.at(m_replyRouteIndex).displayName, reason.left(200)));
     ++m_replyRouteIndex;
     m_inputTokens = m_contextTokenEstimate;
     m_outputTokens = 0;

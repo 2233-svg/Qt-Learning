@@ -1572,6 +1572,7 @@ Window {
                     PaperTab { text: "语音" }
                     PaperTab { text: "备份与迁移" }
                     PaperTab { text: "提示词仓库" }
+                    PaperTab { text: "诊断" }
                 }
                 StackLayout {
                     Layout.fillWidth: true
@@ -1605,6 +1606,9 @@ Window {
                         }
                     }
                     PromptLibrary {
+                        companion: chatWindow.companion
+                    }
+                    DiagnosticsPage {
                         companion: chatWindow.companion
                     }
                 }

@@ -24,6 +24,7 @@ void StudyCompanion::failDailyTool(const QString &reason)
     m_dailyRetryTool = std::exchange(m_dailyToolCommand, {});
     m_dailyRetryArgument = std::exchange(m_dailyToolArgument, {});
     const auto question = std::exchange(m_dailyToolQuestion, {});
+    recordDiagnostic(QStringLiteral("warn"), QStringLiteral("tool"), tr("日常工具失败：%1").arg(reason.left(200)));
     showLocalReply(question, reason);
     if (!m_dailyRetryTool.isEmpty())
         m_retryInput = question;

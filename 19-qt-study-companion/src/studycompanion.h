@@ -14,6 +14,7 @@
 #include "documentimport.h"
 #include "localembeddings.h"
 #include "modelrouting.h"
+#include "appdiagnostics.h"
 #include <QStringList>
 #include <QTimer>
 #include <QVariantList>
@@ -70,6 +71,16 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString relationshipStageHint READ relationshipStageHint NOTIFY relationshipChanged)
     Q_PROPERTY(int bondPoints READ bondPoints NOTIFY relationshipChanged)
     Q_PROPERTY(bool autonomousBehavior READ autonomousBehavior WRITE setAutonomousBehavior NOTIFY behaviorSettingsChanged)
+    Q_PROPERTY(QString appVersion READ appVersion CONSTANT)
+    Q_PROPERTY(QVariantList diagnosticLogs READ diagnosticLogs NOTIFY diagnosticsChanged)
+    Q_PROPERTY(QString diagnosticsStatus READ diagnosticsStatus NOTIFY diagnosticsChanged)
+    Q_PROPERTY(QString lastCrashNotice READ lastCrashNotice NOTIFY diagnosticsChanged)
+    Q_PROPERTY(QString updateStatus READ updateStatus NOTIFY updateChanged)
+    Q_PROPERTY(bool checkingForUpdates READ checkingForUpdates NOTIFY updateChanged)
+    Q_PROPERTY(bool updateAvailable READ updateAvailable NOTIFY updateChanged)
+    Q_PROPERTY(QString updateVersion READ updateVersion NOTIFY updateChanged)
+    Q_PROPERTY(QString updateUrl READ updateUrl NOTIFY updateChanged)
+    Q_PROPERTY(QString updateNotes READ updateNotes NOTIFY updateChanged)
     Q_PROPERTY(QUrl avatarRig READ avatarRig NOTIFY avatarRigChanged)
     Q_PROPERTY(bool importingAvatar READ importingAvatar NOTIFY importingAvatarChanged)
     Q_PROPERTY(bool customAvatar READ customAvatar NOTIFY avatarRigChanged)
@@ -310,6 +321,21 @@ public:
     int bondPoints() const { return m_bondPoints; }
     bool autonomousBehavior() const { return m_autonomousBehavior; }
     bool setAutonomousBehavior(bool enabled);
+    QString appVersion() const;
+    QVariantList diagnosticLogs() const;
+    QString diagnosticsStatus() const { return m_diagnosticsStatus; }
+    QString lastCrashNotice() const { return m_lastCrashNotice; }
+    QString updateStatus() const { return m_updateStatus; }
+    bool checkingForUpdates() const { return m_checkingForUpdates; }
+    bool updateAvailable() const { return m_updateAvailable; }
+    QString updateVersion() const { return m_updateVersion; }
+    QString updateUrl() const { return m_updateUrl; }
+    QString updateNotes() const { return m_updateNotes; }
+    Q_INVOKABLE void exportDiagnostics();
+    Q_INVOKABLE void clearDiagnostics();
+    Q_INVOKABLE void checkForUpdates();
+    Q_INVOKABLE void openUpdatePage();
+    void setUpdateEndpoint(const QUrl &url) { m_updateChecker.setEndpoint(url); }
     Q_INVOKABLE QString importAvatar(const QUrl &file);
     Q_INVOKABLE void restoreAvatar();
     Q_INVOKABLE void selectAvatarPreset(const QString &id);
@@ -538,6 +564,8 @@ signals:
     void relationshipChanged();
     void behaviorSettingsChanged();
     void companionSpoke(const QString &title, const QString &text, const QString &tone);
+    void diagnosticsChanged();
+    void updateChanged();
     void avatarRigChanged();
     void characterChanged();
     void importingAvatarChanged();
@@ -604,6 +632,8 @@ private:
     void refreshCompanionMood();
     void maybeAutonomousBehavior();
     void awardRelationship(int points);
+    void recordDiagnostic(const QString &level, const QString &category, const QString &message);
+    void handleUpdateCheck(const QVariantMap &result);
     void refreshLearningSuggestion();
     void loadPromptLibrary();
     bool writePromptLibrary(const QJsonArray &entries);
@@ -895,6 +925,16 @@ private:
     int m_bondPoints = 0;
     bool m_autonomousBehavior = true;
     QString m_moodKey;
+    std::unique_ptr<DiagnosticLog> m_diagnostics;
+    UpdateChecker m_updateChecker;
+    QString m_diagnosticsStatus;
+    QString m_lastCrashNotice;
+    QString m_updateStatus;
+    QString m_updateVersion;
+    QString m_updateUrl;
+    QString m_updateNotes;
+    bool m_checkingForUpdates = false;
+    bool m_updateAvailable = false;
     QDateTime m_focusDeadline;
     qint64 m_focusPausedMilliseconds = 0;
     QString m_focusGoal;

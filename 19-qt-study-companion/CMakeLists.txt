@@ -37,6 +37,9 @@ qt_add_executable(StudyCompanion WIN32
     src/studybehavior.cpp
     src/windowplacement.cpp
     src/windowplacement.h
+    src/appdiagnostics.cpp
+    src/appdiagnostics.h
+    src/studydiagnostics.cpp
     src/chatdatabasebackup.cpp
     src/chathistory.cpp
     src/datamigration.cpp
@@ -63,6 +66,7 @@ qt_add_executable(StudyCompanion WIN32
     src/studycompanion.h
 )
 target_compile_features(StudyCompanion PRIVATE cxx_std_17)
+target_compile_definitions(StudyCompanion PRIVATE STUDY_COMPANION_VERSION="${PROJECT_VERSION}")
 target_include_directories(StudyCompanion PRIVATE src)
 qt_add_resources(StudyCompanion character_profiles
     PREFIX "/"
@@ -163,6 +167,7 @@ qt_add_qml_module(StudyCompanion
         PracticePage.qml
         ${cppIdeView}
         AvatarPage.qml
+        DiagnosticsPage.qml
         RequestDetails.qml
         StatusLabel.qml
         WorkspaceStatus.qml

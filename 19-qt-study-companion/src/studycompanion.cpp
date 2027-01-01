@@ -234,6 +234,26 @@ StudyCompanion::StudyCompanion(QObject *parent)
     });
     connect(m_dailyTools, &DailyToolClient::busyChanged, this, &StudyCompanion::busyChanged);
 
+    m_diagnostics = std::make_unique<DiagnosticLog>(ProjectData::persistentDataDirectory());
+    m_diagnostics->load();
+    m_diagnostics->beginSession();
+    if (m_diagnostics->previousSessionUnclean()) {
+        const auto started = m_diagnostics->previousSessionStarted();
+        m_lastCrashNotice = started.isValid()
+            ? tr("上次运行从 %1 开始，但没有正常结束。可以查看诊断记录或导出诊断包反馈问题。")
+                .arg(started.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm")))
+            : tr("上次运行没有正常结束。可以查看诊断记录或导出诊断包反馈问题。");
+        recordDiagnostic(QStringLiteral("warn"), QStringLiteral("session"), tr("检测到上次运行未正常退出"));
+    }
+    recordDiagnostic(QStringLiteral("info"), QStringLiteral("session"), tr("启动 StudyCompanion %1").arg(appVersion()));
+    connect(&m_updateChecker, &UpdateChecker::finished, this, &StudyCompanion::handleUpdateCheck);
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
+        if (!m_diagnostics)
+            return;
+        recordDiagnostic(QStringLiteral("info"), QStringLiteral("session"), tr("正常退出"));
+        m_diagnostics->endSession();
+    });
+
     const auto today = QDate::currentDate();
     m_tokenBudget.setLimit(m_settings.value(QStringLiteral("budget/dailyTokens"), 0).toLongLong());
     m_tokenBudget.rollover(today);

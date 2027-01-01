@@ -48,6 +48,15 @@ if(MSVC)
 endif()
 add_test(NAME windowplacement COMMAND windowplacement_test -o windowplacement.txt,txt)
 
+qt_add_executable(appdiagnostics_test appdiagnostics_test.cpp ../src/appdiagnostics.cpp ../src/appdiagnostics.h)
+target_include_directories(appdiagnostics_test PRIVATE ../src)
+target_compile_features(appdiagnostics_test PRIVATE cxx_std_17)
+target_link_libraries(appdiagnostics_test PRIVATE Qt6::Network Qt6::Test)
+if(MSVC)
+    target_compile_options(appdiagnostics_test PRIVATE /utf-8)
+endif()
+add_test(NAME appdiagnostics COMMAND appdiagnostics_test -o appdiagnostics.txt,txt)
+
 qt_add_executable(chat_backup_test chat_backup_test.cpp ../src/chatdatabasebackup.cpp ../src/chathistory.cpp
     ../src/datamigration.cpp ../src/documentarchive.cpp)
 target_include_directories(chat_backup_test PRIVATE ../src)
@@ -114,6 +123,6 @@ if(NodeExecutable)
     set_tests_properties(avatar_motion PROPERTIES TIMEOUT 15)
 endif()
 if(WIN32)
-    set_tests_properties(model_client dailytoolclient modelrouting companionbehavior windowplacement chat_backup agent_session knowledge_store document_import keyword_extractor PROPERTIES
+    set_tests_properties(model_client dailytoolclient modelrouting companionbehavior windowplacement appdiagnostics chat_backup agent_session knowledge_store document_import keyword_extractor PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 endif()
