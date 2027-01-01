@@ -107,18 +107,19 @@ QString AgentSession::lastThread(const QString &workspace)
     return validThread(id) ? id : QString();
 }
 
-bool AgentSession::save(const QString &workspace, const QString &threadId)
+bool AgentSession::save(const QString &workspace, const QString &threadId, const QString &sessionHome)
 {
-    if (workspace.isEmpty() || !synchronizeRollout(codexHome(), sessionDirectory(workspace), threadId))
+    if (workspace.isEmpty() || !synchronizeRollout(sessionHome.isEmpty() ? codexHome() : sessionHome,
+                                                  sessionDirectory(workspace), threadId))
         return false;
     const auto data = QJsonDocument(QJsonObject{{QStringLiteral("threadId"), threadId}}).toJson();
     QSaveFile state(statePath(workspace));
     return state.open(QIODevice::WriteOnly) && state.write(data) == data.size() && state.commit();
 }
 
-bool AgentSession::prepareResume(const QString &workspace, const QString &threadId)
+bool AgentSession::prepareResume(const QString &workspace, const QString &threadId, const QString &sessionHome)
 {
-    return !workspace.isEmpty() && synchronizeRollout(sessionDirectory(workspace), codexHome(), threadId);
+    return !workspace.isEmpty() && synchronizeRollout(sessionDirectory(workspace), sessionHome.isEmpty() ? codexHome() : sessionHome, threadId);
 }
 
 bool AgentSession::clear(const QString &workspace)

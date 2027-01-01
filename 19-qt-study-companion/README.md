@@ -274,7 +274,7 @@ Windows x64 版在构建时校验并部署完整的 code-server 和 WinLibs，�
 
 ## 回归测试
 
-GitHub Actions 会运行模型流式协议、聊天备份、OCR 复核持久化、知识库检索和关键词提炼测试。检测到 Python 3.10 及以上时，还会运行语音引擎降级、失败反馈和 PMX 输入校验测试。测试使用本机模拟服务、临时数据库和合成内容。在项目目录用本机 Qt Kit 运行同一套测试：
+GitHub Actions 会运行模型流式协议、聊天和加密迁移、Agent 会话续接、OCR 复核、知识库检索与冲突、FSRS 复习、记忆补丁及关键词提炼的回归测试。检测到 Python 3.10 及以上时，还会验证语音降级及 PMX 输入校验。检测到 Node.js 时会检查桌宠动作与反馈。全部测试使用本机模拟服务、临时数据库或合成内容。在项目目录用本机 Qt Kit 运行同一套测试：
 
 ```powershell
 $qtKit = Get-Content qt-kit.txt -TotalCount 1
@@ -284,4 +284,25 @@ cmake --build out/tests --config Release
 ctest --test-dir out/tests -C Release --output-on-failure
 ```
 
-用例日志位于 `out/tests/model_client.txt`、`out/tests/chat_backup.txt`、`out/tests/knowledge_store.txt` 和 `out/tests/keyword_extractor.txt`。流式完成判定参考 [OpenAI Python SDK](https://github.com/openai/openai-python/blob/main/src/openai/lib/streaming/responses/_responses.py)，恢复失败测试参考 [SQLite 备份回归用例](https://github.com/sqlite/sqlite/blob/master/test/backup.test)。
+各 Qt Test 用例的详细日志在 `out/tests` 下，例如 `chat_backup.txt` 和 `agent_session.txt`。流式完成判定和恢复失败用例可参考对应上游实现。 [OpenAI Python SDK](https://github.com/openai/openai-python/blob/main/src/openai/lib/streaming/responses/_responses.py) · [SQLite 备份回归用例](https://github.com/sqlite/sqlite/blob/master/test/backup.test)
+
+### 知识库性能基准
+
+先按上节构建测试，再运行下列命令。基准在临时数据库中写入合成片段，分别统计初次写入和索引建立、全文索引重建、罕见词及常见词检索的 p50 / p95。Windows 下还记录测试进程的实际工作集及峰值。
+
+```powershell
+$env:STUDY_BENCHMARK_BLOCKS = '30000'
+.\out\tests\Release\knowledge_store_test.exe searchWithLargeCollection -o out/knowledge-benchmark.txt,txt
+Get-Content out/knowledge-benchmark.txt
+Remove-Item Env:STUDY_BENCHMARK_BLOCKS
+```
+
+Windows Release、Qt 6.11.1、Ryzen 7 5800H 的一次测量结果，使用 30,000 条合成片段，每类检索运行 40 次。
+
+| 指标 | 测量值 |
+| --- | ---: |
+| 写入并建立索引 | 4.00 秒 |
+| 全文索引重建 | 3.42 秒 |
+| 罕见词检索 p50 / p95 | 0.35 / 0.39 毫秒 |
+| 常见词检索 p50 / p95 | 396 / 438 毫秒 |
+| 进程工作集峰值 | 22.9 MiB |

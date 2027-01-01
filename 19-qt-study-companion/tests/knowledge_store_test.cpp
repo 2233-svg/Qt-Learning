@@ -11,6 +11,11 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUuid>
+#include <algorithm>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <psapi.h>
+#endif
 
 namespace
 {
@@ -701,9 +706,9 @@ void KnowledgeStoreTest::searchWithLargeCollection()
     const QString path = directory.filePath(QStringLiteral("knowledge.sqlite3"));
     KnowledgeStore store;
     QVERIFY(store.open(path));
-    bool ok = false;
-    const int sampleSize = qEnvironmentVariableIntValue("STUDY_BENCHMARK_BLOCKS", &ok);
-    const int count = ok ? qBound(100, sampleSize, 250000) : 6000;
+    bool benchmark = false;
+    const int sampleSize = qEnvironmentVariableIntValue("STUDY_BENCHMARK_BLOCKS", &benchmark);
+    const int count = benchmark ? qBound(100, sampleSize, 250000) : 6000;
     FixtureDatabase writer(path);
     QVERIFY(writer.db.open());
     QSqlQuery query(writer.db);
@@ -717,25 +722,44 @@ void KnowledgeStoreTest::searchWithLargeCollection()
     query.addBindValue(count);
     query.addBindValue(QStringLiteral("Record %1 common text about the rest of the collection.").repeated(12));
     query.addBindValue(QString(220, u's'));
-    QVERIFY2(query.exec(), qPrintable(query.lastError().text()));
-    query.finish();
-
-    QVERIFY(store.search(QStringLiteral("recall89531"), 6).size() == 1);
     QElapsedTimer timer;
     timer.start();
-    for (int run = 0; run < 5; ++run) {
-        const auto result = store.search(QStringLiteral("recall89531"), 6);
-        QCOMPARE(result.size(), 1);
-        QCOMPARE(result.first().id, qint64(count));
+    QVERIFY2(query.exec(), qPrintable(query.lastError().text()));
+    const auto importMs = timer.elapsed();
+    query.finish();
+    if (benchmark) {
+        timer.restart();
+        QVERIFY(store.rebuildLibraryIndex());
+        qInfo("%d blocks: seed+index %lld ms, full-text rebuild %lld ms", count, importMs, timer.elapsed());
     }
-    qInfo("%d blocks, rare term: %lld ms for 5 queries", count, timer.elapsed());
-    timer.restart();
-    for (int run = 0; run < 3; ++run) {
-        const auto result = store.search(QStringLiteral("common"), 6);
-        QCOMPARE(result.size(), 6);
-        QCOMPARE(result.first().id, qint64(count - 1));
+
+    struct SearchCase { const char *label; QString term; qsizetype matches; qint64 firstId; };
+    const SearchCase searches[]{ {"rare", QStringLiteral("recall89531"), 1, count},
+                                 {"common", QStringLiteral("common"), 6, count - 1} };
+    const int runs = benchmark ? 40 : 5;
+    for (const auto &search : searches) {
+        QCOMPARE(store.search(search.term, 6).size(), search.matches);
+        QList<qint64> elapsed;
+        elapsed.reserve(runs);
+        for (int run = 0; run < runs; ++run) {
+            timer.restart();
+            const auto result = store.search(search.term, 6);
+            elapsed.append(timer.nsecsElapsed());
+            QCOMPARE(result.size(), search.matches);
+            QCOMPARE(result.first().id, search.firstId);
+        }
+        std::sort(elapsed.begin(), elapsed.end());
+        qInfo("%d blocks, %s: p50 %.3f ms, p95 %.3f ms (%d queries)", count, search.label,
+              elapsed.at((runs + 1) / 2 - 1) / 1e6, elapsed.at((19 * runs + 19) / 20 - 1) / 1e6, runs);
     }
-    qInfo("%d blocks, common term: %lld ms for 3 queries", count, timer.elapsed());
+#ifdef Q_OS_WIN
+    if (benchmark) {
+        PROCESS_MEMORY_COUNTERS memory{};
+        memory.cb = sizeof(memory);
+        if (GetProcessMemoryInfo(GetCurrentProcess(), &memory, memory.cb))
+            qInfo("Process working set: %.1f MiB, peak %.1f MiB", memory.WorkingSetSize / 1048576.0, memory.PeakWorkingSetSize / 1048576.0);
+    }
+#endif
 }
 
 void KnowledgeStoreTest::conflictLookupUsesOnlyReturnedBlocks()
