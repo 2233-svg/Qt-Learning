@@ -62,6 +62,7 @@ private slots:
     void storesStudyPlanNotesAndReviewProgress();
     void schedulesCoursesAndDeduplicatesCalendarReminders();
     void searchWithLargeCollection();
+    void buildsBoundedTopicGraphAndTopicReviewSources();
 };
 
 void KnowledgeStoreTest::enforcesAndInheritsDocumentAndFragmentSharingRules()
@@ -752,6 +753,13 @@ void KnowledgeStoreTest::searchWithLargeCollection()
         qInfo("%d blocks, %s: p50 %.3f ms, p95 %.3f ms (%d queries)", count, search.label,
               elapsed.at((runs + 1) / 2 - 1) / 1e6, elapsed.at((19 * runs + 19) / 20 - 1) / 1e6, runs);
     }
+    if (benchmark) {
+        timer.restart();
+        const auto graph = store.topicGraph();
+        QVERIFY(!graph.value(QStringLiteral("nodes")).toList().isEmpty());
+        qInfo("%d blocks, topic graph (%d displayed nodes bound): %lld ms", count,
+              graph.value(QStringLiteral("nodes")).toList().size(), timer.elapsed());
+    }
 #ifdef Q_OS_WIN
     if (benchmark) {
         PROCESS_MEMORY_COUNTERS memory{};
@@ -959,6 +967,62 @@ void KnowledgeStoreTest::rotatesIdleReviewAndTracksQuizGaps()
     QCOMPARE(unseen.first().page, 2);
     store.markUsed(unseen);
     QVERIFY(store.unreviewedBlocks(before).isEmpty());
+}
+
+void KnowledgeStoreTest::buildsBoundedTopicGraphAndTopicReviewSources()
+{
+    QTemporaryDir directory;
+    const QString path = directory.filePath(QStringLiteral("knowledge.sqlite3"));
+    KnowledgeStore store;
+    QVERIFY(store.open(path));
+    const auto learned = store.learn(QStringLiteral("电路讲义"), QStringLiteral(
+        "# 串联电路\nSeries circuits share one current through each component.\n\n"
+        "# 并联电路\nParallel branches divide current between alternative paths.\n\n"
+        "# 欧姆定律\nVoltage equals current multiplied by resistance."));
+    QVERIFY(learned.saved);
+    const auto blocks = store.recentBlocks(20);
+    QVERIFY(blocks.size() >= 2);
+    FixtureDatabase fixtures(path);
+    QVERIFY(fixtures.db.open());
+    QSqlQuery query(fixtures.db);
+    QVERIFY(query.exec(QStringLiteral("UPDATE blocks SET heading='串联电路' WHERE id=")
+                       + QString::number(blocks.at(0).id)));
+    QVERIFY(query.exec(QStringLiteral("UPDATE blocks SET heading='并联电路' WHERE id=")
+                       + QString::number(blocks.at(1).id)));
+    if (blocks.size() > 2)
+        QVERIFY(query.exec(QStringLiteral("UPDATE blocks SET heading='欧姆定律' WHERE id=")
+                           + QString::number(blocks.at(2).id)));
+    const auto topicBlocks = store.blocksForTopic(QStringLiteral("串联电路"), 10);
+    QCOMPARE(topicBlocks.size(), 1);
+    QCOMPARE(topicBlocks.first().heading, QStringLiteral("串联电路"));
+    QVERIFY(store.blocksForTopic(QStringLiteral("不存在"), 10).isEmpty());
+
+    const auto graph = store.topicGraph();
+    const auto nodes = graph.value(QStringLiteral("nodes")).toList();
+    QVERIFY(nodes.size() >= 2);
+    QCOMPARE(nodes.size(), graph.value(QStringLiteral("nodes")).toList().size());
+    QVERIFY(!graph.value(QStringLiteral("paths")).toList().isEmpty());
+    const auto edges = graph.value(QStringLiteral("edges")).toList();
+    if (blocks.size() >= 2) {
+        QVERIFY(edges.size() >= 1);
+        bool sawPair = false;
+        for (const auto &edge : edges) {
+            const auto map = edge.toMap();
+            sawPair = sawPair || (map.value(QStringLiteral("source")).toString() == QStringLiteral("串联电路")
+                && map.value(QStringLiteral("target")).toString() == QStringLiteral("并联电路")
+                && map.value(QStringLiteral("weight")).toInt() == 1);
+        }
+        QVERIFY(sawPair);
+    }
+
+    const auto firstId = blocks.first().id;
+    QVERIFY(store.updateQuizReviewGap(firstId, QStringLiteral("series"), true));
+    for (int i = 0; i < 3; ++i)
+        QVERIFY(store.adjustConfidence(firstId, -1, QStringLiteral("graph fixture")));
+    const auto weak = store.topicGraph().value(QStringLiteral("weakTopics")).toList();
+    QVERIFY(!weak.isEmpty());
+    QCOMPARE(weak.first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("串联电路"));
+    QVERIFY(weak.first().toMap().value(QStringLiteral("weakness")).toInt() >= 6);
 }
 
 QTEST_GUILESS_MAIN(KnowledgeStoreTest)

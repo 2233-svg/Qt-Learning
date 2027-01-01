@@ -1,5 +1,6 @@
 #include "modelrouting.h"
 
+#include <QElapsedTimer>
 #include <QTest>
 
 class ModelRoutingTest : public QObject
@@ -12,6 +13,7 @@ private slots:
     void mapsStableKeys();
     void enforcesDailyBudget();
     void rollsOverAndClampsInputs();
+    void benchmarksLargeRoutingBatch();
 };
 
 void ModelRoutingTest::classifiesTasks_data()
@@ -102,6 +104,25 @@ void ModelRoutingTest::rollsOverAndClampsInputs()
     budget.rollover(QDate(2027, 1, 2));
     QCOMPARE(budget.used(), 0);
     QCOMPARE(budget.remaining(), budget.limit());
+}
+
+void ModelRoutingTest::benchmarksLargeRoutingBatch()
+{
+    if (!qEnvironmentVariableIsSet("STUDY_BENCHMARK_COMPONENTS"))
+        return;
+    const QStringList inputs{QStringLiteral("这段 Qt 信号槽代码为什么编译报错"),
+        QStringLiteral("解释一下虚拟内存和物理内存的区别"), QStringLiteral("润色这封邮件"),
+        QStringLiteral("晚上好，今天有点累"), QStringLiteral("帮我总结这份资料")};
+    QElapsedTimer timer;
+    timer.start();
+    int categories = 0;
+    constexpr int runs = 10000;
+    for (int index = 0; index < runs; ++index)
+        categories += int(classifyTask(inputs.at(index % inputs.size()), index % 3 == 0, false));
+    const double elapsedMs = timer.nsecsElapsed() / 1e6;
+    QVERIFY(categories > 0);
+    qInfo("task routing: %d classifications in %.2f ms (%.3f us/input)",
+          runs, elapsedMs, elapsedMs * 1000.0 / runs);
 }
 
 QTEST_GUILESS_MAIN(ModelRoutingTest)

@@ -85,6 +85,8 @@ public:
     QVariantList conflicts(const QList<KnowledgeBlock> &related = {}) const;
     int pendingConflictCount() const;
     QList<KnowledgeBlock> recentBlocks(int limit) const;
+    QList<KnowledgeBlock> blocksForTopic(const QString &topic, int limit = 24) const;
+    QVariantMap topicGraph() const;
     QList<KnowledgeBlock> reviewBlocks(const QDateTime &before) const;
     QList<KnowledgeBlock> unreviewedBlocks(const QDateTime &before) const;
     QList<QuizReviewGap> quizReviewGaps() const;

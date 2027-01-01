@@ -213,7 +213,15 @@ void PracticeIde::attachProcessJob()
 #ifdef STUDY_COMPANION_CPP_IDE
     const auto job = CreateJobObjectW(nullptr, nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        | JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_PROCESS_MEMORY
+        | JOB_OBJECT_LIMIT_JOB_MEMORY | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
+    // Bound runaway process trees while leaving normal compiler and editor
+    // workloads room to run. These are resource limits for a process running
+    // with the current Windows user's existing permissions, not a sandbox.
+    limits.BasicLimitInformation.ActiveProcessLimit = 64;
+    limits.ProcessMemoryLimit = SIZE_T(2) * 1024 * 1024 * 1024;
+    limits.JobMemoryLimit = SIZE_T(6) * 1024 * 1024 * 1024;
     const auto process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, DWORD(m_server.processId()));
     const bool assigned = job && process
         && SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))

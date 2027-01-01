@@ -1,6 +1,7 @@
 #include "studycompanion.h"
 #include "datamigration.h"
 #include "projectdata.h"
+#include "profilemanager.h"
 
 #include <QApplication>
 #include <QIcon>
@@ -46,6 +47,24 @@ int main(int argc, char *argv[])
 #endif
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
     QApplication application(argc, argv);
+    const QStringList startupArguments = application.arguments();
+    for (int index = 1; index < startupArguments.size(); ++index) {
+        const QString argument = startupArguments.at(index);
+        QString requestedProfile;
+        if (argument.startsWith(QStringLiteral("--profile=")))
+            requestedProfile = argument.mid(QStringLiteral("--profile=").size());
+        else if (argument == QStringLiteral("--profile") && index + 1 < startupArguments.size())
+            requestedProfile = startupArguments.at(++index);
+        if (requestedProfile.isEmpty())
+            continue;
+        const QString valid = ProfileManager::validate(requestedProfile);
+        if (valid.isEmpty()) {
+            QMessageBox::critical(nullptr, QObject::tr("用户配置"), QObject::tr(
+                "配置名称只能使用 1–32 位英文字母、数字、下划线或连字符，且不能使用系统保留名称。"));
+            return 2;
+        }
+        qputenv("STUDY_COMPANION_PROFILE", valid.toUtf8());
+    }
     if (application.arguments().contains(QStringLiteral("--check-runtime"))) {
         if (QSqlDatabase::isDriverAvailable(QStringLiteral("QSQLITE"))) {
             qInfo() << "Qt platform and SQLite plugin ready:" << application.platformName();
@@ -80,15 +99,23 @@ int main(int argc, char *argv[])
         return 1;
     }
     if (!QFileInfo::exists(ProjectData::settingsFile())) {
-        QSettings previous;
-        previous.setFallbacksEnabled(false);
         QSettings current(ProjectData::settingsFile(), QSettings::IniFormat);
-        // Keep legacy conversations available to the existing SQLite migration.
-        for (const QString &key : previous.allKeys())
-            current.setValue(key, previous.value(key));
+        // Only the historical default profile adopts old machine-wide settings.
+        // Named profiles start with their own configuration and never inherit
+        // another user's stored preferences during their first launch.
+        if (ProjectData::activeProfile() == QStringLiteral("default")) {
+            QSettings previous;
+            previous.setFallbacksEnabled(false);
+            for (const QString &key : previous.allKeys())
+                current.setValue(key, previous.value(key));
+            if (previous.status() != QSettings::NoError) {
+                QMessageBox::critical(nullptr, QObject::tr("桌宠数据"), QObject::tr("无法迁移桌宠设置，请检查数据目录权限。"));
+                return 1;
+            }
+        }
         current.setValue(QStringLiteral("storage/version"), 1);
         current.sync();
-        if (previous.status() != QSettings::NoError || current.status() != QSettings::NoError) {
+        if (current.status() != QSettings::NoError) {
             QMessageBox::critical(nullptr, QObject::tr("桌宠数据"), QObject::tr("无法迁移桌宠设置，请检查数据目录权限。"));
             return 1;
         }

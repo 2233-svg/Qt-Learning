@@ -365,6 +365,7 @@ void StudyCompanion::finishChatKnowledgeAnalysis(const QString &result)
 
 bool StudyCompanion::knowledgeReady() const { return m_knowledge.ready(); }
 QVariantMap StudyCompanion::growthProfile() const { return m_knowledge.growth(); }
+QVariantMap StudyCompanion::learningGraph() const { return m_knowledge.topicGraph(); }
 QVariantList StudyCompanion::knowledgeConflicts() const { return m_knowledge.conflicts(); }
 int StudyCompanion::knowledgeConflictCount() const { return m_knowledge.pendingConflictCount(); }
 QVariantList StudyCompanion::relationshipChanges() const { return m_knowledge.relationshipChanges(); }
@@ -2118,18 +2119,11 @@ QString StudyCompanion::startStudyReview(bool missedOnly, const QString &source)
     return missedOnly ? tr("这份范围内没有可练习的错题。") : tr("这份范围内没有可练习的到期题目。");
 }
 
-QString StudyCompanion::startKnowledgeQuiz()
+QString StudyCompanion::beginKnowledgeQuiz(const QList<KnowledgeBlock> &candidates, int minimum)
 {
-    m_quizBlocks.clear();
-    m_quizAnswers.clear();
-    m_quizRevealed = false;
     QStringList questions;
     QSet<QString> used;
-    QList<KnowledgeBlock> candidates;
-    for (const auto &gap : m_knowledge.quizReviewGaps())
-        candidates.append(gap.block);
-    candidates.append(m_knowledge.recentBlocks(24));
-    for (const auto &block : std::as_const(candidates)) {
+    for (const auto &block : candidates) {
         for (const QString &term : block.keywords) {
             if (term.size() < 2 || used.contains(term) || !block.summary.contains(term, Qt::CaseInsensitive))
                 continue;
@@ -2148,13 +2142,37 @@ QString StudyCompanion::startKnowledgeQuiz()
         if (questions.size() == 3)
             break;
     }
-    if (questions.size() >= 2) {
+    if (questions.size() >= minimum) {
         m_knowledge.recordInteractionFeedback(QStringLiteral("quiz"), true, 24);
         return questions.join(u'\n');
     }
     m_quizBlocks.clear();
     m_quizAnswers.clear();
-    return tr("当前可出题的要点不足两道。可以稍后复习，或导入更多资料。");
+    return {};
+}
+
+QString StudyCompanion::startKnowledgeQuiz()
+{
+    m_quizBlocks.clear();
+    m_quizAnswers.clear();
+    m_quizRevealed = false;
+    QList<KnowledgeBlock> candidates;
+    for (const auto &gap : m_knowledge.quizReviewGaps())
+        candidates.append(gap.block);
+    candidates.append(m_knowledge.recentBlocks(24));
+    const QString quiz = beginKnowledgeQuiz(candidates, 2);
+    return quiz.isEmpty() ? tr("当前可出题的要点不足两道。可以稍后复习，或导入更多资料。") : quiz;
+}
+
+QString StudyCompanion::startTopicReview(const QString &topic)
+{
+    m_quizBlocks.clear();
+    m_quizAnswers.clear();
+    m_quizRevealed = false;
+    const QString quiz = beginKnowledgeQuiz(m_knowledge.blocksForTopic(topic, 24), 2);
+    return quiz.isEmpty()
+        ? tr("「%1」主题的可出题要点不足两道。可以导入包含该主题关键词的资料，或先复习其他到期内容。").arg(topic)
+        : quiz;
 }
 
 QString StudyCompanion::finishKnowledgeQuiz(const QString &answers)

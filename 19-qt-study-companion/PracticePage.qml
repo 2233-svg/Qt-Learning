@@ -22,7 +22,7 @@ ColumnLayout {
         implicitHeight: 260
         returnFocus: openEditor
         contentItem: PaperNotice {
-            text: qsTr("本次会话的终端、构建任务、调试器和扩展使用当前 Windows 帐户的权限。请确认你信任练习目录中的代码、配置和已安装扩展。")
+            text: qsTr("本次会话的终端、构建任务、调试器和扩展使用当前 Windows 帐户的权限，可访问该帐户能访问的文件与网络。桌宠会把编辑器进程树放入 Windows 作业对象，限制为最多 64 个活动进程、单进程 2 GB 与整组 6 GB 已提交内存，并在关闭或退出时终止整组进程；这不是文件或网络沙箱。请确认你信任练习目录中的代码、配置和已安装扩展。")
         }
         onAccepted: ide.start(true)
     }
@@ -103,7 +103,7 @@ ColumnLayout {
         PaperNotice {
             Layout.fillWidth: true
             text: ide.supported
-                ? "打开完整的代码工作台，在 main.cpp 里手写练习。已配好补全、CMake、编译运行和 GDB 调试。练习文件保存在本地资料目录。"
+                ? "打开完整的代码工作台，在 main.cpp 里手写练习。已配好补全、CMake、编译运行和 GDB 调试。练习文件保存在本地资料目录。启动后可用作业对象限制进程数量与内存，并在关闭时结束编辑器进程树；进程仍具有当前 Windows 用户的文件与网络权限。"
                 : "此构建未包含 C++ 工作台。该功能使用 Windows x64 运行包及 Qt WebEngine。"
         }
         PaperButton {

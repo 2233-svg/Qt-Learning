@@ -96,12 +96,9 @@ QString memoryKey(const QString &characterId)
 
 QString conversationDatabasePath()
 {
-    QString directory = projectDirectory();
-    if (directory.isEmpty())
-        directory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    if (directory.isEmpty())
-        return {};
-    return QDir(directory).filePath(QStringLiteral("data/studycompanion.sqlite3"));
+    const QString directory = persistentDataDirectory();
+    return directory.isEmpty() ? QString()
+        : QDir(directory).filePath(QStringLiteral("studycompanion.sqlite3"));
 }
 
 QString personalVoiceDirectory(const QString &characterId)
@@ -271,6 +268,8 @@ StudyCompanion::StudyCompanion(QObject *parent)
         .arg(QUuid::createUuid().toString(QUuid::Id128));
     initializeChatDatabase();
     initializeKnowledge();
+    initializeSkills();
+    initializeRemoteAccess();
     const QString workspace = projectDirectory();
     if (!m_agentThreadId.isEmpty() && !workspace.isEmpty()
         && QDir::cleanPath(m_agentWorkspace) == QDir::cleanPath(workspace)
@@ -772,7 +771,8 @@ bool StudyCompanion::initializeChatDatabase()
     const QString localPath = QDir(QStandardPaths::writableLocation(
         QStandardPaths::AppLocalDataLocation)).filePath(QStringLiteral("studycompanion.sqlite3"));
     QStringList databaseCandidates{projectPath};
-    if (!localPath.isEmpty() && localPath != projectPath)
+    if (ProjectData::activeProfile() == QStringLiteral("default")
+        && !localPath.isEmpty() && localPath != projectPath)
         databaseCandidates.append(localPath);
 
     bool opened = false;
@@ -3114,6 +3114,9 @@ bool StudyCompanion::send(const QString &input, bool newBubble, KnowledgeRequest
     const auto promptIndex = messages.size();
     if (!libraryInstructions.isEmpty())
         messages.append(message(QStringLiteral("system"), libraryInstructions));
+    const QString skillInstructions = m_skills ? m_skills->enabledInstructions() : QString();
+    if (!skillInstructions.isEmpty())
+        messages.append(message(QStringLiteral("system"), skillInstructions));
     if (knowledgeRequest == KnowledgeRequest::Fallback) {
         messages.append(message(QStringLiteral("system"), tr(
             "本轮本地知识库未提供可用依据。请用通用知识回答，并说明需要本地原文才能确认的地方。"

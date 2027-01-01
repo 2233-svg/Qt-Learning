@@ -15,6 +15,8 @@
 #include "localembeddings.h"
 #include "modelrouting.h"
 #include "appdiagnostics.h"
+#include "skilllibrary.h"
+#include "remoteaccessserver.h"
 #include <QStringList>
 #include <QTimer>
 #include <QVariantList>
@@ -81,6 +83,14 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString updateVersion READ updateVersion NOTIFY updateChanged)
     Q_PROPERTY(QString updateUrl READ updateUrl NOTIFY updateChanged)
     Q_PROPERTY(QString updateNotes READ updateNotes NOTIFY updateChanged)
+    Q_PROPERTY(QVariantList skills READ skills NOTIFY skillsChanged)
+    Q_PROPERTY(QString skillStatus READ skillStatus NOTIFY skillsChanged)
+    Q_PROPERTY(QVariantList profiles READ profiles NOTIFY profileChanged)
+    Q_PROPERTY(QString activeProfile READ activeProfile NOTIFY profileChanged)
+    Q_PROPERTY(QString profileStatus READ profileStatus NOTIFY profileChanged)
+    Q_PROPERTY(bool remoteAccessEnabled READ remoteAccessEnabled NOTIFY remoteAccessChanged)
+    Q_PROPERTY(QString remoteAccessUrl READ remoteAccessUrl NOTIFY remoteAccessChanged)
+    Q_PROPERTY(QString remoteAccessStatus READ remoteAccessStatus NOTIFY remoteAccessChanged)
     Q_PROPERTY(QUrl avatarRig READ avatarRig NOTIFY avatarRigChanged)
     Q_PROPERTY(bool importingAvatar READ importingAvatar NOTIFY importingAvatarChanged)
     Q_PROPERTY(bool customAvatar READ customAvatar NOTIFY avatarRigChanged)
@@ -166,6 +176,7 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString documentReviewSaveError READ documentReviewSaveError NOTIFY documentReviewSaveChanged)
     Q_PROPERTY(bool knowledgeQueryPending READ knowledgeQueryPending NOTIFY busyChanged)
     Q_PROPERTY(QVariantMap growthProfile READ growthProfile NOTIFY knowledgeChanged)
+    Q_PROPERTY(QVariantMap learningGraph READ learningGraph NOTIFY knowledgeChanged)
     Q_PROPERTY(QVariantList knowledgeConflicts READ knowledgeConflicts NOTIFY knowledgeChanged)
     Q_PROPERTY(int knowledgeConflictCount READ knowledgeConflictCount NOTIFY knowledgeChanged)
     Q_PROPERTY(QVariantList knowledgeEvidence READ knowledgeEvidence NOTIFY knowledgeChanged)
@@ -335,6 +346,22 @@ public:
     Q_INVOKABLE void clearDiagnostics();
     Q_INVOKABLE void checkForUpdates();
     Q_INVOKABLE void openUpdatePage();
+    QVariantList skills() const;
+    QString skillStatus() const;
+    Q_INVOKABLE void installSkillFile();
+    Q_INVOKABLE void installSkillFolder();
+    Q_INVOKABLE void setSkillEnabled(const QString &id, bool enabled);
+    Q_INVOKABLE void removeSkill(const QString &id);
+    QVariantList profiles() const;
+    QString activeProfile() const;
+    QString profileStatus() const;
+    Q_INVOKABLE bool createProfile(const QString &id);
+    Q_INVOKABLE void switchProfile(const QString &id);
+    bool remoteAccessEnabled() const;
+    QString remoteAccessUrl() const;
+    QString remoteAccessStatus() const;
+    Q_INVOKABLE void setRemoteAccessEnabled(bool enabled);
+    Q_INVOKABLE void copyRemoteAccessUrl();
     void setUpdateEndpoint(const QUrl &url) { m_updateChecker.setEndpoint(url); }
     Q_INVOKABLE QString importAvatar(const QUrl &file);
     Q_INVOKABLE void restoreAvatar();
@@ -435,6 +462,7 @@ public:
     Q_INVOKABLE QString askKnowledge(const QString &question);
     Q_INVOKABLE QString resolveKnowledgeConflict(qint64 id, bool useNew);
     Q_INVOKABLE QString startKnowledgeQuiz();
+    Q_INVOKABLE QString startTopicReview(const QString &topic);
     Q_INVOKABLE QString startStudyReview(bool missedOnly, const QString &source);
     Q_INVOKABLE QString finishKnowledgeQuiz(const QString &answers);
     Q_INVOKABLE QString rateKnowledgeQuiz(bool correct);
@@ -464,6 +492,7 @@ public:
     bool knowledgeReady() const;
     bool knowledgeQueryPending() const { return m_knowledgeQueryPending; }
     QVariantMap growthProfile() const;
+    QVariantMap learningGraph() const;
     QVariantList knowledgeConflicts() const;
     int knowledgeConflictCount() const;
     QVariantList knowledgeEvidence() const;
@@ -566,6 +595,9 @@ signals:
     void companionSpoke(const QString &title, const QString &text, const QString &tone);
     void diagnosticsChanged();
     void updateChanged();
+    void skillsChanged();
+    void profileChanged();
+    void remoteAccessChanged();
     void avatarRigChanged();
     void characterChanged();
     void importingAvatarChanged();
@@ -609,6 +641,9 @@ private:
     void startDocumentTask(std::function<DocumentImport::Result(const QString &, const DocumentImport::Progress &)> work,
                            bool fromChat, const QString &followup, bool reviewed = false);
     void initializeKnowledge();
+    void initializeSkills();
+    void initializeRemoteAccess();
+    QVariantMap remoteSnapshot() const;
     bool reloadDocumentReviews();
     qsizetype activeDocumentReviewIndex() const;
     bool flushDocumentReviewEdits();
@@ -638,6 +673,7 @@ private:
     void loadPromptLibrary();
     bool writePromptLibrary(const QJsonArray &entries);
     QString promptInstructions(const QUrl &endpoint) const;
+    QString beginKnowledgeQuiz(const QList<KnowledgeBlock> &candidates, int minimum);
     bool aiProofreadingBusy() const;
     void advanceAiProofreading();
     void finishAiProofreading(const QString &status);
@@ -926,6 +962,11 @@ private:
     bool m_autonomousBehavior = true;
     QString m_moodKey;
     std::unique_ptr<DiagnosticLog> m_diagnostics;
+    std::unique_ptr<SkillLibrary> m_skills;
+    QString m_skillStatus;
+    QString m_profileStatus;
+    RemoteAccessServer *m_remoteAccess = nullptr;
+    QString m_remoteAccessStatus;
     UpdateChecker m_updateChecker;
     QString m_diagnosticsStatus;
     QString m_lastCrashNotice;

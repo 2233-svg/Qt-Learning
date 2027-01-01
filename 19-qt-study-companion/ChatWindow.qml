@@ -1566,6 +1566,7 @@ Window {
                 spacing: 0
                 PaperTabs {
                     id: settingsTabs
+                    objectName: "settingsTabs"
                     Layout.fillWidth: true
                     PaperTab { text: "模型" }
                     PaperTab { text: "角色" }
@@ -1573,6 +1574,9 @@ Window {
                     PaperTab { text: "备份与迁移" }
                     PaperTab { text: "提示词仓库" }
                     PaperTab { text: "诊断" }
+                    PaperTab { text: "技能" }
+                    PaperTab { text: "用户" }
+                    PaperTab { text: "远程" }
                 }
                 StackLayout {
                     Layout.fillWidth: true
@@ -1609,6 +1613,15 @@ Window {
                         companion: chatWindow.companion
                     }
                     DiagnosticsPage {
+                        companion: chatWindow.companion
+                    }
+                    SkillsPage {
+                        companion: chatWindow.companion
+                    }
+                    ProfilePage {
+                        companion: chatWindow.companion
+                    }
+                    RemoteAccessPage {
                         companion: chatWindow.companion
                     }
                 }

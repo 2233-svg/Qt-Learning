@@ -6,6 +6,7 @@ import QtQuick.Layouts
 
 Frame {
     id: dashboard
+    objectName: "studyDashboard"
     required property StudyCompanion companion
     signal openSource(string documentId, int page, int line, string blockId)
     signal startReview(bool missedOnly, string documentId)
@@ -13,6 +14,9 @@ Frame {
     property var rows: []
     property var report: ({})
     property var progress: ({})
+    property var graph: ({nodes: [], edges: [], paths: [], weakTopics: [], truncated: false})
+    property string quiz: ""
+    property string quizFeedback: ""
     property string notice: ""
     property string today: ""
     readonly property var reminderOptions: companion.dailyReminderOptions
@@ -48,6 +52,10 @@ Frame {
             break
         case 4:
             rows = []
+            break
+        case 5:
+            rows = []
+            graph = companion.learningGraph
             break
         }
         if (offset > 0 && rows.length === 0) {
@@ -157,6 +165,7 @@ Frame {
         spacing: Theme.space8
         PaperTabs {
             id: tabs
+            objectName: "dashboardTabs"
             Layout.fillWidth: true
             onCurrentIndexChanged: {
                 dashboard.offset = 0
@@ -168,6 +177,7 @@ Frame {
             PaperTab { text: qsTr("笔记收藏") }
             PaperTab { text: qsTr("学习报告") }
             PaperTab { text: qsTr("提醒设置") }
+            PaperTab { text: qsTr("知识关联") }
         }
 
         Flow {
@@ -430,6 +440,104 @@ Frame {
                 text: qsTr("两次主动提醒至少间隔 15 分钟。勿扰、专注、游戏模式或全屏应用期间暂停主动提醒。")
                 color: Theme.muted
             }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: tabs.currentIndex === 5
+            spacing: Theme.space8
+            Body {
+                text: qsTr("主题来自资料片段标题，关联强度来自同一份资料中的共同出现。薄弱度结合低置信片段、待复习次数和复习缺口动态计算。")
+                color: Theme.muted
+            }
+            Body {
+                visible: dashboard.graph.nodes.length === 0
+                text: qsTr("资料形成主题后，这里会显示关联与学习路径。")
+                color: Theme.muted
+            }
+            Repeater {
+                model: dashboard.graph.nodes
+                delegate: RowLayout {
+                    required property var modelData
+                    objectName: "topicNode_" + modelData.name
+                    Layout.fillWidth: true
+                    spacing: Theme.space8
+                    Label { Layout.fillWidth: true; text: modelData.name; color: Theme.ink; elide: Text.ElideRight }
+                    Body {
+                        Layout.fillWidth: false
+                        text: qsTr("%1 片段 · %2 资料 · 薄弱 %3").arg(modelData.blocks).arg(modelData.documents).arg(modelData.weakness)
+                        color: Theme.muted
+                    }
+                    PaperButton {
+                        objectName: "topicPractice_" + modelData.name
+                        text: qsTr("专项练习")
+                        enabled: modelData.blocks >= 2
+                        onClicked: {
+                            dashboard.quiz = dashboard.companion.startTopicReview(modelData.name)
+                            dashboard.quizFeedback = ""
+                            topicQuizAnswer.clear()
+                        }
+                    }
+                }
+            }
+            Repeater {
+                model: dashboard.graph.paths
+                delegate: ColumnLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: modelData.title; color: Theme.ink; font.weight: Font.DemiBold }
+                    Body { text: modelData.summary; color: Theme.muted }
+                    Repeater {
+                        model: modelData.steps
+                        delegate: Body {
+                            required property var modelData
+                            text: "→ " + modelData.topic + " · " + modelData.reason
+                        }
+                    }
+                }
+            }
+            Body { text: dashboard.graph.truncated ? qsTr("主题过多，当前展示覆盖较多的 80 个主题。") : ""; color: Theme.muted }
+            Body { visible: dashboard.quiz.length > 0; text: dashboard.quiz; color: Theme.ink }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 78
+                visible: dashboard.quiz.startsWith("1.")
+                clip: true
+                ScrollBar.vertical: PaperScrollBar {}
+                TextArea {
+                    id: topicQuizAnswer
+                    objectName: "topicQuizAnswer"
+                    wrapMode: TextEdit.Wrap
+                    placeholderText: qsTr("每行写一题的答案")
+                    Accessible.name: placeholderText
+                    selectByMouse: true
+                    color: Theme.ink
+                    background: Rectangle { radius: Theme.radiusSmall; color: Theme.white; border.color: Theme.edge }
+                }
+            }
+            RowLayout {
+                visible: dashboard.quiz.startsWith("1.")
+                PaperButton {
+                    objectName: "submitTopicQuiz"
+                    text: qsTr("提交专项答案")
+                    enabled: topicQuizAnswer.text.trim().length > 0
+                    onClicked: dashboard.quizFeedback = dashboard.companion.finishKnowledgeQuiz(topicQuizAnswer.text)
+                }
+                PaperButton {
+                    objectName: "acceptTopicQuiz"
+                    visible: dashboard.quizFeedback.startsWith("1.")
+                    text: qsTr("依据正确")
+                    onClicked: dashboard.quizFeedback = dashboard.companion.rateKnowledgeQuiz(true)
+                }
+                PaperButton {
+                    objectName: "rejectTopicQuiz"
+                    visible: dashboard.quizFeedback.startsWith("1.")
+                    text: qsTr("依据需核对")
+                    onClicked: dashboard.quizFeedback = dashboard.companion.rateKnowledgeQuiz(false)
+                }
+            }
+            Body { visible: dashboard.quizFeedback.length > 0; text: dashboard.quizFeedback; color: Theme.muted }
         }
 
         PaperNotice { Layout.fillWidth: true; visible: text.length > 0; text: dashboard.notice; stateName: "error" }

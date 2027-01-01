@@ -2547,6 +2547,165 @@ bool KnowledgeStore::consolidate()
     return false;
 }
 
+QList<KnowledgeBlock> KnowledgeStore::blocksForTopic(const QString &topic, int limit) const
+{
+    const QString clean = topic.simplified();
+    QSqlQuery query(m_db);
+    if (!m_ready || clean.isEmpty()
+        || !query.prepare(selectBlocks + QStringLiteral(
+            "WHERE b.active=1 AND d.enabled=1 AND lower(trim(b.heading))=lower(?) "
+            "ORDER BY b.confidence ASC,b.id DESC LIMIT ?")))
+        return {};
+    query.addBindValue(clean);
+    query.addBindValue(qBound(1, limit, 100));
+    QList<KnowledgeBlock> blocks;
+    if (query.exec()) {
+        while (query.next())
+            blocks.append(blockFromQuery(query));
+    }
+    return query.lastError().isValid() ? QList<KnowledgeBlock>{} : blocks;
+}
+
+QVariantMap KnowledgeStore::topicGraph() const
+{
+    QVariantMap result{{QStringLiteral("nodes"), QVariantList{}}, {QStringLiteral("edges"), QVariantList{}},
+                       {QStringLiteral("paths"), QVariantList{}}, {QStringLiteral("weakTopics"), QVariantList{}},
+                       {QStringLiteral("truncated"), false}};
+    if (!m_ready)
+        return result;
+
+    int totalTopics = 0;
+    QSqlQuery countQuery(m_db);
+    if (countQuery.exec(QStringLiteral("SELECT count(DISTINCT trim(b.heading)) FROM blocks b JOIN documents d "
+                                       "ON d.id=b.document_id WHERE b.active=1 AND d.enabled=1 AND trim(b.heading)<>''"))
+        && countQuery.next())
+        totalTopics = countQuery.value(0).toInt();
+
+    // Both the node list and pair accumulation are bounded so an exceptionally
+    // large library cannot turn rendering the graph into an unbounded O(N^2) loop.
+    QSqlQuery nodesQuery(m_db);
+    if (nodesQuery.prepare(QStringLiteral(
+            "SELECT trim(b.heading) AS topic,count(*),count(DISTINCT b.document_id),"
+            "sum(CASE WHEN b.confidence<0 THEN 1 ELSE 0 END),"
+            "sum((SELECT count(*) FROM quiz_review_gaps g WHERE g.block_id=b.id)),"
+            "sum((SELECT count(*) FROM quiz_schedule q WHERE q.block_id=b.id AND q.due<=?)),"
+            "max(b.created) FROM blocks b JOIN documents d ON d.id=b.document_id "
+            "WHERE b.active=1 AND d.enabled=1 AND trim(b.heading)<>'' "
+            "GROUP BY trim(b.heading) ORDER BY count(*) DESC,max(b.created) DESC LIMIT 80"))) {
+        nodesQuery.addBindValue(now());
+        if (nodesQuery.exec()) {
+            while (nodesQuery.next()) {
+                const QString topic = nodesQuery.value(0).toString();
+                const int low = nodesQuery.value(3).toInt();
+                const int gaps = nodesQuery.value(4).toInt();
+                const int due = nodesQuery.value(5).toInt();
+                const int weakness = low * 2 + gaps * 4 + due * 2;
+                const QVariantMap node{{QStringLiteral("id"), topic}, {QStringLiteral("name"), topic},
+                    {QStringLiteral("blocks"), nodesQuery.value(1).toInt()},
+                    {QStringLiteral("documents"), nodesQuery.value(2).toInt()},
+                    {QStringLiteral("lowConfidence"), low}, {QStringLiteral("gaps"), gaps},
+                    {QStringLiteral("due"), due}, {QStringLiteral("weakness"), weakness}};
+                auto nodes = result.value(QStringLiteral("nodes")).toList();
+                nodes.append(node);
+                result.insert(QStringLiteral("nodes"), nodes);
+            }
+        }
+    }
+    const QVariantList nodes = result.value(QStringLiteral("nodes")).toList();
+    if (nodes.isEmpty())
+        return result;
+    result.insert(QStringLiteral("truncated"), totalTopics > nodes.size());
+
+    QHash<QString, int> nodeIndex;
+    for (int i = 0; i < nodes.size(); ++i)
+        nodeIndex.insert(nodes.at(i).toMap().value(QStringLiteral("id")).toString(), i);
+
+    QHash<qint64, QStringList> topicsByDocument;
+    QSqlQuery membership(m_db);
+    if (membership.exec(QStringLiteral(
+            "SELECT trim(b.heading),b.document_id FROM blocks b JOIN documents d ON d.id=b.document_id "
+            "WHERE b.active=1 AND d.enabled=1 AND trim(b.heading)<>'' "
+            "GROUP BY trim(b.heading),b.document_id ORDER BY b.document_id,count(*) DESC LIMIT 12000"))) {
+        while (membership.next())
+            topicsByDocument[membership.value(1).toLongLong()].append(membership.value(0).toString());
+    }
+    QHash<QString, QHash<QString, int>> weights;
+    for (auto it = topicsByDocument.cbegin(); it != topicsByDocument.cend(); ++it) {
+        QStringList related;
+        for (const QString &topic : it.value()) {
+            if (nodeIndex.contains(topic) && !related.contains(topic)) {
+                related.append(topic);
+                if (related.size() >= 32)
+                    break;
+            }
+        }
+        std::sort(related.begin(), related.end());
+        for (int a = 0; a < related.size(); ++a) {
+            for (int b = a + 1; b < related.size(); ++b)
+                ++weights[related.at(a)][related.at(b)];
+        }
+    }
+    QVariantList edges;
+    for (auto left = weights.cbegin(); left != weights.cend(); ++left) {
+        for (auto right = left.value().cbegin(); right != left.value().cend(); ++right) {
+            if (right.value() <= 0 || edges.size() >= 480)
+                continue;
+            edges.append(QVariantMap{{QStringLiteral("source"), left.key()}, {QStringLiteral("target"), right.key()},
+                                     {QStringLiteral("weight"), right.value()}});
+        }
+    }
+    result.insert(QStringLiteral("edges"), edges);
+
+    QVariantList weak;
+    for (const auto &entry : nodes) {
+        if (entry.toMap().value(QStringLiteral("weakness")).toInt() > 0)
+            weak.append(entry);
+    }
+    std::sort(weak.begin(), weak.end(), [](const QVariant &a, const QVariant &b) {
+        const auto left = a.toMap();
+        const auto right = b.toMap();
+        if (left.value(QStringLiteral("weakness")).toInt() != right.value(QStringLiteral("weakness")).toInt())
+            return left.value(QStringLiteral("weakness")).toInt() > right.value(QStringLiteral("weakness")).toInt();
+        return left.value(QStringLiteral("blocks")).toInt() > right.value(QStringLiteral("blocks")).toInt();
+    });
+    result.insert(QStringLiteral("weakTopics"), weak);
+    QVariantList paths;
+    const int pathCount = weak.isEmpty() ? 1 : qMin(3, weak.size());
+    for (int i = 0; i < pathCount; ++i) {
+        const QVariantMap start = (weak.isEmpty() ? nodes.at(i) : weak.at(i).toMap()).toMap();
+        const QString topic = start.value(QStringLiteral("name")).toString();
+        QList<QPair<QString, int>> neighbors;
+        if (weights.contains(topic)) {
+            for (auto it = weights.value(topic).cbegin(); it != weights.value(topic).cend(); ++it)
+                neighbors.append({it.key(), it.value()});
+        }
+        for (auto it = weights.cbegin(); it != weights.cend(); ++it) {
+            if (it.value().contains(topic))
+                neighbors.append({it.key(), it.value().value(topic)});
+        }
+        std::sort(neighbors.begin(), neighbors.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
+        QVariantList steps;
+        steps.append(QVariantMap{{QStringLiteral("topic"), topic},
+            {QStringLiteral("reason"), weak.isEmpty() ? QObject::tr("优先学习资料覆盖较多的主题") : QObject::tr("先用专项测验巩固薄弱片段")}});
+        QSet<QString> added{topic};
+        for (const auto &neighbor : neighbors) {
+            if (added.contains(neighbor.first) || !nodeIndex.contains(neighbor.first))
+                continue;
+            steps.append(QVariantMap{{QStringLiteral("topic"), neighbor.first},
+                                     {QStringLiteral("reason"), QObject::tr("与当前主题共同出现于 %1 份资料，可关联复习").arg(neighbor.second)}});
+            added.insert(neighbor.first);
+            if (steps.size() >= 4)
+                break;
+        }
+        paths.append(QVariantMap{{QStringLiteral("title"), QObject::tr("学习路径：%1").arg(topic)},
+            {QStringLiteral("summary"), weak.isEmpty() ? QObject::tr("按资料覆盖从主题开始，再沿共同出现的资料扩展。")
+                : QObject::tr("从薄弱主题开始，再复习关联主题。路径依据学习记录动态生成。")},
+            {QStringLiteral("steps"), steps}});
+    }
+    result.insert(QStringLiteral("paths"), paths);
+    return result;
+}
+
 QVariantMap KnowledgeStore::growth() const
 {
     QVariantMap data;

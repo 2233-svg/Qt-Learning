@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(StudyCompanion VERSION 0.1.0 LANGUAGES CXX)
+project(StudyCompanion VERSION 0.2.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 if(WIN32)
@@ -40,6 +40,15 @@ qt_add_executable(StudyCompanion WIN32
     src/appdiagnostics.cpp
     src/appdiagnostics.h
     src/studydiagnostics.cpp
+    src/skilllibrary.cpp
+    src/skilllibrary.h
+    src/studyskills.cpp
+    src/profilemanager.cpp
+    src/profilemanager.h
+    src/studyprofiles.cpp
+    src/studyremote.cpp
+    src/remoteaccessserver.cpp
+    src/remoteaccessserver.h
     src/chatdatabasebackup.cpp
     src/chathistory.cpp
     src/datamigration.cpp
@@ -168,6 +177,9 @@ qt_add_qml_module(StudyCompanion
         ${cppIdeView}
         AvatarPage.qml
         DiagnosticsPage.qml
+        SkillsPage.qml
+        ProfilePage.qml
+        RemoteAccessPage.qml
         RequestDetails.qml
         StatusLabel.qml
         WorkspaceStatus.qml

@@ -490,6 +490,7 @@ ScrollView {
 
         PaperTabs {
             id: sectionTabs
+            objectName: "knowledgeSectionTabs"
             Layout.fillWidth: true
             onCurrentIndexChanged: {
                 root.section = currentIndex
