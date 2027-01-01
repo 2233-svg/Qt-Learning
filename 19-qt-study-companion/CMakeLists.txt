@@ -32,6 +32,9 @@ qt_add_executable(StudyCompanion WIN32
     src/modelrouting.cpp
     src/modelrouting.h
     src/modelroutingcontroller.cpp
+    src/companionbehavior.cpp
+    src/companionbehavior.h
+    src/studybehavior.cpp
     src/chatdatabasebackup.cpp
     src/chathistory.cpp
     src/datamigration.cpp

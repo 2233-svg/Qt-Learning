@@ -1,4 +1,5 @@
 #include "studycompanion.h"
+#include "companionbehavior.h"
 #include "documentai.h"
 #include "chathistory.h"
 #include "keywordextractor.h"
@@ -1791,6 +1792,7 @@ void StudyCompanion::showLocalReply(const QString &input, const QString &answer,
     append(QStringLiteral("local-assistant"), answer, {}, evidence);
     setError({});
     setReplyFeedback(NoReply);
+    awardRelationship(relationshipPointsForInteraction());
     if (mayInterrupt())
         emit replyReceived(answer, QStringLiteral("neutral"), 1200);
 }

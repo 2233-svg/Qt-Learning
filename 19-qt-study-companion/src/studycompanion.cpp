@@ -3,6 +3,7 @@
 #include "chatdatabasebackup.h"
 #include "chathistory.h"
 #include "agentsession.h"
+#include "companionbehavior.h"
 #include "dailytoolclient.h"
 #include "localcredentials.h"
 #include "projectdata.h"
@@ -386,6 +387,15 @@ StudyCompanion::StudyCompanion(QObject *parent)
 
     m_focusTimer.setInterval(200);
     connect(&m_focusTimer, &QTimer::timeout, this, &StudyCompanion::tick);
+    m_bondPoints = qBound(0, m_settings.value(QStringLiteral("companion/bondPoints"), 0).toInt(), 1000000);
+    m_autonomousBehavior = m_settings.value(QStringLiteral("companion/autonomous"), true).toBool();
+    m_lastAutonomousBehavior = m_settings.value(QStringLiteral("companion/lastAutonomous")).toDateTime();
+    m_behaviorTimer.setInterval(30000);
+    connect(&m_behaviorTimer, &QTimer::timeout, this, &StudyCompanion::maybeAutonomousBehavior);
+    m_behaviorTimer.start();
+    connect(this, &StudyCompanion::busyChanged, this, &StudyCompanion::refreshCompanionMood);
+    connect(this, &StudyCompanion::focusChanged, this, &StudyCompanion::refreshCompanionMood);
+    connect(this, &StudyCompanion::chatErrorChanged, this, &StudyCompanion::refreshCompanionMood);
     connect(&m_voiceProcess, &QProcess::readyReadStandardOutput,
             this, &StudyCompanion::handleVoiceOutput);
     connect(&m_voiceProcess, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus) {
@@ -3246,6 +3256,7 @@ void StudyCompanion::finishReply(const QString &text)
     m_settings.setValue(usageKey + QStringLiteral("output"), m_totalOutputTokens);
     emit usageChanged();
     recordDailyUsage(requestTokens);
+    awardRelationship(relationshipPointsForInteraction());
     if (!m_activeModelRoute.isEmpty())
         m_lastModelRoute = m_activeModelRoute;
     m_replyRoutes.clear();
@@ -3394,6 +3405,7 @@ void StudyCompanion::tick()
 
     m_reviewGoal = m_focusGoal;
     m_reviewPending = true;
+    awardRelationship(relationshipPointsForFocus(qMax(1, m_totalSeconds / 60)));
     if (m_knowledge.recordStudyFocus(m_totalSeconds))
         emit studyDashboardChanged();
     callLearningTool(QStringLiteral("log_event"), {{QStringLiteral("event_type"), QStringLiteral("focus")},

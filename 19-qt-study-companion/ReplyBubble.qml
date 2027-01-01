@@ -176,6 +176,9 @@ Window {
                 bubble.dismiss()
         }
         function onFocusFinished() { bubble.offer("focus", "专注已结束", "复盘入口在主面板", "done") }
+        function onCompanionSpoke(title, text, tone) {
+            bubble.offer("chat", title, text, tone)
+        }
         function onReasoningChanged() {
             if (!bubble.chatReplyActive || !bubble.companion.showReasoning || !bubble.companion.mayInterrupt())
                 return

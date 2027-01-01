@@ -30,6 +30,15 @@ if(MSVC)
 endif()
 add_test(NAME modelrouting COMMAND modelrouting_test -o modelrouting.txt,txt)
 
+qt_add_executable(companionbehavior_test companionbehavior_test.cpp ../src/companionbehavior.cpp ../src/companionbehavior.h)
+target_include_directories(companionbehavior_test PRIVATE ../src)
+target_compile_features(companionbehavior_test PRIVATE cxx_std_17)
+target_link_libraries(companionbehavior_test PRIVATE Qt6::Test)
+if(MSVC)
+    target_compile_options(companionbehavior_test PRIVATE /utf-8)
+endif()
+add_test(NAME companionbehavior COMMAND companionbehavior_test -o companionbehavior.txt,txt)
+
 qt_add_executable(chat_backup_test chat_backup_test.cpp ../src/chatdatabasebackup.cpp ../src/chathistory.cpp
     ../src/datamigration.cpp ../src/documentarchive.cpp)
 target_include_directories(chat_backup_test PRIVATE ../src)
@@ -96,6 +105,6 @@ if(NodeExecutable)
     set_tests_properties(avatar_motion PROPERTIES TIMEOUT 15)
 endif()
 if(WIN32)
-    set_tests_properties(model_client dailytoolclient modelrouting chat_backup agent_session knowledge_store document_import keyword_extractor PROPERTIES
+    set_tests_properties(model_client dailytoolclient modelrouting companionbehavior chat_backup agent_session knowledge_store document_import keyword_extractor PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 endif()

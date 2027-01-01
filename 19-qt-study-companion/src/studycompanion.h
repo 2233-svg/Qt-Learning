@@ -64,6 +64,12 @@ class StudyCompanion : public QObject
     Q_PROPERTY(int dailyTokensRemaining READ dailyTokensRemaining NOTIFY budgetChanged)
     Q_PROPERTY(QString budgetNotice READ budgetNotice NOTIFY budgetChanged)
     Q_PROPERTY(QString budgetState READ budgetState NOTIFY budgetChanged)
+    Q_PROPERTY(QString companionMood READ companionMood NOTIFY companionMoodChanged)
+    Q_PROPERTY(QString companionMoodLabel READ companionMoodLabel NOTIFY companionMoodChanged)
+    Q_PROPERTY(QString relationshipStage READ relationshipStage NOTIFY relationshipChanged)
+    Q_PROPERTY(QString relationshipStageHint READ relationshipStageHint NOTIFY relationshipChanged)
+    Q_PROPERTY(int bondPoints READ bondPoints NOTIFY relationshipChanged)
+    Q_PROPERTY(bool autonomousBehavior READ autonomousBehavior WRITE setAutonomousBehavior NOTIFY behaviorSettingsChanged)
     Q_PROPERTY(QUrl avatarRig READ avatarRig NOTIFY avatarRigChanged)
     Q_PROPERTY(bool importingAvatar READ importingAvatar NOTIFY importingAvatarChanged)
     Q_PROPERTY(bool customAvatar READ customAvatar NOTIFY avatarRigChanged)
@@ -297,6 +303,13 @@ public:
     QString budgetNotice() const;
     QString budgetState() const;
     Q_INVOKABLE QString setDailyTokenBudget(int tokens);
+    QString companionMood() const;
+    QString companionMoodLabel() const;
+    QString relationshipStage() const;
+    QString relationshipStageHint() const;
+    int bondPoints() const { return m_bondPoints; }
+    bool autonomousBehavior() const { return m_autonomousBehavior; }
+    bool setAutonomousBehavior(bool enabled);
     Q_INVOKABLE QString importAvatar(const QUrl &file);
     Q_INVOKABLE void restoreAvatar();
     Q_INVOKABLE void selectAvatarPreset(const QString &id);
@@ -518,6 +531,10 @@ signals:
     void modelRoutingChanged();
     void modelRouteChanged();
     void budgetChanged();
+    void companionMoodChanged();
+    void relationshipChanged();
+    void behaviorSettingsChanged();
+    void companionSpoke(const QString &title, const QString &text, const QString &tone);
     void avatarRigChanged();
     void characterChanged();
     void importingAvatarChanged();
@@ -581,6 +598,9 @@ private:
     void handleReplyFailure(const QString &reason, bool canceled);
     void recordDailyUsage(int tokens);
     void refreshBudgetDay();
+    void refreshCompanionMood();
+    void maybeAutonomousBehavior();
+    void awardRelationship(int points);
     void refreshLearningSuggestion();
     void loadPromptLibrary();
     bool writePromptLibrary(const QJsonArray &entries);
@@ -730,6 +750,7 @@ private:
     QVariantMap m_dailyReminder;
     QDateTime m_lastUserInteraction;
     QDateTime m_proactiveStartedAt;
+    QDateTime m_lastAutonomousBehavior;
     QDateTime m_dailyReminderExpires;
     QThread *m_idleReviewThread = nullptr;
     quint64 m_idleReviewRevision = 0;
@@ -867,6 +888,10 @@ private:
     bool m_voiceTrainerFailed = false;
     int m_officialVoiceClipCount = 0;
     QTimer m_focusTimer;
+    QTimer m_behaviorTimer;
+    int m_bondPoints = 0;
+    bool m_autonomousBehavior = true;
+    QString m_moodKey;
     QDateTime m_focusDeadline;
     qint64 m_focusPausedMilliseconds = 0;
     QString m_focusGoal;

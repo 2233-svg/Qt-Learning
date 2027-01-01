@@ -129,6 +129,45 @@ ScrollView {
             text: root.previewNotice
         }
         Label {
+            Layout.topMargin: 4
+            text: "陪伴状态"
+            font.pixelSize: Theme.sectionSize
+            font.weight: Font.DemiBold
+            color: Theme.ink
+            Accessible.role: Accessible.Heading
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.space8
+            StatusLabel {
+                objectName: "companionMoodLabel"
+                stateName: root.companion.companionMood === "concerned" ? "error"
+                    : root.companion.companionMood === "curious" ? "busy" : "neutral"
+                text: root.companion.companionMoodLabel
+            }
+            Label {
+                objectName: "relationshipLabel"
+                Layout.fillWidth: true
+                text: "关系 · " + root.companion.relationshipStage + "（" + root.companion.bondPoints + " 点）"
+                font.pixelSize: Theme.metaSize
+                color: Theme.muted
+                elide: Text.ElideRight
+            }
+        }
+        Label {
+            Layout.fillWidth: true
+            text: root.companion.relationshipStageHint
+            wrapMode: Text.Wrap
+            font.pixelSize: Theme.metaSize
+            color: Theme.muted
+        }
+        PaperCheck {
+            objectName: "autonomousBehaviorCheck"
+            text: "允许桌宠按作息自主活动（问候、休息、探索与回想）"
+            checked: root.companion.autonomousBehavior
+            onToggled: root.companion.autonomousBehavior = checked
+        }
+        Label {
             text: "预设角色"
             font.pixelSize: Theme.sectionSize
             font.weight: Font.DemiBold
