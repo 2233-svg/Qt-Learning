@@ -18,6 +18,8 @@
 /data/agent-session.json
 /data/agent-sessions/
 /data/*.sqlite3
+!/data/knowledge.sqlite3
+!/data/studycompanion.sqlite3
 /data/gpt-sovits*/
 /data/gpt-sovits.installing.studycompanion-managed-install
 /data/*.sqlite3-shm

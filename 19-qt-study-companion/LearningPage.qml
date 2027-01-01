@@ -80,6 +80,20 @@ ScrollView {
             libraryRows = companion.libraryDocuments(libraryFilter.text, libraryOffset)
     }
 
+    function showLibrary() {
+        sectionTabs.currentIndex = 0
+        libraryOffset = 0
+        libraryVisible = true
+        refreshLibrary()
+        Qt.callLater(function() {
+            const flickable = root.contentItem
+            const target = libraryFilter.mapToItem(flickable.contentItem, 0, 0)
+            flickable.contentY = Math.max(0, Math.min(target.y - Theme.space12,
+                flickable.contentHeight - flickable.height))
+            libraryFilter.forceActiveFocus()
+        })
+    }
+
     function openLibraryPage(id, page, preferOriginal) {
         const previousId = libraryPage.id
         libraryPage = companion.libraryDocumentPage(id, page)

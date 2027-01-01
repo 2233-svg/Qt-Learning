@@ -114,6 +114,7 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString chatDatabasePath READ chatDatabasePath CONSTANT)
     Q_PROPERTY(QVariantList memories READ memories NOTIFY memoriesChanged)
     Q_PROPERTY(bool knowledgeReady READ knowledgeReady NOTIFY knowledgeChanged)
+    Q_PROPERTY(QString knowledgeAnalysisTopic READ knowledgeAnalysisTopic NOTIFY knowledgeAnalysisChanged)
     Q_PROPERTY(bool importingDocuments READ importingDocuments NOTIFY documentImportChanged)
     Q_PROPERTY(QString documentImportStatus READ documentImportStatus NOTIFY documentImportChanged)
     Q_PROPERTY(int documentImportPercent READ documentImportPercent NOTIFY documentImportChanged)
@@ -349,6 +350,8 @@ public:
     Q_INVOKABLE void extractKeywords(const QString &documentId, const QString &text);
     Q_INVOKABLE void cancelKeywordExtraction();
     Q_INVOKABLE bool mayInterrupt() const;
+    Q_INVOKABLE void noteChatActivity();
+    QString knowledgeAnalysisTopic() const;
     Q_INVOKABLE void startVoiceInput();
     Q_INVOKABLE void stopVoiceInput();
     Q_INVOKABLE void speakText(const QString &text);
@@ -380,6 +383,7 @@ signals:
     void aiProofreadingChanged();
     void promptLibraryChanged();
     void knowledgeChanged();
+    void knowledgeAnalysisChanged();
     void libraryDocumentsChanged();
     void agentConfirmationRequested(const QString &request, const QString &directory, const QString &sandbox);
     void knowledgeAnswerReady(const QString &answer);
@@ -442,6 +446,12 @@ private:
     bool handleLearningMessage(const QString &input);
     static bool isProjectMaintenanceRequest(const QString &input);
     bool canRequestIdleReview() const;
+    void initializeChatKnowledgeAnalysis();
+    void queueChatKnowledgeAnalysis(const QString &question, const QString &answer, bool usesSources);
+    void startChatKnowledgeAnalysis();
+    void finishChatKnowledgeAnalysis(const QString &result);
+    void stopChatKnowledgeAnalysis();
+    void discardChatKnowledgeAnalysis(const QString &character);
     void indexMoreEmbeddings();
     QString activeEmbeddingModel() const;
     void cancelKnowledgeSearch();
@@ -494,6 +504,20 @@ private:
 
     QSettings m_settings;
     KnowledgeStore m_knowledge;
+    struct ChatKnowledgeTurn {
+        QUrl endpoint;
+        QString character;
+        QString question;
+        QString answer;
+        QJsonArray context;
+        bool usesSources = false;
+    };
+    QList<ChatKnowledgeTurn> m_chatKnowledgeQueue;
+    ModelClient m_chatKnowledgeClient;
+    QTimer m_chatKnowledgeTimer;
+    QString m_knowledgeAnalysisTopic;
+    qsizetype m_chatKnowledgeBatchSize = 0;
+    int m_chatKnowledgeFailures = 0;
     QJsonArray m_promptEntries;
     QString m_cachedPromptInstructions;
     QString m_promptRemoteEndpoint;

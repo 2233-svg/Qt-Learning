@@ -56,3 +56,7 @@ endif()
 study_companion_deploy_keywords(keyword_extractor_test)
 add_test(NAME keyword_extractor COMMAND keyword_extractor_test -o keyword_extractor.txt,txt)
 set_tests_properties(model_client chat_backup knowledge_store keyword_extractor PROPERTIES TIMEOUT 90)
+if(WIN32)
+    set_tests_properties(model_client chat_backup knowledge_store document_import keyword_extractor PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+endif()

@@ -1511,6 +1511,7 @@ bool StudyCompanion::sendMessage(const QString &text)
     const QString input = text.trimmed();
     if (input.isEmpty() || chatBlocked())
         return false;
+    noteChatActivity();
     if (input.contains(u'\n') && handleLearningMessage(input))
         return true;
     observeLearningInteraction(input);
@@ -2457,7 +2458,9 @@ void StudyCompanion::retry()
             return;
         }
     }
-    send(input, false, m_knowledgeRequest, m_modelKnowledgeBlocks);
+    const bool userInput = m_pendingUserInput;
+    if (send(input, false, m_knowledgeRequest, m_modelKnowledgeBlocks))
+        m_pendingUserInput = userInput;
 }
 
 void StudyCompanion::clearChat()
@@ -2469,6 +2472,7 @@ void StudyCompanion::clearChat()
         emit chatChanged();
         return;
     }
+    discardChatKnowledgeAnalysis(m_characterId);
     m_conversations.remove(m_characterId);
     m_pendingChatEntries.clear();
     m_removedChatSequence = -1;
@@ -2708,6 +2712,8 @@ void StudyCompanion::finishReply(const QString &text)
     if (m_pendingUserInput)
         m_lastOrdinaryQuestion = m_pendingInput.left(400);
     answer = redactedText(answer, m_apiKey);
+    if (m_pendingUserInput)
+        queueChatKnowledgeAnalysis(m_pendingInput, answer, m_knowledgeRequest == KnowledgeRequest::WithSources);
     QString reasoning = sanitizeForDisplay(m_liveReasoning);
     if (reasoning.size() >= MaxReasoningChars)
         reasoning += tr("\n\n…（思考过程过长，已截断）");

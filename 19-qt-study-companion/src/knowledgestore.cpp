@@ -644,8 +644,14 @@ KnowledgeImport KnowledgeStore::learnReviewedDocument(const DocumentImport::Revi
                          review.hash, review.pdfImagesChecked, review.id, review.replaces);
 }
 
+KnowledgeImport KnowledgeStore::learnChatSummary(const QString &title, const QString &summary)
+{
+    return learnDocument(title, summary, 0, {}, false, 0, 0, false);
+}
+
 KnowledgeImport KnowledgeStore::learnDocument(const QString &name, const QString &text, int pages,
-                                              const QString &sourceHash, bool pdfImagesChecked, qint64 reviewId, qint64 replaces)
+                                              const QString &sourceHash, bool pdfImagesChecked, qint64 reviewId,
+                                              qint64 replaces, bool detectConflicts)
 {
     if (!m_ready || QThread::currentThread()->isInterruptionRequested())
         return {};
@@ -805,6 +811,8 @@ KnowledgeImport KnowledgeStore::learnDocument(const QString &name, const QString
             result.topics.append(block.heading);
         }
         ++result.blocks;
+        if (!detectConflicts)
+            continue;
         // Keep each source location, but do not generate conflicts for a passage
         // already present verbatim. Older databases used a normalized digest.
         identical.bindValue(0, digests.at(i));

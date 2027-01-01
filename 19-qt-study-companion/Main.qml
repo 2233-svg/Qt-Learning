@@ -129,6 +129,7 @@ Window {
     function openFeedback(target) {
         switch (target) {
         case "knowledge": placePanel(chat); chat.showKnowledgeEvidence(); break
+        case "knowledge-library": placePanel(chat); chat.showKnowledgeLibrary(); break
         case "confirm": placePanel(chat); chat.showKnowledgeReview(); break
         case "agent": openPanel(2); break
         case "focus": openFocus(); break

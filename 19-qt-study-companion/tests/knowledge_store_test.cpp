@@ -39,6 +39,7 @@ private slots:
     void confirmsOcrBatchesOutOfOrderAndRollsBackOnFailure();
     void savesPendingOcrEditsAndSourceWithoutConfirming();
     void searchFindsShortTermsAndSemanticMatches();
+    void savesChatSummariesForSearchWithoutCreatingReviewItems();
     void excludesWeakAndTitleOnlyEvidence();
     void synchronizesFullTextIndexWithImportedSources();
     void conflictLookupUsesOnlyReturnedBlocks();
@@ -48,6 +49,26 @@ private slots:
     void schedulesQuizReviewsFromAnswerHistory();
     void searchWithLargeCollection();
 };
+
+void KnowledgeStoreTest::savesChatSummariesForSearchWithoutCreatingReviewItems()
+{
+    QTemporaryDir dir;
+    KnowledgeStore store;
+    QVERIFY(store.open(dir.filePath(QStringLiteral("knowledge.sqlite3"))));
+    const auto title = QStringLiteral("Sketch solver degrees of freedom");
+    const auto text = QStringLiteral("A sketch solver leaves one degree of freedom when a fixed-size circle can slide along a line.");
+    const auto learned = store.learnChatSummary(title, text);
+    QVERIFY(learned.saved);
+    QVERIFY(!learned.duplicate);
+    const auto results = store.search(QStringLiteral("sketch solver degrees of freedom"), 4);
+    QCOMPARE(results.size(), 1);
+    QCOMPARE(results.first().documentId, learned.documentId);
+    QCOMPARE(results.first().text, text);
+    QVERIFY(store.learnChatSummary(title, text).duplicate);
+    QVERIFY(store.learnChatSummary(title, QStringLiteral(
+        "A sketch solver leaves zero degrees of freedom when a fixed-size circle can no longer slide along a line.")).saved);
+    QCOMPARE(store.pendingConflictCount(), 0);
+}
 
 void KnowledgeStoreTest::excludesWeakAndTitleOnlyEvidence()
 {

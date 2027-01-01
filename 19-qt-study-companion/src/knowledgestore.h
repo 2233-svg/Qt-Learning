@@ -64,6 +64,7 @@ public:
     KnowledgeImport learn(const QString &name, const QString &text, int pages = 0,
                           const QString &sourceHash = {}, bool pdfImagesChecked = false, qint64 replaces = 0);
     KnowledgeImport learnReviewedDocument(const DocumentImport::Review &review);
+    KnowledgeImport learnChatSummary(const QString &title, const QString &summary);
     QList<KnowledgeBlock> search(const QString &question, int limit,
                                  const QString &model = {}, const QVector<float> &embedding = {},
                                  const QList<qint64> &documentIds = {}, double minimumEvidence = 0.0) const;
@@ -115,7 +116,8 @@ private:
     void close();
     bool removeDocumentReview(qint64 id, bool confirmedOnly);
     KnowledgeImport learnDocument(const QString &name, const QString &text, int pages,
-                                 const QString &sourceHash, bool pdfImagesChecked, qint64 reviewId, qint64 replaces);
+                                 const QString &sourceHash, bool pdfImagesChecked, qint64 reviewId, qint64 replaces,
+                                 bool detectConflicts = true);
     bool addMemoryPatch(const QString &layer, const QString &type, const QString &before,
                         const QString &after, const QString &reason);
     QSqlDatabase m_db;

@@ -16,6 +16,8 @@ Window {
     property bool chatReplyActive: false
     property string reasoningPreview: ""
     readonly property bool showReasoningPreview: companion.showReasoning && reasoningPreview.length > 0
+    property bool analysisDismissed: false
+    readonly property bool showingAnalysis: !analysisDismissed && companion.knowledgeAnalysisTopic.length > 0
     property string destination: "chat"
     property string headline: ""
     property string summary: ""
@@ -28,8 +30,9 @@ Window {
     objectName: "replyBubble"
     title: companion.characterName + " · 状态"
     transientParent: anchorWindow
-    visible: anchorWindow.visible && !suspended && showing
-        && (!panelVisible || showReasoningPreview || destination === "idle-review")
+    visible: anchorWindow.visible && !suspended
+        && (showingAnalysis || (showing
+            && (!panelVisible || showReasoningPreview || destination === "idle-review")))
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint | Qt.WindowDoesNotAcceptFocus
            | (companion.alwaysOnTop ? Qt.WindowStaysOnTopHint : 0)
     color: Theme.white
@@ -122,6 +125,9 @@ Window {
 
     Connections {
         target: bubble.companion
+        function onKnowledgeAnalysisChanged() {
+            bubble.analysisDismissed = !bubble.companion.mayInterrupt()
+        }
         function onIdleReviewReady(message) {
             bubble.offer("idle-review", qsTr("学习建议"), message, "neutral")
         }
@@ -209,14 +215,19 @@ Window {
         interval: 60000
         repeat: true
         running: bubble.anchorWindow.visible && !bubble.suspended
-            && !bubble.showing && bubble.companion.learningPrompts
+            && !bubble.showing && !bubble.showingAnalysis && bubble.companion.learningPrompts
         onTriggered: bubble.companion.requestIdleReview()
     }
     Timer {
         interval: 180
         repeat: true
-        running: bubble.showing
-        onTriggered: if (!bubble.companion.mayInterrupt()) bubble.dismiss()
+        running: bubble.showing || bubble.showingAnalysis
+        onTriggered: {
+            if (!bubble.companion.mayInterrupt()) {
+                bubble.analysisDismissed = true
+                bubble.dismiss()
+            }
+        }
     }
 
     Rectangle {
@@ -234,8 +245,8 @@ Window {
         StatusLabel {
             objectName: "replyHeadline"
             Layout.fillWidth: true
-            text: bubble.headline
-            stateName: bubble.status
+            text: bubble.showingAnalysis ? qsTr("正在分析可入库知识") : bubble.headline
+            stateName: bubble.showingAnalysis ? "busy" : bubble.status
             maximumLineCount: 1
             elide: Text.ElideRight
         }
@@ -243,7 +254,8 @@ Window {
             objectName: "replySummary"
             Layout.fillWidth: true
             visible: text.length > 0
-            text: bubble.showReasoningPreview ? qsTr("思考过程 · %1").arg(bubble.reasoningPreview) : bubble.summary
+            text: bubble.showingAnalysis ? bubble.companion.knowledgeAnalysisTopic
+                : bubble.showReasoningPreview ? qsTr("思考过程 · %1").arg(bubble.reasoningPreview) : bubble.summary
             textFormat: Text.PlainText
             color: Theme.ink
             font.pixelSize: Theme.bodySize
@@ -257,8 +269,14 @@ Window {
             spacing: Theme.space8
             PaperButton {
                 compact: true
-                text: bubble.destination === "idle-review" ? qsTr("去复习") : qsTr("打开主面板")
+                text: bubble.showingAnalysis ? qsTr("打开知识库")
+                    : bubble.destination === "idle-review" ? qsTr("去复习") : qsTr("打开主面板")
                 onClicked: {
+                    if (bubble.showingAnalysis) {
+                        bubble.analysisDismissed = true
+                        bubble.openRequested("knowledge-library")
+                        return
+                    }
                     if (bubble.destination === "idle-review") {
                         const review = bubble.companion.takeIdleReview(true)
                         bubble.dismiss()
@@ -276,6 +294,7 @@ Window {
                 quiet: true
                 text: "稍后"
                 onClicked: {
+                    bubble.analysisDismissed = true
                     if (bubble.destination === "idle-review")
                         bubble.companion.takeIdleReview(false)
                     bubble.dismiss()

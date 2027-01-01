@@ -129,6 +129,11 @@ Window {
         knowledgePage.showPending()
     }
 
+    function showKnowledgeLibrary() {
+        present(1)
+        knowledgePage.showLibrary()
+    }
+
     function showIdleReview(review) {
         present(1)
         knowledgePage.showIdleReview(review)
@@ -697,6 +702,14 @@ Window {
                     spacing: Theme.space8
 
                     PaperNotice {
+                        objectName: "knowledgeAnalysisBubble"
+                        Layout.fillWidth: true
+                        visible: chatWindow.companion.knowledgeAnalysisTopic.length > 0
+                        text: qsTr("正在分析可入库知识 · %1").arg(chatWindow.companion.knowledgeAnalysisTopic)
+                        stateName: "busy"
+                    }
+
+                    PaperNotice {
                         Layout.fillWidth: true
                         visible: chatWindow.companion.chatError.length > 0
                         text: chatWindow.companion.chatError
@@ -775,6 +788,7 @@ Window {
                             TextArea {
                                 id: composer
                                 objectName: "messageComposer"
+                                onTextChanged: chatWindow.companion.noteChatActivity()
                                 Accessible.name: "输入消息"
                                 padding: Theme.space12
                                 font.pixelSize: Theme.bodySize
