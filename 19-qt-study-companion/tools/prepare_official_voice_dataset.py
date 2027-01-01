@@ -163,8 +163,9 @@ def main() -> int:
 
     example = {
         "engine": "gpt_sovits_http",
+        "mode": "zero-shot",
         "endpoint": "http://127.0.0.1:9880/tts",
-        "ref_audio_path": str((output_root / entries[0]["audio"]).resolve()) if entries else "",
+        "ref_audio_path": entries[0]["audio"] if entries else "",
         "prompt_text": entries[0]["text"] if entries else "",
         "prompt_language": "zh",
         "text_language": "zh",

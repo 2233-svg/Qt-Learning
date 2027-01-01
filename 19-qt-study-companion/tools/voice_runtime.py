@@ -150,9 +150,12 @@ def speak_with_gpt_sovits(text, model_path, volume):
     try:
         model_file = Path(model_path).resolve()
         model = json.loads(model_file.read_text(encoding="utf-8"))
-        if model.get("engine") != "gpt_sovits_http":
+        if not isinstance(model, dict) or model.get("engine") != "gpt_sovits_http":
             return "GPT-SoVITS 音色配置无效"
-        reference_audio = Path(str(model.get("ref_audio_path", "")))
+        reference_value = str(model.get("ref_audio_path", "")).strip()
+        if not reference_value:
+            return "GPT-SoVITS 音色配置缺少参考音频"
+        reference_audio = Path(reference_value)
         if not reference_audio.is_absolute():
             beside_model = model_file.parent / reference_audio
             beside_application = ROOT.parent / reference_audio
@@ -160,22 +163,64 @@ def speak_with_gpt_sovits(text, model_path, volume):
                 reference_audio = beside_model
             elif beside_application.is_file():
                 reference_audio = beside_application
-        payload = {
-            "text": text,
-            "text_lang": model.get("text_language", "zh"),
-            "ref_audio_path": str(reference_audio.resolve()),
-            "prompt_text": model.get("prompt_text", ""),
-            "prompt_lang": model.get("prompt_language", "zh"),
-            "batch_size": 1,
-            "media_type": "wav",
-            "streaming_mode": False,
-        }
-        request = Request(model["endpoint"], data=json.dumps(payload).encode("utf-8"),
-                          headers={"Content-Type": "application/json"}, method="POST")
-        with urlopen(request, timeout=120) as response:
-            audio = response.read()
+            else:
+                reference_audio = beside_model
+        if not reference_audio.is_file():
+            return "GPT-SoVITS 参考音频不存在"
+        endpoint = str(model.get("endpoint", "")).strip()
+        if not endpoint.lower().startswith(("http://", "https://")):
+            return "GPT-SoVITS 服务地址无效"
+
         with tempfile.TemporaryDirectory(prefix="study-sovits-") as directory:
-            temporary = Path(directory) / "speech.wav"
+            workspace = Path(directory)
+            prepared_reference = reference_audio
+            if reference_audio.suffix.lower() == ".wem":
+                decoder_candidates = [
+                    ROOT / "vgmstream" / "vgmstream-cli.exe",
+                    ROOT.parent / "voice-tools" / "vgmstream" / "vgmstream-cli.exe",
+                ]
+                decoder = next(
+                    (candidate for candidate in decoder_candidates if candidate.is_file()),
+                    None,
+                )
+                if decoder is None:
+                    return "GPT-SoVITS 缺少 WEM 解码器，无法读取参考音频"
+                prepared_reference = workspace / "reference.wav"
+                try:
+                    subprocess.run(
+                        [str(decoder), "-o", str(prepared_reference), str(reference_audio)],
+                        check=True, timeout=120,
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
+                except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                    return "GPT-SoVITS 参考音频解码失败"
+                if not prepared_reference.is_file():
+                    return "GPT-SoVITS 参考音频解码失败"
+
+            batch_size = model.get("batch_size", 1)
+            if isinstance(batch_size, bool) or not isinstance(batch_size, int):
+                batch_size = 1
+            batch_size = max(1, min(batch_size, 4))
+            timeout_seconds = model.get("timeout_seconds", 120)
+            if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)):
+                timeout_seconds = 120
+            timeout_seconds = max(10, min(300, timeout_seconds))
+            payload = {
+                "text": text,
+                "text_lang": model.get("text_language", "zh"),
+                "ref_audio_path": str(prepared_reference.resolve()),
+                "prompt_text": model.get("prompt_text", ""),
+                "prompt_lang": model.get("prompt_language", "zh"),
+                "batch_size": batch_size,
+                "media_type": "wav",
+                "streaming_mode": False,
+            }
+            request = Request(endpoint, data=json.dumps(payload).encode("utf-8"),
+                              headers={"Content-Type": "application/json"}, method="POST")
+            with urlopen(request, timeout=timeout_seconds) as response:
+                audio = response.read()
+            temporary = workspace / "speech.wav"
             temporary.write_bytes(audio)
             if play_audio(temporary, volume):
                 emit("status", state="done", message="已使用 GPT-SoVITS 角色音色朗读。")

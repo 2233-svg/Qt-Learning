@@ -3,7 +3,13 @@
     [Parameter(Mandatory = $true)]
     [string]$CharacterId,
     [string]$VoiceIndex,
-    [string]$TrainerDirectory
+    [string]$TrainerDirectory,
+    [ValidateSet('Training', 'Service')]
+    [string]$Mode = 'Training',
+    [ValidateRange(1, 65535)]
+    [int]$Port = 9880,
+    [ValidateRange(10, 900)]
+    [int]$StartupTimeoutSeconds = 180
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,7 +22,7 @@ function Write-TrainerStage([int]$Progress, [string]$Message) {
     Write-Output "STUDY_VOICE $event"
 }
 
-Write-TrainerStage 5 '正在检查训练工具、角色音频和磁盘空间…'
+Write-TrainerStage 5 '正在检查 GPT-SoVITS 组件、角色音频和磁盘空间…'
 
 if ([string]::IsNullOrWhiteSpace($ApplicationDirectory)) {
     $scriptParent = [System.IO.Directory]::GetParent($PSScriptRoot).FullName
@@ -34,18 +40,20 @@ if ($CharacterId -notmatch '^[a-z0-9-]+$') {
     throw "角色 ID 格式不正确：$CharacterId"
 }
 
-if ([string]::IsNullOrWhiteSpace($VoiceIndex)) {
-    $VoiceIndex = Join-Path $ApplicationDirectory "voice-library/$CharacterId/index.json"
-}
-$voiceDecoder = Join-Path $ApplicationDirectory 'voice-tools/vgmstream/vgmstream-cli.exe'
-$voicePython = Join-Path $ApplicationDirectory 'voice-runtime/python.exe'
-if (-not (Test-Path -LiteralPath $voicePython -PathType Leaf)) {
-    $voicePython = Join-Path $ApplicationDirectory 'document-ai-runtime/python.exe'
-}
-$prepareScript = Join-Path $ApplicationDirectory 'voice-tools/prepare_voice_training.py'
-foreach ($path in @($voiceIndex, $voiceDecoder, $voicePython, $prepareScript)) {
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-        throw "项目语音素材或工具缺失：$path"
+if ($Mode -eq 'Training') {
+    if ([string]::IsNullOrWhiteSpace($VoiceIndex)) {
+        $VoiceIndex = Join-Path $ApplicationDirectory "voice-library/$CharacterId/index.json"
+    }
+    $voiceDecoder = Join-Path $ApplicationDirectory 'voice-tools/vgmstream/vgmstream-cli.exe'
+    $voicePython = Join-Path $ApplicationDirectory 'voice-runtime/python.exe'
+    if (-not (Test-Path -LiteralPath $voicePython -PathType Leaf)) {
+        $voicePython = Join-Path $ApplicationDirectory 'document-ai-runtime/python.exe'
+    }
+    $prepareScript = Join-Path $ApplicationDirectory 'voice-tools/prepare_voice_training.py'
+    foreach ($path in @($VoiceIndex, $voiceDecoder, $voicePython, $prepareScript)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "项目语音素材或工具缺失：$path"
+        }
     }
 }
 
@@ -84,11 +92,11 @@ $memory = if ($null -ne $nvidiaSmi) {
 }
 $maxMemory = ($memory | Measure-Object -Maximum).Maximum
 $hardware = if (!$maxMemory) {
-    '未检测到可用的 NVIDIA 显存。仍可准备数据，GPU 微调请在符合要求的设备上进行。'
+    '未检测到可用的 NVIDIA 显存。请先验证零样本推理；LoRA 微调需在符合要求的设备上进行。'
 } elseif ($maxMemory -lt 8000) {
-    "检测到最高 $maxMemory MiB 显存，低于 v3 LoRA 建议的 8 GB。仍可准备数据。"
+    "检测到最高 $maxMemory MiB 显存。建议先使用零样本克隆，无需在本机做 LoRA 微调；v3 LoRA 官方建议至少 8 GB 显存。"
 } else {
-    "检测到最高 $maxMemory MiB 显存。"
+    "检测到最高 $maxMemory MiB 显存。可先用零样本克隆，再按需要选择 LoRA 微调。"
 }
 $hardwareEvent = @{ kind = 'hardware'; message = $hardware } | ConvertTo-Json -Compress
 Write-Output "STUDY_VOICE $hardwareEvent"
@@ -235,48 +243,133 @@ if (-not (Test-Path -LiteralPath $webuiScript -PathType Leaf)) {
     }
 }
 
-$datasetDirectory = Join-Path $trainerDirectory "GPT_SoVITS/dataset/StudyCompanion/$CharacterId"
-Write-TrainerStage 72 "正在准备 $CharacterId 的本机训练数据…"
-& $voicePython $prepareScript --index $voiceIndex --output $datasetDirectory `
-    --decoder $voiceDecoder --character $CharacterId
-if ($LASTEXITCODE -ne 0) {
-    throw "角色训练数据准备失败，Python 退出码 $LASTEXITCODE。"
+if ($Mode -eq 'Training') {
+    $datasetDirectory = Join-Path $trainerDirectory "GPT_SoVITS/dataset/StudyCompanion/$CharacterId"
+    Write-TrainerStage 72 "正在准备 $CharacterId 的本机训练数据…"
+    & $voicePython $prepareScript --index $VoiceIndex --output $datasetDirectory `
+        --decoder $voiceDecoder --character $CharacterId
+    if ($LASTEXITCODE -ne 0) {
+        throw "角色训练数据准备失败，Python 退出码 $LASTEXITCODE。"
+    }
+
+    $manifest = @{
+        source = 'RVC-Boss/GPT-SoVITS official Windows package'
+        package = 'GPT-SoVITS-v3lora-20250228'
+        character = $CharacterId
+        dataset = "GPT_SoVITS/dataset/StudyCompanion/$CharacterId/dataset.list"
+        preparedAtUtc = [DateTime]::UtcNow.ToString('o')
+    }
+    $manifestPath = Join-Path $datasetDirectory 'studycompanion-training.json'
+    $manifest | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+
+    $webuiSource = Join-Path $trainerDirectory 'webui.py'
+    if (-not (Test-Path -LiteralPath $webuiSource -PathType Leaf)) {
+        throw 'GPT-SoVITS 整合包缺少 WebUI 源码。'
+    }
+    $webuiText = [System.IO.File]::ReadAllText($webuiSource, [System.Text.Encoding]::UTF8)
+    $defaultDataset = 'value=r"D:\RVC1006\GPT-SoVITS\raw\xxx.list",'
+    $datasetDefault = 'value=os.environ.get("STUDYCOMPANION_DATASET_LIST", r"D:\RVC1006\GPT-SoVITS\raw\xxx.list"),'
+    if ($webuiText.Contains($defaultDataset)) {
+        $webuiText = $webuiText.Replace($defaultDataset, $datasetDefault)
+    } elseif (-not $webuiText.Contains('STUDYCOMPANION_DATASET_LIST')) {
+        throw '这个 GPT-SoVITS 版本没有可识别的训练标注框，无法自动填入项目训练数据。'
+    }
+    $experimentPattern = '(label=i18n\("\*实验/模型名"\),\s*value=)"xxx"'
+    if ([System.Text.RegularExpressions.Regex]::IsMatch($webuiText, $experimentPattern)) {
+        $webuiText = [System.Text.RegularExpressions.Regex]::Replace(
+            $webuiText, $experimentPattern,
+            '$1os.environ.get("STUDYCOMPANION_EXPERIMENT", "StudyCompanion")', 1)
+    }
+    $webuiSourceEncoding = [System.Text.UTF8Encoding]::new($false)
+    [System.IO.File]::WriteAllText($webuiSource, $webuiText, $webuiSourceEncoding)
+
+    Write-Output "训练清单已生成：$datasetDirectory\dataset.list"
+    Write-TrainerStage 94 '正在启动 GPT-SoVITS WebUI…'
+    $env:STUDYCOMPANION_DATASET_LIST = Join-Path $datasetDirectory 'dataset.list'
+    $env:STUDYCOMPANION_EXPERIMENT = "StudyCompanion_$CharacterId"
+    Start-Process -FilePath $webuiScript -WorkingDirectory $trainerDirectory
+    Write-TrainerStage 100 'WebUI 已启动。首次载入模型时请等待页面完成加载。'
+    return
 }
 
-$manifest = @{
-    source = 'RVC-Boss/GPT-SoVITS official Windows package'
-    package = 'GPT-SoVITS-v3lora-20250228'
-    character = $CharacterId
-    dataset = "GPT_SoVITS/dataset/StudyCompanion/$CharacterId/dataset.list"
-    preparedAtUtc = [DateTime]::UtcNow.ToString('o')
+function Test-LocalTcpPort([int]$Port) {
+    $client = [System.Net.Sockets.TcpClient]::new()
+    try {
+        $pending = $client.BeginConnect('127.0.0.1', $Port, $null, $null)
+        if (-not $pending.AsyncWaitHandle.WaitOne(350)) {
+            return $false
+        }
+        $client.EndConnect($pending)
+        return $true
+    } catch {
+        return $false
+    } finally {
+        $client.Dispose()
+    }
 }
-$manifestPath = Join-Path $datasetDirectory 'studycompanion-training.json'
-$manifest | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
 
-$webuiSource = Join-Path $trainerDirectory 'webui.py'
-if (-not (Test-Path -LiteralPath $webuiSource -PathType Leaf)) {
-    throw 'GPT-SoVITS 整合包缺少 WebUI 源码。'
+function Test-GptSoVitsApi([int]$Port) {
+    try {
+        $response = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 `
+            -Uri "http://127.0.0.1:$Port/openapi.json"
+        return $response.StatusCode -eq 200 -and $response.Content -match '"/tts"'
+    } catch {
+        return $false
+    }
 }
-$webuiText = [System.IO.File]::ReadAllText($webuiSource, [System.Text.Encoding]::UTF8)
-$defaultDataset = 'value=r"D:\RVC1006\GPT-SoVITS\raw\xxx.list",'
-$datasetDefault = 'value=os.environ.get("STUDYCOMPANION_DATASET_LIST", r"D:\RVC1006\GPT-SoVITS\raw\xxx.list"),'
-if ($webuiText.Contains($defaultDataset)) {
-    $webuiText = $webuiText.Replace($defaultDataset, $datasetDefault)
-} elseif (-not $webuiText.Contains('STUDYCOMPANION_DATASET_LIST')) {
-    throw '这个 GPT-SoVITS 版本没有可识别的训练标注框，无法自动填入项目训练数据。'
-}
-$experimentPattern = '(label=i18n\("\*实验/模型名"\),\s*value=)"xxx"'
-if ([System.Text.RegularExpressions.Regex]::IsMatch($webuiText, $experimentPattern)) {
-    $webuiText = [System.Text.RegularExpressions.Regex]::Replace(
-        $webuiText, $experimentPattern,
-        '$1os.environ.get("STUDYCOMPANION_EXPERIMENT", "StudyCompanion")', 1)
-}
-$webuiSourceEncoding = [System.Text.UTF8Encoding]::new($false)
-[System.IO.File]::WriteAllText($webuiSource, $webuiText, $webuiSourceEncoding)
 
-Write-Output "训练清单已生成：$datasetDirectory\dataset.list"
-Write-TrainerStage 94 '正在启动 GPT-SoVITS WebUI…'
-$env:STUDYCOMPANION_DATASET_LIST = Join-Path $datasetDirectory 'dataset.list'
-$env:STUDYCOMPANION_EXPERIMENT = "StudyCompanion_$CharacterId"
-Start-Process -FilePath $webuiScript -WorkingDirectory $trainerDirectory
-Write-TrainerStage 100 'WebUI 已启动。首次载入模型时请等待页面完成加载。'
+if (Test-LocalTcpPort $Port) {
+    if (Test-GptSoVitsApi $Port) {
+        Write-TrainerStage 100 "本机 $Port 端口已有 GPT-SoVITS 服务，可直接使用零样本语音。"
+        return
+    }
+    throw "本机 $Port 端口已被其他程序占用，请关闭它或更换 GPT-SoVITS 服务端口。"
+}
+
+$apiScript = Join-Path $trainerDirectory 'api_v2.py'
+$inferenceConfig = Join-Path $trainerDirectory 'GPT_SoVITS/configs/tts_infer.yaml'
+if (-not (Test-Path -LiteralPath $apiScript -PathType Leaf) -or
+    -not (Test-Path -LiteralPath $inferenceConfig -PathType Leaf)) {
+    throw 'GPT-SoVITS 整合包缺少 api_v2.py 或推理配置，请重新安装。'
+}
+$packagePython = @(
+    (Join-Path $trainerDirectory 'runtime/python.exe'),
+    (Join-Path $trainerDirectory 'python.exe'),
+    (Join-Path $trainerDirectory 'venv/Scripts/python.exe')
+) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+if ($null -eq $packagePython) {
+    throw 'GPT-SoVITS 整合包缺少可运行 API 服务的 Python 环境。'
+}
+
+$logDirectory = Join-Path $trainerDirectory 'studycompanion-logs'
+New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+$apiLog = Join-Path $logDirectory 'zero-shot-service.out.log'
+$apiErrorLog = Join-Path $logDirectory 'zero-shot-service.err.log'
+Write-TrainerStage 72 "正在启动本机零样本语音服务（127.0.0.1:$Port）…"
+$apiProcess = Start-Process -FilePath $packagePython -ArgumentList @(
+    'api_v2.py', '-a', '127.0.0.1', '-p', "$Port",
+    '-c', 'GPT_SoVITS/configs/tts_infer.yaml'
+) -WorkingDirectory $trainerDirectory -WindowStyle Hidden -PassThru `
+    -RedirectStandardOutput $apiLog -RedirectStandardError $apiErrorLog
+
+for ($elapsed = 0; $elapsed -lt $StartupTimeoutSeconds; $elapsed++) {
+    Start-Sleep -Seconds 1
+    if ((Test-LocalTcpPort $Port) -and (Test-GptSoVitsApi $Port)) {
+        Write-TrainerStage 100 "本机零样本服务已就绪：http://127.0.0.1:$Port/tts"
+        return
+    }
+    $apiProcess.Refresh()
+    if ($apiProcess.HasExited) {
+        $detail = (Get-Content -LiteralPath $apiErrorLog -Tail 12 -ErrorAction SilentlyContinue) -join "`n"
+        if ([string]::IsNullOrWhiteSpace($detail)) {
+            $detail = (Get-Content -LiteralPath $apiLog -Tail 12 -ErrorAction SilentlyContinue) -join "`n"
+        }
+        throw "GPT-SoVITS 零样本服务启动失败，退出码 $($apiProcess.ExitCode)。$detail"
+    }
+    if ($elapsed -gt 0 -and $elapsed % 15 -eq 0) {
+        $progress = [Math]::Min(96, 72 + [int]($elapsed * 24 / $StartupTimeoutSeconds))
+        Write-TrainerStage $progress '服务正在载入模型，请稍候…'
+    }
+}
+
+throw "GPT-SoVITS 零样本服务在 $StartupTimeoutSeconds 秒内没有完成启动。请查看 $apiErrorLog。"

@@ -780,6 +780,137 @@ Flickable {
 
         Rectangle {
             width: content.width
+            height: zeroShotCard.implicitHeight + 28
+            visible: root.section === "voice"
+            radius: Theme.radiusCard
+            color: Theme.white
+            border.color: Theme.edge
+
+            Column {
+                id: zeroShotCard
+                x: 14
+                y: 14
+                width: parent.width - 28
+                spacing: Theme.space8
+
+                Text {
+                    text: "零样本角色音色"
+                    color: Theme.ink
+                    font.pixelSize: Theme.sectionSize
+                    font.weight: Font.DemiBold
+                }
+
+                Text {
+                    width: parent.width
+                    text: "先从游戏原声准备一段 3–10 秒参考音频。GPT-SoVITS 用它合成新句子，不需要先训练模型；原话仍然直接播放游戏原声，服务不可用时回退到系统语音。"
+                    textFormat: Text.PlainText
+                    color: Theme.muted
+                    font.pixelSize: Theme.metaSize
+                    wrapMode: Text.Wrap
+                }
+
+                Text {
+                    width: parent.width
+                    text: "4 GB 显存优先使用这条路线。只有相似度仍不满意时，再考虑下面的 LoRA 微调。"
+                    textFormat: Text.PlainText
+                    color: Theme.muted
+                    font.pixelSize: Theme.metaSize
+                    wrapMode: Text.Wrap
+                }
+
+                Text {
+                    width: parent.width
+                    text: root.companion.zeroShotVoiceReady
+                        ? "当前已配置零样本参考音频。"
+                        : root.companion.voiceModelReady
+                            ? "当前已有自定义音色配置，可继续使用或明确替换为零样本参考。"
+                            : "尚未配置合成音色；游戏原声和系统语音仍可使用。"
+                    color: root.companion.voiceModelReady ? Theme.success : Theme.muted
+                    font.pixelSize: Theme.metaSize
+                    wrapMode: Text.Wrap
+                }
+
+                PaperNotice {
+                    width: parent.width
+                    visible: root.companion.zeroShotVoiceBusy
+                        || root.companion.zeroShotVoiceStatus.length > 0
+                    text: root.companion.zeroShotVoiceStatus
+                    stateName: root.companion.zeroShotVoiceState
+                }
+
+                PaperButton {
+                    id: prepareZeroShotButton
+                    width: parent.width
+                    text: root.companion.zeroShotVoiceBusy
+                        ? "正在准备零样本参考…"
+                        : root.companion.voiceModelReady
+                            ? "重新选择零样本参考"
+                            : "准备零样本音色"
+                    enabled: !root.companion.zeroShotVoiceBusy
+                        && root.companion.officialVoiceReady
+                        && root.companion.voiceRuntimeReady
+                        && !root.companion.officialVoiceBuildBusy
+                    onClicked: {
+                        if (root.companion.voiceModelReady)
+                            root.confirm("备份并替换当前音色配置？", prepareZeroShotButton,
+                                         function() { root.companion.replaceZeroShotVoice() })
+                        else
+                            root.companion.prepareZeroShotVoice()
+                    }
+                }
+
+                PaperNotice {
+                    width: parent.width
+                    visible: root.companion.voiceSetupService
+                        && (root.companion.voiceTrainerBusy
+                            || root.companion.voiceTrainerStatus.length > 0
+                            || root.companion.voiceTrainerFailed)
+                    text: root.companion.voiceTrainerStatus
+                    stateName: root.companion.voiceTrainerFailed ? "error"
+                        : root.companion.voiceTrainerBusy ? "busy"
+                            : root.companion.voiceTrainerStatus.length > 0 ? "done" : "neutral"
+                }
+
+                ProgressBar {
+                    width: parent.width
+                    visible: root.companion.voiceSetupService && root.companion.voiceTrainerBusy
+                    from: 0
+                    to: 100
+                    value: root.companion.voiceTrainerProgress
+                    Accessible.name: qsTr("GPT-SoVITS 零样本服务准备进度")
+                }
+
+                PaperNotice {
+                    width: parent.width
+                    visible: root.companion.voiceSetupService
+                        && root.companion.voiceTrainerHardware.length > 0
+                    text: root.companion.voiceTrainerHardware
+                }
+
+                PaperButton {
+                    width: parent.width
+                    text: root.companion.voiceTrainerBusy && root.companion.voiceSetupService
+                        ? "正在启动零样本服务…"
+                        : root.companion.voiceTrainerFailed && root.companion.voiceSetupService
+                            ? qsTr("重试启动零样本服务")
+                            : "启动零样本语音服务"
+                    enabled: !root.companion.voiceTrainerBusy
+                    onClicked: root.companion.startZeroShotService()
+                }
+
+                Text {
+                    width: parent.width
+                    text: "首次启动会安装约 6.8 GB 的 GPT-SoVITS 运行包并启动本机 127.0.0.1:9880 服务。安装内容只保存在当前电脑。"
+                    textFormat: Text.PlainText
+                    color: Theme.muted
+                    font.pixelSize: Theme.metaSize
+                    wrapMode: Text.Wrap
+                }
+            }
+        }
+
+        Rectangle {
+            width: content.width
             height: trainingCard.implicitHeight + 28
             visible: root.section === "voice"
             radius: Theme.radiusCard
@@ -794,7 +925,7 @@ Flickable {
                 spacing: Theme.space8
 
                 Text {
-                    text: "音色训练"
+                    text: "进阶：LoRA 微调（可选）"
                     color: Theme.ink
                     font.pixelSize: Theme.sectionSize
                     font.weight: Font.DemiBold
@@ -802,7 +933,7 @@ Flickable {
 
                 Text {
                     width: parent.width
-                    text: "先准备 WAV 数据集，再交给本机 GPT-SoVITS。训练数据只留在当前电脑。"
+                    text: "只有在零样本音色仍不够像时再使用。这里会把整套原声解码成 WAV 并交给 GPT-SoVITS 微调；4 GB 显存需要严格控制参数，能否完成取决于显卡、模型版本和本机环境。"
                     textFormat: Text.PlainText
                     color: Theme.muted
                     font.pixelSize: Theme.metaSize
@@ -811,7 +942,8 @@ Flickable {
 
                 PaperNotice {
                     width: parent.width
-                    visible: root.companion.voiceTrainerStatus.length > 0
+                    visible: !root.companion.voiceSetupService
+                        && root.companion.voiceTrainerStatus.length > 0
                     text: root.companion.voiceTrainerStatus
                     stateName: root.companion.voiceTrainerFailed ? "error"
                         : root.companion.voiceTrainerBusy ? "busy" : "done"
@@ -819,7 +951,7 @@ Flickable {
 
                 ProgressBar {
                     width: parent.width
-                    visible: root.companion.voiceTrainerBusy
+                    visible: !root.companion.voiceSetupService && root.companion.voiceTrainerBusy
                     from: 0
                     to: 100
                     value: root.companion.voiceTrainerProgress
@@ -828,7 +960,8 @@ Flickable {
 
                 PaperNotice {
                     width: parent.width
-                    visible: root.companion.voiceTrainerHardware.length > 0
+                    visible: !root.companion.voiceSetupService
+                        && root.companion.voiceTrainerHardware.length > 0
                     text: root.companion.voiceTrainerHardware
                 }
 
@@ -840,7 +973,7 @@ Flickable {
                     PaperButton {
                         width: (parent.width - parent.spacing) / 2
                         height: parent.height
-                        text: "准备音色训练"
+                        text: "准备 LoRA 数据集"
                         enabled: !root.companion.busy
                             && root.companion.officialVoiceReady
                         onClicked: root.companion.prepareCharacterVoiceTraining()
@@ -851,7 +984,7 @@ Flickable {
                         height: parent.height
                         text: root.companion.voiceTrainerBusy
                             ? "正在配置训练环境…" : root.companion.voiceTrainerFailed
-                                ? qsTr("重试启动训练器") : "打开 GPT-SoVITS 训练器"
+                                ? qsTr("重试启动训练器") : "打开 LoRA 训练器"
                         enabled: !root.companion.voiceTrainerBusy
                             && root.companion.officialVoiceReady
                         onClicked: root.companion.launchVoiceTrainer()
@@ -1035,6 +1168,7 @@ Flickable {
                         enabled: !root.companion.busy && !root.companion.importingAvatar
                             && !root.companion.voiceBusy && !root.companion.voiceBuildBusy
                             && !root.companion.officialVoiceBuildBusy && !root.companion.voiceTrainerBusy
+                            && !root.companion.zeroShotVoiceBusy
                         onClicked: root.companion.confirmDataRestore()
                     }
                     PaperButton {
@@ -1096,6 +1230,7 @@ Flickable {
                     text: "迁移旧版个人素材"
                     enabled: !root.companion.busy && !root.companion.importingAvatar
                         && !root.companion.voiceTrainerBusy && !root.companion.officialVoiceBuildBusy
+                        && !root.companion.zeroShotVoiceBusy
                     onClicked: root.backupStatus = root.companion.migratePersonalAssets()
                 }
 

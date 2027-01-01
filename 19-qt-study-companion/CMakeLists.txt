@@ -246,7 +246,8 @@ if(cppIdeDefault AND NOT STUDY_COMPANION_PMX_RUNTIME)
     include(tools/bundle_pmx.cmake)
 endif()
 set(voiceTools build_voice_runtime.ps1 build_voice_runtime.bat voice_runtime.py
-    prepare_official_voice_dataset.py prepare_voice_training.py setup_gpt_sovits_training.ps1)
+    prepare_official_voice_dataset.py prepare_zero_shot_voice.py
+    prepare_voice_training.py setup_gpt_sovits_training.ps1)
 list(TRANSFORM voiceTools PREPEND "${CMAKE_CURRENT_LIST_DIR}/tools/")
 add_custom_target(StudyCompanionVoiceTools
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:StudyCompanion>/voice-tools"
