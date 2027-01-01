@@ -2123,6 +2123,12 @@ bool StudyCompanion::startSelfMaintenance(const QString &request, bool newBubble
 {
     if (request.isEmpty() || busy())
         return false;
+    if (knowledgeStaysLocal()) {
+        m_agentStatus = tr("知识库仅本机处理期间，项目 Agent 已暂停访问此工作区。");
+        emit agentChanged();
+        setError(m_agentStatus);
+        return false;
+    }
     if (resume && !canResumeAgent()) {
         setError(tr("上次 Agent 会话标识无效，请先开启一个新任务。"));
         return false;
@@ -2771,10 +2777,8 @@ void StudyCompanion::retry()
     if (input.isEmpty())
         return;
     if (m_knowledgeRequest == KnowledgeRequest::WithSources) {
-        QList<qint64> ids;
-        for (const auto &block : std::as_const(m_modelKnowledgeBlocks))
-            ids.append(block.id);
-        if (!canSendKnowledgeSources() || m_knowledge.activeBlocks(ids).size() != ids.size()) {
+        const auto ids = knowledgeSourceIds(m_modelKnowledgeBlocks);
+        if (!canSendKnowledgeSources(m_modelKnowledgeBlocks) || m_knowledge.activeBlocks(ids).size() != ids.size()) {
             setError(tr("参考资料或模型权限已变化，请重新提问。"));
             return;
         }
@@ -2885,28 +2889,66 @@ bool StudyCompanion::remoteModelConfigured() const
     return configured() && !ModelClient::isLocalEndpoint(ModelClient::endpointFor(m_baseUrl));
 }
 
+bool StudyCompanion::knowledgeStaysLocal() const
+{
+    return m_settings.value(QStringLiteral("learning/knowledgeStaysLocal"), false).toBool();
+}
+
+void StudyCompanion::setKnowledgeStaysLocal(bool enabled)
+{
+    if (enabled == knowledgeStaysLocal())
+        return;
+    m_settings.setValue(QStringLiteral("learning/knowledgeStaysLocal"), enabled);
+    if (enabled) {
+        if (remoteModelConfigured()) {
+            if (m_client.busy() && m_knowledgeRequest != KnowledgeRequest::None)
+                cancelChatReply();
+            cancelAiProofreading();
+            noteChatActivity();
+        }
+        if (m_agentBusy && m_agentTaskMode == QStringLiteral("maintenance"))
+            cancelAgentTask();
+    }
+    emit settingsChanged();
+}
+
 bool StudyCompanion::remoteKnowledgeAccess() const
 {
-    return remoteModelConfigured()
+    return remoteModelConfigured() && !knowledgeStaysLocal()
         && m_settings.value(QStringLiteral("learning/knowledgeModelEndpoint")).toString()
             == ModelClient::endpointFor(m_baseUrl).toString();
 }
 
 void StudyCompanion::setRemoteKnowledgeAccess(bool enabled)
 {
-    if (!remoteModelConfigured() || enabled == remoteKnowledgeAccess())
+    if (!remoteModelConfigured() || knowledgeStaysLocal() || enabled == remoteKnowledgeAccess())
         return;
     const auto key = QStringLiteral("learning/knowledgeModelEndpoint");
     if (enabled)
         m_settings.setValue(key, ModelClient::endpointFor(m_baseUrl).toString());
-    else
+    else {
         m_settings.remove(key);
+        if (m_client.busy() && m_knowledgeRequest == KnowledgeRequest::WithSources)
+            cancelChatReply();
+        noteChatActivity();
+    }
     emit settingsChanged();
 }
 
-bool StudyCompanion::canSendKnowledgeSources() const
+QList<qint64> StudyCompanion::knowledgeSourceIds(const QList<KnowledgeBlock> &sources)
 {
-    return configured() && (!remoteModelConfigured() || remoteKnowledgeAccess());
+    QList<qint64> ids;
+    for (const auto &block : sources) {
+        if (!ids.contains(block.id))
+            ids.append(block.id);
+    }
+    return ids;
+}
+
+bool StudyCompanion::canSendKnowledgeSources(const QList<KnowledgeBlock> &sources) const
+{
+    return configured() && !sources.isEmpty() && (!remoteModelConfigured()
+        || (remoteKnowledgeAccess() && m_knowledge.mayShareBlocks(knowledgeSourceIds(sources))));
 }
 
 bool StudyCompanion::send(const QString &input, bool newBubble, KnowledgeRequest knowledgeRequest,
@@ -2925,7 +2967,8 @@ bool StudyCompanion::send(const QString &input, bool newBubble, KnowledgeRequest
         return false;
     }
     const bool withSources = knowledgeRequest == KnowledgeRequest::WithSources;
-    if (withSources && (sources.isEmpty() || !canSendKnowledgeSources()))
+    if ((withSources && !canSendKnowledgeSources(sources))
+        || (knowledgeRequest == KnowledgeRequest::Fallback && remoteModelConfigured() && knowledgeStaysLocal()))
         return false;
 
     const QString feedbackInstructions = tr(

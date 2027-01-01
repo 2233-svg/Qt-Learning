@@ -148,6 +148,7 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QVariantMap dailyReminder READ dailyReminder NOTIFY dailyReminderChanged)
     Q_PROPERTY(QString reminderSilenceUntil READ reminderSilenceUntil NOTIFY dailyReminderOptionsChanged)
     Q_PROPERTY(bool localKnowledgeOnly READ localKnowledgeOnly WRITE setLocalKnowledgeOnly NOTIFY knowledgeChanged)
+    Q_PROPERTY(bool knowledgeStaysLocal READ knowledgeStaysLocal WRITE setKnowledgeStaysLocal NOTIFY settingsChanged)
     Q_PROPERTY(bool remoteKnowledgeAccess READ remoteKnowledgeAccess WRITE setRemoteKnowledgeAccess NOTIFY settingsChanged)
     Q_PROPERTY(bool remoteModelConfigured READ remoteModelConfigured NOTIFY settingsChanged)
     Q_PROPERTY(QString embeddingModel READ embeddingModel NOTIFY knowledgeChanged)
@@ -329,6 +330,8 @@ public:
     Q_INVOKABLE int libraryPageForLine(const QString &id, int line) const;
     Q_INVOKABLE bool setLibraryDocumentEnabled(const QString &id, bool enabled);
     Q_INVOKABLE bool setLibraryBlockActive(const QString &document, const QString &block, bool active);
+    Q_INVOKABLE bool setLibraryDocumentRemoteAllowed(const QString &id, bool allowed);
+    Q_INVOKABLE bool setLibraryBlockRemoteAllowed(const QString &document, const QString &block, bool allowed);
     Q_INVOKABLE bool rebuildLibraryIndex(const QString &document);
     bool rebuildingLibraryIndex() const { return m_libraryIndexThread != nullptr; }
     Q_INVOKABLE QString deleteLibraryDocument(const QString &id);
@@ -397,6 +400,8 @@ public:
     void setDoNotDisturb(bool enabled);
     bool localKnowledgeOnly() const;
     void setLocalKnowledgeOnly(bool enabled);
+    bool knowledgeStaysLocal() const;
+    void setKnowledgeStaysLocal(bool enabled);
     bool remoteKnowledgeAccess() const;
     void setRemoteKnowledgeAccess(bool enabled);
     bool remoteModelConfigured() const;
@@ -554,7 +559,8 @@ private:
     QString searchKnowledge(const QString &question, const QList<qint64> &documentIds, bool explicitSearch = true);
     QString replyToKnowledgeMiss(const QString &input, const QString &reason);
     enum class KnowledgeRequest { None, Fallback, WithSources };
-    bool canSendKnowledgeSources() const;
+    bool canSendKnowledgeSources(const QList<KnowledgeBlock> &sources) const;
+    static QList<qint64> knowledgeSourceIds(const QList<KnowledgeBlock> &sources);
     static QVariantList evidenceFor(const QList<KnowledgeBlock> &blocks);
     bool send(const QString &input, bool newBubble, KnowledgeRequest knowledgeRequest = KnowledgeRequest::None,
               QList<KnowledgeBlock> sources = {});
@@ -608,7 +614,7 @@ private:
         QString question;
         QString answer;
         QJsonArray context;
-        bool usesSources = false;
+        QList<qint64> sources;
     };
     QList<ChatKnowledgeTurn> m_chatKnowledgeQueue;
     ModelClient m_chatKnowledgeClient;

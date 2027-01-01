@@ -64,11 +64,13 @@ bool StudyCompanion::startAiProofreading(const QString &id, const QVariantList &
     const auto index = activeDocumentReviewIndex();
     const auto endpoint = ModelClient::endpointFor(m_baseUrl);
     if (busy() || index < 0 || pages.isEmpty() || pages.size() > 50 || !configured() || endpoint.isEmpty()
-        || (!ModelClient::isLocalEndpoint(endpoint) && approvedDestination != modelDestination())
+        || (!ModelClient::isLocalEndpoint(endpoint) && (knowledgeStaysLocal() || approvedDestination != modelDestination()))
         || !flushDocumentReviewEdits())
         return false;
     const auto &review = m_documentReviews.at(index);
     if (id != QString::number(review.id) || (usePdfImage && !review.pdfImagesChecked))
+        return false;
+    if (!ModelClient::isLocalEndpoint(endpoint) && review.replaces && !m_knowledge.mayShareDocument(review.replaces))
         return false;
 
     auto job = std::make_shared<ProofreadingJob>();

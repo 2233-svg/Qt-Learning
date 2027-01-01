@@ -53,6 +53,10 @@ public:
     int documentPageForLine(qint64 id, int line) const;
     bool setDocumentEnabled(qint64 id, bool enabled);
     bool setDocumentBlockActive(qint64 document, qint64 block, bool active);
+    bool setDocumentRemoteAllowed(qint64 id, bool allowed);
+    bool setBlockRemoteAllowed(qint64 document, qint64 block, bool allowed);
+    bool mayShareDocument(qint64 id) const;
+    bool mayShareBlocks(const QList<qint64> &ids) const;
     QVariantMap libraryCapacity() const;
     QVariantList libraryHistory(int offset) const;
     bool rebuildLibraryIndex(qint64 document = 0);

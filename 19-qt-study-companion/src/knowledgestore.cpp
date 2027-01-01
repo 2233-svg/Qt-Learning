@@ -423,6 +423,8 @@ bool KnowledgeStore::open(const QString &path, bool readOnly)
     const Column migrations[]{
         {QStringLiteral("documents"), QStringLiteral("enabled"), QStringLiteral("INTEGER NOT NULL DEFAULT 1")},
         {QStringLiteral("documents"), QStringLiteral("origin"), QStringLiteral("TEXT NOT NULL DEFAULT ''")},
+        {QStringLiteral("documents"), QStringLiteral("remote_allowed"), QStringLiteral("INTEGER NOT NULL DEFAULT 1")},
+        {QStringLiteral("blocks"), QStringLiteral("remote_allowed"), QStringLiteral("INTEGER NOT NULL DEFAULT 1")},
         {QStringLiteral("memories"), QStringLiteral("manual_hold"), QStringLiteral("INTEGER NOT NULL DEFAULT 0")},
         {QStringLiteral("study_tasks"), QStringLiteral("start_time"), QStringLiteral("TEXT NOT NULL DEFAULT ''")},
         {QStringLiteral("study_tasks"), QStringLiteral("weekly"), QStringLiteral("INTEGER NOT NULL DEFAULT 0")},
@@ -532,6 +534,49 @@ bool KnowledgeStore::setDocumentBlockActive(qint64 document, qint64 block, bool 
     query.addBindValue(document);
     query.addBindValue(block);
     return query.exec() && query.numRowsAffected() == 1;
+}
+
+bool KnowledgeStore::setDocumentRemoteAllowed(qint64 id, bool allowed)
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || !query.prepare(QStringLiteral("UPDATE documents SET remote_allowed=? WHERE id=?")))
+        return false;
+    query.addBindValue(allowed);
+    query.addBindValue(id);
+    return query.exec() && query.numRowsAffected() == 1;
+}
+
+bool KnowledgeStore::setBlockRemoteAllowed(qint64 document, qint64 block, bool allowed)
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || !query.prepare(QStringLiteral("UPDATE blocks SET remote_allowed=? WHERE document_id=? AND id=?")))
+        return false;
+    query.addBindValue(allowed);
+    query.addBindValue(document);
+    query.addBindValue(block);
+    return query.exec() && query.numRowsAffected() == 1;
+}
+
+bool KnowledgeStore::mayShareDocument(qint64 id) const
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || !query.prepare(QStringLiteral("SELECT remote_allowed=1 AND NOT EXISTS(SELECT 1 FROM blocks "
+                                                  "WHERE document_id=d.id AND remote_allowed!=1) FROM documents d WHERE id=?")))
+        return false;
+    query.addBindValue(id);
+    return query.exec() && query.next() && query.value(0).toBool();
+}
+
+bool KnowledgeStore::mayShareBlocks(const QList<qint64> &ids) const
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || ids.isEmpty() || !query.prepare(QStringLiteral("SELECT count(*) FROM blocks b JOIN documents d ON "
+        "d.id=b.document_id WHERE d.enabled=1 AND d.remote_allowed=1 AND b.active=1 AND b.remote_allowed=1 AND b.id IN (")
+        + QStringList(ids.size(), QStringLiteral("?")).join(u',') + u')'))
+        return false;
+    for (const auto id : ids)
+        query.addBindValue(id);
+    return query.exec() && query.next() && query.value(0).toLongLong() == ids.size();
 }
 
 QVariantMap KnowledgeStore::libraryCapacity() const
@@ -644,7 +689,7 @@ QVariantMap KnowledgeStore::documentPage(qint64 id, int page) const
     QSqlQuery meta(m_db);
     if (!meta.prepare(QStringLiteral("SELECT d.name,d.enabled,d.created,coalesce(s.pages,0),"
             "coalesce(s.sha256,''),lower(d.name) LIKE '%.pdf',"
-            "CASE WHEN coalesce(s.pages,0)=0 THEN length(d.original) ELSE 0 END "
+            "CASE WHEN coalesce(s.pages,0)=0 THEN length(d.original) ELSE 0 END,d.remote_allowed "
             "FROM documents d LEFT JOIN document_sources s ON s.document_id=d.id WHERE d.id=?")))
         return {};
     meta.addBindValue(id);
@@ -657,6 +702,7 @@ QVariantMap KnowledgeStore::documentPage(qint64 id, int page) const
     const auto hash = meta.value(4).toString();
     QVariantMap result{{QStringLiteral("id"), QString::number(id)}, {QStringLiteral("name"), meta.value(0)},
         {QStringLiteral("enabled"), meta.value(1)}, {QStringLiteral("created"), meta.value(2)},
+        {QStringLiteral("remoteAllowed"), meta.value(7).toBool()},
         {QStringLiteral("page"), page}, {QStringLiteral("pageCount"), count},
         {QStringLiteral("paged"), pages > 0}, {QStringLiteral("sha256"), hash},
         {QStringLiteral("pdf"), pages > 0 && !hash.isEmpty() && meta.value(5).toBool()}};
@@ -699,7 +745,7 @@ QVariantMap KnowledgeStore::documentPage(qint64 id, int page) const
     body.finish();
     QSqlQuery sources(m_db);
     sources.prepare(QStringLiteral("SELECT b.heading,b.summary,b.first_line,b.last_line,b.confidence,b.active,b.id,"
-        "coalesce(n.highlighted,0),coalesce(n.note,''),b.excerpt FROM blocks b LEFT JOIN block_pages p ON p.block_id=b.id "
+        "coalesce(n.highlighted,0),coalesce(n.note,''),b.excerpt,b.remote_allowed FROM blocks b LEFT JOIN block_pages p ON p.block_id=b.id "
         "LEFT JOIN study_notes n ON n.block_id=b.id WHERE b.document_id=? AND "
         "coalesce(p.page,0)=? AND (?=1 OR (b.last_line>=? AND b.first_line<=?)) ORDER BY b.id"));
     sources.addBindValue(id);
@@ -716,7 +762,7 @@ QVariantMap KnowledgeStore::documentPage(qint64 id, int page) const
             {QStringLiteral("confidence"), sources.value(4)}, {QStringLiteral("active"), sources.value(5)},
             {QStringLiteral("id"), QString::number(sources.value(6).toLongLong())},
             {QStringLiteral("highlighted"), sources.value(7).toBool()}, {QStringLiteral("note"), sources.value(8)},
-            {QStringLiteral("excerpt"), sources.value(9)}});
+            {QStringLiteral("excerpt"), sources.value(9)}, {QStringLiteral("remoteAllowed"), sources.value(10).toBool()}});
     }
     if (sources.lastError().isValid())
         return {};
@@ -863,9 +909,9 @@ KnowledgeImport KnowledgeStore::learnDocument(const QString &name, const QString
             : name.contains(QStringLiteral("!/")) ? QStringLiteral("archive") : QStringLiteral("file");
     }
     QSqlQuery document(m_db);
-    if (!document.prepare(QStringLiteral("INSERT INTO documents(id,name,digest,original,created,origin) VALUES ("
+    if (!document.prepare(QStringLiteral("INSERT INTO documents(id,name,digest,original,created,origin,remote_allowed) VALUES ("
                                          "max(coalesce((SELECT max(id) FROM documents),0),"
-                                         "coalesce((SELECT cast(value AS INTEGER) FROM state WHERE key='deletedDocumentId'),0))+1,?,?,?,?,?) "
+                                         "coalesce((SELECT cast(value AS INTEGER) FROM state WHERE key='deletedDocumentId'),0))+1,?,?,?,?,?,?) "
                                          "ON CONFLICT(name,digest) DO NOTHING")))
         return fail();
     document.addBindValue(name);
@@ -873,6 +919,7 @@ KnowledgeImport KnowledgeStore::learnDocument(const QString &name, const QString
     document.addBindValue(text);
     document.addBindValue(created);
     document.addBindValue(sourceType);
+    document.addBindValue(!replaces || mayShareDocument(replaces));
     if (!document.exec())
         return fail();
     if (!document.numRowsAffected()) {

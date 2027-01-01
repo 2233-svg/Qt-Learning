@@ -47,6 +47,7 @@ private slots:
     void excludesWeakAndTitleOnlyEvidence();
     void synchronizesFullTextIndexWithImportedSources();
     void filtersLibraryAndRebuildsIndexesWithoutLosingReferences();
+    void enforcesAndInheritsDocumentAndFragmentSharingRules();
     void managesMemoryVersionsAndExportsAConsistentSnapshot();
     void conflictLookupUsesOnlyReturnedBlocks();
     void replacesOnlyAfterSuccessfulCommit();
@@ -57,6 +58,44 @@ private slots:
     void schedulesCoursesAndDeduplicatesCalendarReminders();
     void searchWithLargeCollection();
 };
+
+void KnowledgeStoreTest::enforcesAndInheritsDocumentAndFragmentSharingRules()
+{
+    QTemporaryDir directory;
+    const auto path = directory.filePath(QStringLiteral("knowledge.sqlite3"));
+    KnowledgeStore store;
+    QVERIFY(store.open(path));
+    const auto first = store.learn(QStringLiteral("课程笔记"), QStringLiteral("Observer signal subscribers disconnect when destroyed."));
+    const auto second = store.learn(QStringLiteral("附录"), QStringLiteral("An IPv6 address represents a 128-bit network interface address."));
+    QVERIFY(first.saved && second.saved);
+    const auto blockId = [&](qint64 id) {
+        return store.documentPage(id, 1).value(QStringLiteral("blocks")).toList().value(0).toMap()
+            .value(QStringLiteral("id")).toLongLong();
+    };
+    const auto primary = blockId(first.documentId);
+    const auto appendix = blockId(second.documentId);
+    QVERIFY(primary > 0 && appendix > 0);
+    QVERIFY(store.mayShareBlocks({primary, appendix}));
+    QVERIFY(!store.setBlockRemoteAllowed(second.documentId, primary, false));
+    QVERIFY(store.setBlockRemoteAllowed(first.documentId, primary, false));
+    QVERIFY(!store.mayShareBlocks({primary, appendix}));
+    QVERIFY(store.mayShareBlocks({appendix}));
+    QVERIFY(!store.mayShareDocument(first.documentId));
+    const auto local = store.search(QStringLiteral("Observer signal subscribers"), 4, {}, {}, {first.documentId});
+    QVERIFY(!local.isEmpty() && local.first().id == primary);
+    QVERIFY(store.setDocumentRemoteAllowed(second.documentId, false));
+    QVERIFY(!store.mayShareBlocks({appendix}));
+    QVERIFY(store.setDocumentRemoteAllowed(second.documentId, true));
+    QVERIFY(store.mayShareBlocks({appendix}));
+    const auto replacement = store.learn(QStringLiteral("课程笔记"), QStringLiteral("Observer subscribers disconnect automatically on destruction."),
+        0, {}, false, first.documentId);
+    QVERIFY(replacement.saved);
+    QVERIFY(!store.documentPage(replacement.documentId, 1).value(QStringLiteral("remoteAllowed")).toBool());
+    QVERIFY(!store.mayShareBlocks({blockId(replacement.documentId)}));
+    KnowledgeStore reopened;
+    QVERIFY(reopened.open(path));
+    QVERIFY(!reopened.mayShareDocument(replacement.documentId));
+}
 
 void KnowledgeStoreTest::schedulesCoursesAndDeduplicatesCalendarReminders()
 {

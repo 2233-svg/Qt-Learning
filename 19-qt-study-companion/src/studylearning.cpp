@@ -257,7 +257,9 @@ void StudyCompanion::queueChatKnowledgeAnalysis(const QString &question, const Q
         return;
 
     ChatKnowledgeTurn turn{ModelClient::endpointFor(m_baseUrl), currentConversationKey(), question.left(1800),
-                           answer.left(3200), {}, usesSources};
+                           answer.left(3200), {}, usesSources ? knowledgeSourceIds(m_modelKnowledgeBlocks) : QList<qint64>{}};
+    if (usesSources && turn.sources.isEmpty())
+        return;
     if (m_history.size() >= 2) {
         const auto previousQuestion = m_history.at(m_history.size() - 2).toObject().value(QStringLiteral("content")).toString();
         const auto previousAnswer = m_history.last().toObject().value(QStringLiteral("content")).toString();
@@ -272,9 +274,11 @@ void StudyCompanion::queueChatKnowledgeAnalysis(const QString &question, const Q
 void StudyCompanion::startChatKnowledgeAnalysis()
 {
     const QUrl endpoint = ModelClient::endpointFor(m_baseUrl);
-    const bool canUseSources = canSendKnowledgeSources();
+    const bool remote = !ModelClient::isLocalEndpoint(endpoint);
+    const bool canUseSources = remoteKnowledgeAccess();
     m_chatKnowledgeQueue.removeIf([&](const ChatKnowledgeTurn &turn) {
-        return turn.endpoint != endpoint || (turn.usesSources && !canUseSources);
+        return turn.endpoint != endpoint || (remote && !turn.sources.isEmpty()
+            && (!canUseSources || !m_knowledge.mayShareBlocks(turn.sources)));
     });
     if (m_chatKnowledgeQueue.isEmpty() || !configured() || !m_knowledge.ready() || busy())
         return;
@@ -1213,6 +1217,24 @@ bool StudyCompanion::setLibraryBlockActive(const QString &document, const QStrin
     return true;
 }
 
+bool StudyCompanion::setLibraryDocumentRemoteAllowed(const QString &id, bool allowed)
+{
+    if (busy() || !m_knowledge.setDocumentRemoteAllowed(id.toLongLong(), allowed))
+        return false;
+    noteChatActivity();
+    emit libraryDocumentsChanged();
+    return true;
+}
+
+bool StudyCompanion::setLibraryBlockRemoteAllowed(const QString &document, const QString &block, bool allowed)
+{
+    if (busy() || !m_knowledge.setBlockRemoteAllowed(document.toLongLong(), block.toLongLong(), allowed))
+        return false;
+    noteChatActivity();
+    emit libraryDocumentsChanged();
+    return true;
+}
+
 bool StudyCompanion::rebuildLibraryIndex(const QString &document)
 {
     bool parsed = false;
@@ -1783,6 +1805,8 @@ QString StudyCompanion::replyToKnowledgeMiss(const QString &input, const QString
     QString answer = reason;
     if (containsPrivateCredential(input, m_apiKey)) {
         answer += tr("\n问题包含凭据，未发送给模型。");
+    } else if (remoteModelConfigured() && knowledgeStaysLocal()) {
+        answer += tr("\n知识库仅在本机处理，本次检索已在本机完成。");
     } else if (configured() && send(input, true, KnowledgeRequest::Fallback)) {
         return tr("本地资料没有可用依据，正在等待已配置的模型回答…");
     } else if (!configured()) {
@@ -1914,13 +1938,14 @@ QString StudyCompanion::searchKnowledge(const QString &question, const QList<qin
                 }
                 if (!fromAttachments && (!result->opened || answer.isEmpty())) {
                     replyToKnowledgeMiss(input, result->opened ? tr("本地资料没有找到足以回答的内容。") : answer);
-                } else if (m_lastKnowledgeReply && canSendKnowledgeSources()
-                           && !containsPrivateCredential(input, m_apiKey)
+                } else if (m_lastKnowledgeReply && !containsPrivateCredential(input, m_apiKey)
                            && send(input, true, KnowledgeRequest::WithSources, result->blocks)) {
                     m_lastKnowledgeBlocks = result->blocks;
                     m_knowledge.markUsed(result->blocks);
                     emit knowledgeChanged();
                 } else {
+                    if (m_lastKnowledgeReply && remoteModelConfigured() && !canSendKnowledgeSources(result->blocks))
+                        answer += tr("\n已按知识库的远程权限在本机展示资料。");
                     if (!model.isEmpty() && !semantic)
                         answer += tr("\n本机语义检索不可用，已用关键词和文本向量核对。");
                     emit knowledgeChanged();

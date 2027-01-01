@@ -865,6 +865,24 @@ ScrollView {
                                 text: root.libraryPage.created ? "入库时间  "
                                     + new Date(root.libraryPage.created).toLocaleString(Qt.locale(), "yyyy-MM-dd HH:mm") : ""
                             }
+                            PaperCheck {
+                                objectName: "documentRemoteAccess"
+                                text: qsTr("允许已授权的远程模型引用此资料")
+                                checked: !!root.libraryPage.remoteAllowed
+                                enabled: !root.companion.busy
+                                onToggled: {
+                                    if (!root.companion.setLibraryDocumentRemoteAllowed(root.libraryPage.id, checked)) {
+                                        checked = Qt.binding(function() { return !!root.libraryPage.remoteAllowed })
+                                        root.libraryNotice = qsTr("无法更新资料的远程权限。")
+                                    } else
+                                        root.libraryNotice = ""
+                                }
+                            }
+                            Wrapped {
+                                visible: root.companion.knowledgeStaysLocal
+                                text: qsTr("全局开关已设为仅本机处理。")
+                                color: Theme.muted
+                            }
                             Flow {
                                 Layout.fillWidth: true
                                 spacing: Theme.space8
@@ -1017,6 +1035,19 @@ ScrollView {
                                             }
                                         }
                                         PaperButton {
+                                            objectName: "blockRemoteAccess"
+                                            compact: true
+                                            text: modelData.remoteAllowed ? qsTr("设为仅本机") : qsTr("允许远程引用片段")
+                                            enabled: !root.companion.busy && !!root.libraryPage.remoteAllowed
+                                            onClicked: {
+                                                const saved = root.companion.setLibraryBlockRemoteAllowed(root.libraryPage.id, modelData.id,
+                                                                                                          !modelData.remoteAllowed)
+                                                root.libraryNotice = saved ? "" : qsTr("无法更新片段的远程权限。")
+                                            }
+                                            ToolTip.visible: hovered
+                                            ToolTip.text: modelData.remoteAllowed ? qsTr("限制此片段留在本机") : qsTr("允许已授权的远程模型引用")
+                                        }
+                                        PaperButton {
                                             compact: true
                                             text: modelData.highlighted || modelData.note ? qsTr("编辑笔记") : qsTr("笔记 / 收藏")
                                             onClicked: {
@@ -1151,6 +1182,8 @@ ScrollView {
             function requestAiReview(pages) {
                 if (root.companion.modelDestinationLocal) {
                     startAiReview(draftId, pages, visualReview.checked, "")
+                } else if (root.companion.knowledgeStaysLocal) {
+                    notice = qsTr("知识库仅本机处理已开启。可配置本机模型进行复核。")
                 } else {
                     approveAiReview.draft = draftId
                     approveAiReview.pages = pages
@@ -1846,14 +1879,21 @@ ScrollView {
                     color: Theme.muted
                 }
                 PaperCheck {
+                    objectName: "knowledgeStaysLocal"
+                    text: qsTr("知识库仅在本机处理")
+                    checked: root.companion.knowledgeStaysLocal
+                    onToggled: root.companion.knowledgeStaysLocal = checked
+                }
+                PaperCheck {
                     visible: root.companion.remoteModelConfigured
                     text: "允许当前远程模型参考本地资料片段"
                     checked: root.companion.remoteKnowledgeAccess
+                    enabled: !root.companion.knowledgeStaysLocal
                     onToggled: root.companion.remoteKnowledgeAccess = checked
                 }
                 Wrapped {
                     visible: root.companion.remoteModelConfigured
-                    text: "开启后，提问时仅发送本轮命中的文件名、位置和原文片段。"
+                    text: qsTr("远程引用需要当前模型端点已授权，并通过资料和片段权限。含仅本机片段的结果会在桌宠内展示。")
                     color: Theme.muted
                 }
                 RowLayout {
