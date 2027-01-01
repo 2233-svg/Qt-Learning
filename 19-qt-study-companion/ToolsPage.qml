@@ -649,7 +649,14 @@ Flickable {
                     text: root.companion.voiceStatus
                     stateName: root.companion.voiceBuildBusy || root.companion.officialVoiceBuildBusy
                         || root.companion.voiceListening || root.companion.voiceSpeaking ? "busy"
-                        : root.companion.voiceRuntimeReady ? "neutral" : "pending"
+                        : root.companion.voiceRuntimeReady ? root.companion.voiceStatusState : "pending"
+                }
+
+                PaperButton {
+                    width: parent.width
+                    visible: root.companion.voiceCanRetry
+                    text: qsTr("重试上次语音操作")
+                    onClicked: root.companion.retryVoice()
                 }
 
                 Row {
@@ -745,7 +752,7 @@ Flickable {
                         text: root.companion.voiceBuildBusy ? "构建中…"
                             : root.companion.voiceRuntimeReady ? "重建语音环境"
                                 : "构建语音环境"
-                        enabled: !root.companion.voiceBuildBusy
+                        enabled: !root.companion.voiceBuildBusy && !root.companion.voiceBusy
                         onClicked: root.companion.buildVoiceRuntime()
                     }
                 }
@@ -805,7 +812,23 @@ Flickable {
                     width: parent.width
                     visible: root.companion.voiceTrainerStatus.length > 0
                     text: root.companion.voiceTrainerStatus
-                    stateName: root.companion.voiceTrainerBusy ? "busy" : "neutral"
+                    stateName: root.companion.voiceTrainerFailed ? "error"
+                        : root.companion.voiceTrainerBusy ? "busy" : "done"
+                }
+
+                ProgressBar {
+                    width: parent.width
+                    visible: root.companion.voiceTrainerBusy
+                    from: 0
+                    to: 100
+                    value: root.companion.voiceTrainerProgress
+                    Accessible.name: qsTr("GPT-SoVITS 训练环境准备进度")
+                }
+
+                PaperNotice {
+                    width: parent.width
+                    visible: root.companion.voiceTrainerHardware.length > 0
+                    text: root.companion.voiceTrainerHardware
                 }
 
                 Row {
@@ -826,7 +849,8 @@ Flickable {
                         width: (parent.width - parent.spacing) / 2
                         height: parent.height
                         text: root.companion.voiceTrainerBusy
-                            ? "正在配置训练环境…" : "打开 GPT-SoVITS 训练器"
+                            ? "正在配置训练环境…" : root.companion.voiceTrainerFailed
+                                ? qsTr("重试启动训练器") : "打开 GPT-SoVITS 训练器"
                         enabled: !root.companion.voiceTrainerBusy
                             && root.companion.officialVoiceReady
                         onClicked: root.companion.launchVoiceTrainer()

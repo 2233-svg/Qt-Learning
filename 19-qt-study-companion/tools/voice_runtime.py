@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 for stream in (sys.stdin, sys.stdout, sys.stderr):
@@ -130,27 +131,27 @@ def speak_with_official_library(text, index_path, volume):
         return False
     full = index.get(normalize_text(text))
     if full and play_audio(full, volume):
-        emit("status", message="已播放游戏原声台词。")
+        emit("status", state="done", message="已播放游戏原声台词。")
         return True
     sentences = split_sentences(text)
     matches = [index.get(normalize_text(sentence)) for sentence in sentences]
     if sentences and all(matches):
-        emit("status", message="已按台词片段播放游戏原声。")
         for audio in matches:
             if not play_audio(audio, volume):
                 return False
+        emit("status", state="done", message="已按台词片段播放游戏原声。")
         return True
     return False
 
 
 def speak_with_gpt_sovits(text, model_path, volume):
     if not model_path or not Path(model_path).is_file():
-        return False
+        return "GPT-SoVITS 音色配置不存在"
     try:
         model_file = Path(model_path).resolve()
         model = json.loads(model_file.read_text(encoding="utf-8"))
         if model.get("engine") != "gpt_sovits_http":
-            return False
+            return "GPT-SoVITS 音色配置无效"
         reference_audio = Path(str(model.get("ref_audio_path", "")))
         if not reference_audio.is_absolute():
             beside_model = model_file.parent / reference_audio
@@ -173,19 +174,19 @@ def speak_with_gpt_sovits(text, model_path, volume):
                           headers={"Content-Type": "application/json"}, method="POST")
         with urlopen(request, timeout=120) as response:
             audio = response.read()
-        descriptor, temporary_name = tempfile.mkstemp(suffix=".wav")
-        os.close(descriptor)
-        temporary = Path(temporary_name)
-        temporary.write_bytes(audio)
-        try:
+        with tempfile.TemporaryDirectory(prefix="study-sovits-") as directory:
+            temporary = Path(directory) / "speech.wav"
+            temporary.write_bytes(audio)
             if play_audio(temporary, volume):
-                emit("status", message="已使用本地角色音色合成。")
-                return True
-        finally:
-            temporary.unlink(missing_ok=True)
-    except Exception as error:
-        emit("status", message=f"本地角色音色暂不可用：{error}")
-    return False
+                emit("status", state="done", message="已使用 GPT-SoVITS 角色音色朗读。")
+                return ""
+    except HTTPError as error:
+        return f"GPT-SoVITS 返回 HTTP {error.code}"
+    except (URLError, TimeoutError):
+        return "GPT-SoVITS 服务不可用或未响应"
+    except (KeyError, OSError, TypeError, ValueError):
+        return "GPT-SoVITS 音色配置或参考音频不可用"
+    return "GPT-SoVITS 返回的音频无法播放"
 
 
 def speak_with_windows_sapi(text, volume, character_id):
@@ -260,6 +261,32 @@ def faster_whisper(samples, language=None):
     return "".join(segment.text for segment in segments).strip()
 
 
+def transcribe(samples):
+    emit("status", message="正在用 whisper.cpp 本机识别…")
+    try:
+        transcript = whisper_cpp(samples)
+    except (ImportError, OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+        transcript = ""
+    if transcript:
+        emit("transcribed", engine="whisper.cpp", text=transcript)
+        return 0
+
+    emit("status", state="pending", message="whisper.cpp 未能识别，已切换到 faster-whisper。首次使用可能下载模型。")
+    try:
+        transcript = faster_whisper(samples)
+    except ImportError:
+        emit("error", message="备用听写引擎未安装。请在语音设置中构建或重装语音环境后重试。")
+        return 1
+    except Exception as error:
+        emit("error", message=f"备用听写失败。请检查模型下载网络和本机语音环境后重试。\n{error}")
+        return 1
+    if not transcript:
+        emit("error", message="没有识别出文字，请检查麦克风后再试一次。")
+        return 1
+    emit("transcribed", engine="faster-whisper", text=transcript)
+    return 0
+
+
 def listen():
     try:
         import numpy as np
@@ -309,25 +336,7 @@ def listen():
         emit("error", message="没有录到可识别的语音。")
         return 1
 
-    emit("status", message="正在本机识别…")
-    samples = np.concatenate(blocks, axis=0).reshape(-1)
-    try:
-        transcript = whisper_cpp(samples)
-    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
-        transcript = ""
-    if not transcript:
-        emit("status", message="正在用备用听写引擎识别（首次使用可能下载模型）…")
-        try:
-            transcript = faster_whisper(samples)
-        except Exception as error:
-            emit("error", message=f"本机识别失败：{error}")
-            return 1
-
-    if not transcript:
-        emit("error", message="没有识别出文字，可以再说一次。")
-        return 1
-    emit("transcribed", text=transcript)
-    return 0
+    return transcribe(np.concatenate(blocks, axis=0).reshape(-1))
 
 
 def speak():
@@ -342,11 +351,22 @@ def speak():
         official_index = str(request.get("officialIndex", "")).strip()
         if speak_with_official_library(text, official_index, volume):
             return 0
-        if speak_with_gpt_sovits(text, str(request.get("voiceModel", "")).strip(), volume):
-            return 0
+        fallbacks = []
+        if official_index:
+            fallbacks.append("原声无匹配或无法播放")
+        model_path = str(request.get("voiceModel", "")).strip()
+        if model_path:
+            emit("status", message="正在请求 GPT-SoVITS 角色音色…")
+            failure = speak_with_gpt_sovits(text, model_path, volume)
+            if not failure:
+                return 0
+            fallbacks.append(failure)
 
+        if fallbacks:
+            emit("status", state="pending", message="，".join(fallbacks) + "，正在改用 Windows 系统语音。")
         speak_with_windows_sapi(text, volume, character_id)
-        emit("status", message="已使用 Windows 中文语音朗读。")
+        emit("status", state="pending" if fallbacks else "done",
+             message="，".join(fallbacks) + "，已改用 Windows 系统语音。" if fallbacks else "已使用 Windows 系统语音朗读。")
     except Exception as error:
         emit("error", message=f"本机朗读失败：{error}")
         return 1

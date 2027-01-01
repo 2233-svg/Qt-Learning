@@ -367,20 +367,24 @@ StudyCompanion::StudyCompanion(QObject *parent)
             this, &StudyCompanion::handleVoiceOutput);
     connect(&m_voiceProcess, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus) {
         handleVoiceOutput();
-        const QString error = QString::fromUtf8(m_voiceProcess.readAllStandardError()).trimmed();
-        if (exitCode != 0) {
-            if (!error.isEmpty()) {
-                setVoiceStatus(error.left(240));
-            } else if (m_voiceStatus == tr("正在朗读…") || m_voiceStatus == tr("正在听…")) {
-                setVoiceStatus(tr("语音进程异常结束，退出码 %1。").arg(exitCode));
-            }
-        } else if (m_voiceMode == QStringLiteral("listen") && m_voiceStatus == tr("正在听…")) {
-            setVoiceStatus(tr("没有识别到语音。"));
-        } else if (m_voiceMode == QStringLiteral("speak")) {
-            setVoiceStatus(tr("朗读完成。"));
-        }
+        const QString error = sanitizeForDisplay(QString::fromUtf8(m_voiceProcess.readAllStandardError()));
+        if (m_voiceStopping)
+            setVoiceStatus(m_voiceMode == QStringLiteral("listen") ? tr("已停止听写。") : tr("已停止朗读。"));
+        else if (exitCode != 0 && m_voiceStatusState != QStringLiteral("error"))
+            setVoiceStatus(error.isEmpty() ? tr("语音进程异常结束，退出码 %1。可以重试。").arg(exitCode)
+                                          : tr("语音进程失败：%1").arg(error.left(200)), QStringLiteral("error"));
+        else if (exitCode == 0 && m_voiceStatusState == QStringLiteral("busy"))
+            setVoiceStatus(m_voiceMode == QStringLiteral("listen") ? tr("没有识别到语音，请重试。") : tr("朗读完成。"),
+                           m_voiceMode == QStringLiteral("listen") ? QStringLiteral("error") : QStringLiteral("done"));
+        m_voiceStopping = false;
         m_voiceMode.clear();
         emit voiceChanged();
+    });
+    connect(&m_voiceProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        m_voiceMode.clear();
+        setVoiceStatus(tr("无法启动语音运行时。请检查语音环境后重试。"), QStringLiteral("error"));
     });
     connect(&m_voiceBuilder, &QProcess::readyReadStandardOutput, this, [this] {
         const QString output = QString::fromUtf8(m_voiceBuilder.readAllStandardOutput()).trimmed();
@@ -392,11 +396,16 @@ StudyCompanion::StudyCompanion(QObject *parent)
         if (!output.isEmpty())
             setVoiceStatus(output.section(u'\n', -1).left(240));
     });
-    connect(&m_voiceBuilder, &QProcess::finished, this, [this](int, QProcess::ExitStatus) {
-        const bool ready = voiceRuntimeReady();
+    connect(&m_voiceBuilder, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus status) {
+        const bool ready = exitCode == 0 && status == QProcess::NormalExit && voiceRuntimeReady();
         setVoiceStatus(ready ? tr("语音环境已就绪。")
-                             : tr("语音环境构建失败，查看构建日志后重试。"));
+                             : tr("语音环境构建失败，请检查网络和安装目录后重试。"),
+                       ready ? QStringLiteral("done") : QStringLiteral("error"));
         emit voiceChanged();
+    });
+    connect(&m_voiceBuilder, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            setVoiceStatus(tr("无法启动语音环境构建程序。请检查 Windows PowerShell。"), QStringLiteral("error"));
     });
     connect(&m_voiceIndexer, &QProcess::readyReadStandardOutput, this, [this] {
         const QString output = QString::fromUtf8(m_voiceIndexer.readAllStandardOutput()).trimmed();
@@ -413,35 +422,36 @@ StudyCompanion::StudyCompanion(QObject *parent)
         if (exitCode == 0 && officialVoiceReady())
             setVoiceStatus(tr("已接入 %1 条游戏原声台词。").arg(m_officialVoiceClipCount));
         else
-            setVoiceStatus(tr("官方语音索引失败，请检查提取目录和同名台词文本。"));
+            setVoiceStatus(tr("官方语音索引失败，请检查提取目录和同名台词文本。"), QStringLiteral("error"));
         emit voiceChanged();
     });
-    connect(&m_voiceTrainerProcess, &QProcess::readyReadStandardOutput, this, [this] {
-        const QStringList lines = QString::fromUtf8(m_voiceTrainerProcess.readAllStandardOutput())
-            .split(u'\n', Qt::SkipEmptyParts);
-        if (!lines.isEmpty())
-            m_voiceTrainerStatus = lines.last().trimmed().left(240);
-        emit voiceTrainerChanged();
-    });
+    connect(&m_voiceTrainerProcess, &QProcess::readyReadStandardOutput, this, &StudyCompanion::handleVoiceTrainerOutput);
     connect(&m_voiceTrainerProcess, &QProcess::readyReadStandardError, this, [this] {
-        const QString detail = QString::fromUtf8(m_voiceTrainerProcess.readAllStandardError()).trimmed();
-        if (!detail.isEmpty() && m_voiceTrainerProcess.state() == QProcess::NotRunning)
-            m_voiceTrainerStatus = detail.right(240);
-        emit voiceTrainerChanged();
+        const QString detail = sanitizeForDisplay(QString::fromUtf8(m_voiceTrainerProcess.readAllStandardError()));
+        if (!detail.isEmpty())
+            m_voiceTrainerError = (m_voiceTrainerError + u'\n' + detail).right(1800);
     });
     connect(&m_voiceTrainerProcess, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus status) {
-        const QString error = QString::fromUtf8(m_voiceTrainerProcess.readAllStandardError()).trimmed();
-        if (exitCode == 0 && status == QProcess::NormalExit) {
-            if (m_voiceTrainerStatus.isEmpty())
-                m_voiceTrainerStatus = tr("训练数据与 GPT-SoVITS 已准备完成。");
+        handleVoiceTrainerOutput();
+        const QString tail = sanitizeForDisplay(QString::fromUtf8(m_voiceTrainerProcess.readAllStandardError()));
+        if (!tail.isEmpty())
+            m_voiceTrainerError += u'\n' + tail;
+        m_voiceTrainerFailed = exitCode != 0 || status != QProcess::NormalExit;
+        if (!m_voiceTrainerFailed) {
+            m_voiceTrainerProgress = 100;
+            m_voiceTrainerStatus = tr("训练器已启动。模型格式化与训练进度可在 GPT-SoVITS WebUI 查看。");
         } else {
+            const auto error = m_voiceTrainerError.trimmed().section(u'\n', 0, 1).left(260);
             m_voiceTrainerStatus = error.isEmpty()
                 ? tr("GPT-SoVITS 准备失败，退出码 %1。").arg(exitCode)
-                : error.right(240);
+                : tr("GPT-SoVITS 准备失败：%1").arg(error);
         }
         emit voiceTrainerChanged();
     });
-    connect(&m_voiceTrainerProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
+    connect(&m_voiceTrainerProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        m_voiceTrainerFailed = true;
         m_voiceTrainerStatus = tr("无法启动本机 GPT-SoVITS 准备流程：%1").arg(m_voiceTrainerProcess.errorString());
         emit voiceTrainerChanged();
     });
@@ -1165,6 +1175,11 @@ bool StudyCompanion::voiceBuildBusy() const { return m_voiceBuilder.state() != Q
 bool StudyCompanion::voiceListening() const { return m_voiceMode == QStringLiteral("listen"); }
 bool StudyCompanion::voiceSpeaking() const { return m_voiceMode == QStringLiteral("speak"); }
 QString StudyCompanion::voiceStatus() const { return m_voiceStatus; }
+bool StudyCompanion::voiceCanRetry() const
+{
+    return !voiceBusy() && !m_voiceRetryMode.isEmpty() && voiceRuntimeReady()
+        && (m_voiceStatusState == QStringLiteral("error") || m_voiceStatusState == QStringLiteral("pending"));
+}
 QString StudyCompanion::officialVoiceIndexPath() const
 {
     return officialVoiceFile(m_characterId, QStringLiteral("index.json"));
@@ -1215,6 +1230,27 @@ bool StudyCompanion::voiceTrainerBusy() const
 }
 QString StudyCompanion::voiceTrainerStatus() const { return m_voiceTrainerStatus; }
 
+void StudyCompanion::handleVoiceTrainerOutput()
+{
+    m_voiceTrainerBuffer += m_voiceTrainerProcess.readAllStandardOutput();
+    qsizetype end = 0;
+    while ((end = m_voiceTrainerBuffer.indexOf('\n')) >= 0) {
+        const auto line = m_voiceTrainerBuffer.first(end).trimmed();
+        m_voiceTrainerBuffer.remove(0, end + 1);
+        if (!line.startsWith("STUDY_VOICE "))
+            continue;
+        const auto event = QJsonDocument::fromJson(line.sliced(12)).object();
+        const auto text = sanitizeForDisplay(event.value(QStringLiteral("message")).toString()).left(240);
+        if (event.value(QStringLiteral("kind")).toString() == QStringLiteral("hardware")) {
+            m_voiceTrainerHardware = text;
+        } else if (event.contains(QStringLiteral("progress"))) {
+            m_voiceTrainerProgress = qBound(m_voiceTrainerProgress, event.value(QStringLiteral("progress")).toInt(), 100);
+            m_voiceTrainerStatus = text;
+        }
+    }
+    emit voiceTrainerChanged();
+}
+
 void StudyCompanion::setAgentSandboxMode(const QString &mode)
 {
     const QString normalized = normalizedAgentSandbox(mode);
@@ -1253,18 +1289,20 @@ void StudyCompanion::setVoiceVolume(int percent)
     emit voiceChanged();
 }
 
-void StudyCompanion::setVoiceStatus(const QString &status)
+void StudyCompanion::setVoiceStatus(const QString &status, const QString &state)
 {
-    if (m_voiceStatus == status)
+    const auto nextState = state.isEmpty() ? QStringLiteral("neutral") : state;
+    if (m_voiceStatus == status && m_voiceStatusState == nextState)
         return;
     m_voiceStatus = status;
+    m_voiceStatusState = nextState;
     emit voiceChanged();
 }
 
 void StudyCompanion::startVoiceProcess(const QString &mode, const QString &text)
 {
     if (!voiceRuntimeReady()) {
-        setVoiceStatus(tr("语音环境尚未构建。点击「语音」开始构建。"));
+        setVoiceStatus(tr("语音环境尚未构建。请在「工具与设置 → 语音」中构建。"), QStringLiteral("error"));
         return;
     }
     if (voiceBuildBusy()) {
@@ -1272,14 +1310,16 @@ void StudyCompanion::startVoiceProcess(const QString &mode, const QString &text)
         return;
     }
     if (voiceBusy()) {
-        m_voiceProcess.terminate();
-        if (!m_voiceProcess.waitForFinished(300))
-            m_voiceProcess.kill();
+        stopVoice();
+        if (voiceBusy())
+            return;
     }
 
     const QString python = voicePythonExecutable();
     const QString script = voiceRuntimeScript();
     m_voiceMode = mode;
+    m_voiceRetryMode = mode;
+    m_voiceRetryText = text.left(MaxHistoryMessageChars);
     m_voiceBuffer.clear();
     m_voiceProcess.setWorkingDirectory(QFileInfo(python).absolutePath());
     QProcessEnvironment voiceEnvironment = QProcessEnvironment::systemEnvironment();
@@ -1289,10 +1329,11 @@ void StudyCompanion::startVoiceProcess(const QString &mode, const QString &text)
         voiceEnvironment.insert(QStringLiteral("STUDY_COMPANION_ASR_CACHE"),
                                 QDir(dataDirectory).filePath(QStringLiteral("asr-model-cache")));
     m_voiceProcess.setProcessEnvironment(voiceEnvironment);
+    setVoiceStatus(mode == QStringLiteral("listen") ? tr("正在听…") : tr("正在朗读…"), QStringLiteral("busy"));
     m_voiceProcess.start(python, {script, mode});
     if (mode == QStringLiteral("speak")) {
         const QJsonObject request{{QStringLiteral("characterId"), m_characterId},
-                                  {QStringLiteral("text"), text.left(MaxHistoryMessageChars)},
+                                  {QStringLiteral("text"), m_voiceRetryText},
                                   {QStringLiteral("volume"), m_voiceVolume}};
         QJsonObject voiceRequest = request;
         if (officialVoiceReady())
@@ -1302,13 +1343,16 @@ void StudyCompanion::startVoiceProcess(const QString &mode, const QString &text)
         m_voiceProcess.write(QJsonDocument(voiceRequest).toJson(QJsonDocument::Compact) + '\n');
         m_voiceProcess.closeWriteChannel();
     }
-    setVoiceStatus(mode == QStringLiteral("listen") ? tr("正在听…") : tr("正在朗读…"));
     emit voiceChanged();
 }
 
 void StudyCompanion::handleVoiceOutput()
 {
     m_voiceBuffer.append(m_voiceProcess.readAllStandardOutput());
+    if (m_voiceStopping) {
+        m_voiceBuffer.clear();
+        return;
+    }
     qsizetype nextLine = 0;
     while ((nextLine = m_voiceBuffer.indexOf('\n')) >= 0) {
         const QByteArray line = m_voiceBuffer.left(nextLine).trimmed();
@@ -1318,15 +1362,19 @@ void StudyCompanion::handleVoiceOutput()
         const QJsonObject event = QJsonDocument::fromJson(line).object();
         const QString type = event.value(QStringLiteral("event")).toString();
         if (type == QStringLiteral("status")) {
-            setVoiceStatus(event.value(QStringLiteral("message")).toString());
+            const auto state = event.value(QStringLiteral("state")).toString();
+            setVoiceStatus(sanitizeForDisplay(event.value(QStringLiteral("message")).toString()).left(240),
+                           state == QStringLiteral("done") || state == QStringLiteral("pending") ? state : QStringLiteral("busy"));
         } else if (type == QStringLiteral("transcribed")) {
             const QString text = event.value(QStringLiteral("text")).toString().trimmed();
             if (!text.isEmpty()) {
-                setVoiceStatus(tr("识别完成，可以编辑后发送。"));
+                const auto fallback = event.value(QStringLiteral("engine")).toString() == QStringLiteral("faster-whisper");
+                setVoiceStatus(fallback ? tr("备用引擎识别完成，可以编辑后发送。") : tr("识别完成，可以编辑后发送。"),
+                               QStringLiteral("done"));
                 emit transcriptionReady(text);
             }
         } else if (type == QStringLiteral("error")) {
-            setVoiceStatus(event.value(QStringLiteral("message")).toString().left(240));
+            setVoiceStatus(sanitizeForDisplay(event.value(QStringLiteral("message")).toString()).left(240), QStringLiteral("error"));
         }
     }
 }
@@ -1342,12 +1390,23 @@ void StudyCompanion::startVoiceInput()
 
 void StudyCompanion::stopVoiceInput()
 {
-    if (!voiceListening())
-        return;
-    m_voiceProcess.terminate();
-    if (!m_voiceProcess.waitForFinished(500))
-        m_voiceProcess.kill();
-    setVoiceStatus(tr("已停止听写。"));
+    if (voiceListening())
+        stopVoice();
+}
+
+void StudyCompanion::retryVoice()
+{
+    if (voiceCanRetry())
+        startVoiceProcess(QString(m_voiceRetryMode), QString(m_voiceRetryText));
+}
+
+void StudyCompanion::dismissVoiceStatus()
+{
+    if (!voiceBusy()) {
+        m_voiceRetryMode.clear();
+        m_voiceRetryText.clear();
+        setVoiceStatus({});
+    }
 }
 
 void StudyCompanion::speakText(const QString &text)
@@ -1361,25 +1420,25 @@ void StudyCompanion::speakText(const QString &text)
 void StudyCompanion::stopVoice()
 {
     if (voiceBusy()) {
+        m_voiceStopping = true;
         m_voiceProcess.terminate();
-        if (!m_voiceProcess.waitForFinished(500))
+        if (!m_voiceProcess.waitForFinished(300)) {
             m_voiceProcess.kill();
+            m_voiceProcess.waitForFinished(100);
+        }
     }
-    setVoiceStatus(tr("语音已停止。"));
 }
 
 void StudyCompanion::buildVoiceRuntime()
 {
-    if (voiceRuntimeReady()) {
-        setVoiceStatus(tr("语音环境已就绪。"));
+    if (voiceBuildBusy() || voiceBusy())
         return;
-    }
-    if (voiceBuildBusy())
-        return;
+    m_voiceRetryMode.clear();
+    m_voiceRetryText.clear();
     const QDir appDirectory(QCoreApplication::applicationDirPath());
     const QString script = appDirectory.filePath(QStringLiteral("voice-tools/build_voice_runtime.ps1"));
     if (!QFileInfo(script).isFile()) {
-        setVoiceStatus(tr("找不到语音构建程序，请重装或重新安装本项目的发布包。"));
+        setVoiceStatus(tr("找不到语音构建程序，请重新安装发布包。"), QStringLiteral("error"));
         return;
     }
     const QString runtimeDirectory = appDirectory.filePath(QStringLiteral("voice-runtime"));
@@ -1889,17 +1948,24 @@ bool StudyCompanion::launchVoiceTrainer()
 {
     if (voiceTrainerBusy())
         return false;
+    m_voiceTrainerProgress = 0;
+    m_voiceTrainerFailed = false;
+    m_voiceTrainerHardware.clear();
+    m_voiceTrainerBuffer.clear();
+    m_voiceTrainerError.clear();
     const QDir appDirectory(QCoreApplication::applicationDirPath());
     const QString script = appDirectory.filePath(QStringLiteral("voice-tools/setup_gpt_sovits_training.ps1"));
     const QString powershell = QStandardPaths::findExecutable(QStringLiteral("powershell.exe"));
     const QString index = officialVoiceIndexPath();
     const QString dataDirectory = persistentDataDirectory();
     if (dataDirectory.isEmpty()) {
+        m_voiceTrainerFailed = true;
         m_voiceTrainerStatus = tr("找不到可保存音色训练结果的应用数据目录。");
         emit voiceTrainerChanged();
         return false;
     }
     if (!QFileInfo(script).isFile() || !QFileInfo(index).isFile() || powershell.isEmpty()) {
+        m_voiceTrainerFailed = true;
         m_voiceTrainerStatus = tr("训练脚本、角色语音索引或 Windows PowerShell 不可用。");
         emit voiceTrainerChanged();
         return false;
@@ -3037,7 +3103,7 @@ void StudyCompanion::finishReply(const QString &text)
     const int speechCharacters = answer.toUcs4().size();
     emit replyReceived(answer.left(180), feedback.tone,
                        qBound(1550, speechCharacters * 185, 60'000));
-    if (m_autoSpeak)
+    if (m_autoSpeak && voiceRuntimeReady() && !voiceListening())
         speakText(answer);
 }
 

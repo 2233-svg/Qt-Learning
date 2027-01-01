@@ -11,6 +11,13 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
+function Write-TrainerStage([int]$Progress, [string]$Message) {
+    $event = @{ kind = 'stage'; progress = $Progress; message = $Message } | ConvertTo-Json -Compress
+    Write-Output "STUDY_VOICE $event"
+}
+
+Write-TrainerStage 5 '正在检查训练工具、角色音频和磁盘空间…'
+
 if ([string]::IsNullOrWhiteSpace($ApplicationDirectory)) {
     $scriptParent = [System.IO.Directory]::GetParent($PSScriptRoot).FullName
     if (Test-Path -LiteralPath (Join-Path $scriptParent 'StudyCompanion.exe')) {
@@ -32,6 +39,9 @@ if ([string]::IsNullOrWhiteSpace($VoiceIndex)) {
 }
 $voiceDecoder = Join-Path $ApplicationDirectory 'voice-tools/vgmstream/vgmstream-cli.exe'
 $voicePython = Join-Path $ApplicationDirectory 'voice-runtime/python.exe'
+if (-not (Test-Path -LiteralPath $voicePython -PathType Leaf)) {
+    $voicePython = Join-Path $ApplicationDirectory 'document-ai-runtime/python.exe'
+}
 $prepareScript = Join-Path $ApplicationDirectory 'voice-tools/prepare_voice_training.py'
 foreach ($path in @($voiceIndex, $voiceDecoder, $voicePython, $prepareScript)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
@@ -66,7 +76,23 @@ if (-not (Test-Path -LiteralPath $TrainerDirectory) -and
         [System.IO.Directory]::Move($migrationDirectory, $TrainerDirectory)
     }
 }
-$webuiScript = Join-Path $trainerDirectory 'go-webui.bat'
+$webuiScript = Join-Path $TrainerDirectory 'go-webui.bat'
+$nvidiaSmi = Get-Command 'nvidia-smi.exe' -ErrorAction SilentlyContinue
+$memory = if ($null -ne $nvidiaSmi) {
+    & $nvidiaSmi.Source --query-gpu=memory.total --format=csv,noheader,nounits 2>$null |
+        ForEach-Object { if ($_.Trim() -match '^\d+$') { [int]$_.Trim() } }
+}
+$maxMemory = ($memory | Measure-Object -Maximum).Maximum
+$hardware = if (!$maxMemory) {
+    '未检测到可用的 NVIDIA 显存。仍可准备数据，GPU 微调请在符合要求的设备上进行。'
+} elseif ($maxMemory -lt 8000) {
+    "检测到最高 $maxMemory MiB 显存，低于 v3 LoRA 建议的 8 GB。仍可准备数据。"
+} else {
+    "检测到最高 $maxMemory MiB 显存。"
+}
+$hardwareEvent = @{ kind = 'hardware'; message = $hardware } | ConvertTo-Json -Compress
+Write-Output "STUDY_VOICE $hardwareEvent"
+
 if (-not (Test-Path -LiteralPath $webuiScript -PathType Leaf)) {
     $archiveUrl = 'https://hf-mirror.com/lj1995/GPT-SoVITS-windows-package/resolve/main/GPT-SoVITS-v3lora-20250228.7z?download=true'
     $archiveName = 'GPT-SoVITS-v3lora-20250228.7z'
@@ -132,7 +158,7 @@ if (-not (Test-Path -LiteralPath $webuiScript -PathType Leaf)) {
         if ($null -eq $downloadDrive -or (Get-PSDrive -Name $downloadDrive.Name).Free -lt 7GB) {
             throw '系统临时目录可用空间不足 7 GB，无法下载 GPT-SoVITS 整合包。'
         }
-        Write-Output '正在下载 GPT-SoVITS 官方 Windows 训练整合包（约 6.8 GB）…'
+        Write-TrainerStage 20 '正在下载 GPT-SoVITS 官方 Windows 训练整合包（约 6.8 GB）…'
         $curl = Get-Command 'curl.exe' -ErrorAction SilentlyContinue
         if ($null -eq $curl) {
             throw '找不到 curl.exe，无法下载 GPT-SoVITS 整合包。'
@@ -161,14 +187,15 @@ if (-not (Test-Path -LiteralPath $webuiScript -PathType Leaf)) {
             throw "7z 解压组件下载失败，curl 退出码 $LASTEXITCODE。"
         }
     }
-    Write-Output '正在校验训练整合包…'
+    Write-TrainerStage 42 '正在校验训练整合包…'
     & $extractor l $archivePath *> $null
     if ($LASTEXITCODE -ne 0) {
         if ($bundledArchiveAvailable) {
             throw '项目内置的 GPT-SoVITS 训练包校验失败。'
         }
-        Write-Output '训练整合包不完整，正在重新下载一次…'
+        Write-TrainerStage 42 '训练整合包不完整，正在重新下载一次…'
         Remove-Item -LiteralPath $archivePath -Force
+        $curl = Get-Command 'curl.exe' -ErrorAction Stop
         & $curl.Source -L --retry 4 --retry-delay 2 --fail --silent --show-error `
             --output $archivePath $archiveUrl
         if ($LASTEXITCODE -ne 0) {
@@ -180,7 +207,7 @@ if (-not (Test-Path -LiteralPath $webuiScript -PathType Leaf)) {
         }
     }
 
-    Write-Output '正在解压 GPT-SoVITS 到桌宠项目目录…'
+    Write-TrainerStage 56 '正在解压 GPT-SoVITS 到桌宠项目目录…'
     if (-not $resumeStaging) {
         New-Item -ItemType Directory -Path $trainerParent -Force | Out-Null
         New-Item -ItemType Directory -Path $stagingDirectory | Out-Null
@@ -209,7 +236,7 @@ if (-not (Test-Path -LiteralPath $webuiScript -PathType Leaf)) {
 }
 
 $datasetDirectory = Join-Path $trainerDirectory "GPT_SoVITS/dataset/StudyCompanion/$CharacterId"
-Write-Output "正在准备 $CharacterId 的本机训练数据…"
+Write-TrainerStage 72 "正在准备 $CharacterId 的本机训练数据…"
 & $voicePython $prepareScript --index $voiceIndex --output $datasetDirectory `
     --decoder $voiceDecoder --character $CharacterId
 if ($LASTEXITCODE -ne 0) {
@@ -247,19 +274,9 @@ if ([System.Text.RegularExpressions.Regex]::IsMatch($webuiText, $experimentPatte
 $webuiSourceEncoding = [System.Text.UTF8Encoding]::new($false)
 [System.IO.File]::WriteAllText($webuiSource, $webuiText, $webuiSourceEncoding)
 
-$gpuInfo = $null
-$nvidiaSmi = Get-Command 'nvidia-smi.exe' -ErrorAction SilentlyContinue
-if ($null -ne $nvidiaSmi) {
-    $gpuInfo = & $nvidiaSmi.Source --query-gpu=name,memory.total --format=csv,noheader 2>$null
-}
-if ($gpuInfo) {
-    Write-Output "检测到 NVIDIA GPU：$($gpuInfo -join '；')"
-    Write-Output '当前整合包的 GPT-SoVITS v3 LoRA 官方训练建议至少 8 GB 显存。'
-}
-
 Write-Output "训练清单已生成：$datasetDirectory\dataset.list"
-Write-Output '正在启动 GPT-SoVITS WebUI。'
+Write-TrainerStage 94 '正在启动 GPT-SoVITS WebUI…'
 $env:STUDYCOMPANION_DATASET_LIST = Join-Path $datasetDirectory 'dataset.list'
 $env:STUDYCOMPANION_EXPERIMENT = "StudyCompanion_$CharacterId"
 Start-Process -FilePath $webuiScript -WorkingDirectory $trainerDirectory
-Write-Output 'WebUI 已启动。首次载入模型时请等待页面完成加载。'
+Write-TrainerStage 100 'WebUI 已启动。首次载入模型时请等待页面完成加载。'

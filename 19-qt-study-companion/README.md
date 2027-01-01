@@ -107,6 +107,8 @@ Windows 版把界面填写的 Key 保存在当前 Windows 用户的本机凭据�
 
 聊天窗口提供本机听写、逐条朗读和自动朗读。Windows x64 完整版随构建附带 whisper.cpp、Whisper base 多语言模型和录音组件，听写优先用本机 whisper.cpp。备用 faster-whisper 首次需要时下载模型，缓存放在项目的 `data/asr-model-cache`。基础版可在「工具 → 语音与朗读」点击「构建语音环境」，或运行 `tools/build_voice_runtime.bat`。朗读优先匹配角色原声，也支持 Windows SAPI。音量设置由桌宠保存。
 
+聊天输入框旁会提示听写引擎切换、麦克风或模型下载失败、原声无法匹配，以及 GPT-SoVITS 不可达后改用系统语音。恢复网络、模型服务或麦克风后，可点击「重试语音」。听写重试会重新录音，朗读重试会重播上一次文本。
+
 此构建流程参考了 [AnimeWwise 2026.12.20 的便携运行时启动方式](https://github.com/sshd-123/AnimeWwise-Dialogue-mapping-version/releases/tag/AnimeWwise-Dialogue_mapping_version-by_sshd_2026.12.20)。
 
 聊天窗口的「接入游戏原声」会整理 AnimeWwise 提取目录里的音频和同名 `.txt` 台词，生成 `index.json` 与 GPT-SoVITS 格式的 `dataset.list`。索引使用语音库内的相对路径，整理时会把 WAV 或可转换的 WEM 放进语音库，因此移动程序目录后仍能播放。已配置角色映射时会按角色筛选音频；若该角色没有路径映射，请选择 AnimeWwise 输出中该角色自己的子目录。回复与原台词完全匹配时优先播放游戏原声。准备好本地 GPT-SoVITS HTTP 服务后，可以把生成的 `voice-model.example.json` 复制为 `voice-model.json`，未命中的新句子会交给角色音色模型合成，最后才回退到 Windows SAPI。
@@ -218,6 +220,8 @@ Windows 64 位版在构建时下载并校验官方 Codex 运行包，并将 `cod
 
 提问后，角色会歪头思考，头顶提示会显示「正在思考」或「正在整理回答」。模型可在答复中提供一句给用户看的答题要点，桌宠会把它短暂显示在头顶。模型判断解答正确、部分正确、需要纠正或还需确认时，角色会配合不同的表情和动作。普通提问使用自然的回答动作。
 
+语音设置的「音色训练」卡片显示环境检查、整合包下载、解压、数据准备和 WebUI 启动阶段，并保留失败原因和可检测到的显存提示。修复磁盘空间、网络或本机运行时问题后，可点「重试启动训练器」。训练的轮次、损失和训练过程中的报错在 GPT-SoVITS WebUI 查看。
+
 ## C++ 练习台
 
 主面板选择「C++ 练习 → 打开 C++ 练习台」，在文件树里打开 `main.cpp`。工作台提供文件管理、终端、语法高亮、诊断、补全、代码跳转和断点调试。编译用 Ctrl+Shift+B，运行在命令面板（Ctrl+Shift+P）选择「Tasks: Run Test Task」，调试用 F5。已有的多文件项目也可用工作台的文件菜单打开。
@@ -251,7 +255,7 @@ Windows x64 版在构建时校验并部署完整的 code-server 和 WinLibs，�
 | 找不到 `Qt6Core.dll` | 从安装目录启动 `bin/StudyCompanion.exe`，保留同一套 `bin`、`qml`、`plugins` 与 `resources`。直接打开测试 exe 时应改用下节的 CTest 命令，由测试配置定位 Qt DLL。 |
 | 模型连接失败 | 在「工具与设置 → 模型」运行连接测试。核对完整服务地址、模型名称、API Key，以及本地服务是否正在运行。 |
 | 扫描件还搜不到 | 到「知识库 → 待确认」核对草稿，重试失败页或重新选择原 PDF。逐批确认后再检索。 |
-| 听写或朗读失败 | 先检查系统麦克风、扬声器和桌宠的输入、输出开关。在语音设置查看本地识别组件的状态。自定义音色需要已启动的 GPT-SoVITS 服务及正确地址。 |
+| 听写或朗读失败 | 查看对话输入框旁的语音提示。听写失败时检查麦克风权限和备用模型下载网络，朗读失败时检查系统输出和 GPT-SoVITS 服务。恢复后点「重试语音」。 |
 | 恢复校验失败 | 检查迁移目录及清单是否完整，重新复制整份备份。校验通过后按提示退出并重启。已生效的恢复可从 `data.before-migration` 找到旧数据。 |
 
 ## 当前限制与更新
@@ -260,7 +264,7 @@ Windows x64 版在构建时校验并部署完整的 code-server 和 WinLibs，�
 
 ## 回归测试
 
-GitHub Actions 会运行模型流式协议、聊天备份、OCR 复核持久化、知识库检索和关键词提炼测试。测试使用本机模拟服务、临时数据库和合成内容。在项目目录用本机 Qt Kit 运行同一套测试：
+GitHub Actions 会运行模型流式协议、聊天备份、OCR 复核持久化、知识库检索和关键词提炼测试。检测到 Python 3.10 及以上时，还会运行语音引擎降级和失败反馈测试。测试使用本机模拟服务、临时数据库和合成内容。在项目目录用本机 Qt Kit 运行同一套测试：
 
 ```powershell
 $qtKit = Get-Content qt-kit.txt -TotalCount 1

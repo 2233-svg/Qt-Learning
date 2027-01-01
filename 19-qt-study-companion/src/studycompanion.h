@@ -102,11 +102,16 @@ class StudyCompanion : public QObject
     Q_PROPERTY(bool voiceListening READ voiceListening NOTIFY voiceChanged)
     Q_PROPERTY(bool voiceSpeaking READ voiceSpeaking NOTIFY voiceChanged)
     Q_PROPERTY(QString voiceStatus READ voiceStatus NOTIFY voiceChanged)
+    Q_PROPERTY(QString voiceStatusState READ voiceStatusState NOTIFY voiceChanged)
+    Q_PROPERTY(bool voiceCanRetry READ voiceCanRetry NOTIFY voiceChanged)
     Q_PROPERTY(bool officialVoiceReady READ officialVoiceReady NOTIFY voiceChanged)
     Q_PROPERTY(int officialVoiceClipCount READ officialVoiceClipCount NOTIFY voiceChanged)
     Q_PROPERTY(bool officialVoiceBuildBusy READ officialVoiceBuildBusy NOTIFY voiceChanged)
     Q_PROPERTY(bool voiceTrainerBusy READ voiceTrainerBusy NOTIFY voiceTrainerChanged)
     Q_PROPERTY(QString voiceTrainerStatus READ voiceTrainerStatus NOTIFY voiceTrainerChanged)
+    Q_PROPERTY(int voiceTrainerProgress READ voiceTrainerProgress NOTIFY voiceTrainerChanged)
+    Q_PROPERTY(QString voiceTrainerHardware READ voiceTrainerHardware NOTIFY voiceTrainerChanged)
+    Q_PROPERTY(bool voiceTrainerFailed READ voiceTrainerFailed NOTIFY voiceTrainerChanged)
     Q_PROPERTY(bool agentBusy READ agentBusy NOTIFY agentChanged)
     Q_PROPERTY(QString agentStatus READ agentStatus NOTIFY agentChanged)
     Q_PROPERTY(QVariantList agentEvents READ agentEvents NOTIFY agentChanged)
@@ -234,11 +239,16 @@ public:
     bool voiceListening() const;
     bool voiceSpeaking() const;
     QString voiceStatus() const;
+    QString voiceStatusState() const { return m_voiceStatusState; }
+    bool voiceCanRetry() const;
     bool officialVoiceReady() const;
     int officialVoiceClipCount() const;
     bool officialVoiceBuildBusy() const;
     bool voiceTrainerBusy() const;
     QString voiceTrainerStatus() const;
+    int voiceTrainerProgress() const { return m_voiceTrainerProgress; }
+    QString voiceTrainerHardware() const { return m_voiceTrainerHardware; }
+    bool voiceTrainerFailed() const { return m_voiceTrainerFailed; }
     bool agentBusy() const;
     QString agentStatus() const;
     QVariantList agentEvents() const;
@@ -402,6 +412,8 @@ public:
     QString knowledgeAnalysisTopic() const;
     Q_INVOKABLE void startVoiceInput();
     Q_INVOKABLE void stopVoiceInput();
+    Q_INVOKABLE void retryVoice();
+    Q_INVOKABLE void dismissVoiceStatus();
     Q_INVOKABLE void speakText(const QString &text);
     Q_INVOKABLE void stopVoice();
     Q_INVOKABLE void buildVoiceRuntime();
@@ -555,8 +567,9 @@ private:
     void loadActiveChatBranch();
     void migrateLegacyConversations();
     static int estimateTokens(const QString &text);
-    void setVoiceStatus(const QString &status);
+    void setVoiceStatus(const QString &status, const QString &state = {});
     void handleVoiceOutput();
+    void handleVoiceTrainerOutput();
     void startVoiceProcess(const QString &mode, const QString &text = {});
     bool startSelfMaintenance(const QString &request, bool newBubble, bool resume = false);
     bool rememberPreference(const QString &request);
@@ -753,7 +766,16 @@ private:
     QTimer m_agentUiTimer;
     QString m_voiceMode;
     QString m_voiceStatus;
+    QString m_voiceStatusState = QStringLiteral("neutral");
+    QString m_voiceRetryMode;
+    QString m_voiceRetryText;
+    bool m_voiceStopping = false;
     QString m_voiceTrainerStatus;
+    QString m_voiceTrainerHardware;
+    QByteArray m_voiceTrainerBuffer;
+    QString m_voiceTrainerError;
+    int m_voiceTrainerProgress = 0;
+    bool m_voiceTrainerFailed = false;
     int m_officialVoiceClipCount = 0;
     QTimer m_focusTimer;
     QDateTime m_focusDeadline;

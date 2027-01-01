@@ -1172,6 +1172,31 @@ Window {
                         stateName: "error"
                     }
 
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: chatWindow.companion.voiceBusy || chatWindow.companion.voiceStatusState === "error"
+                            || chatWindow.companion.voiceStatusState === "pending"
+                        PaperNotice {
+                            Layout.fillWidth: true
+                            text: chatWindow.companion.voiceStatus
+                            stateName: chatWindow.companion.voiceStatusState
+                        }
+                        PaperButton {
+                            compact: true
+                            visible: chatWindow.companion.voiceCanRetry
+                            text: qsTr("重试语音")
+                            onClicked: chatWindow.companion.retryVoice()
+                        }
+                        PaperButton {
+                            compact: true
+                            quiet: true
+                            visible: !chatWindow.companion.voiceBusy
+                            text: qsTr("关闭")
+                            accessibleLabel: qsTr("关闭语音提示")
+                            onClicked: chatWindow.companion.dismissVoiceStatus()
+                        }
+                    }
+
                     Flow {
                         Layout.fillWidth: true
                         visible: chatWindow.selectedAttachments.length > 0
