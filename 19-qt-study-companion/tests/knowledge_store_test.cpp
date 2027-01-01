@@ -54,8 +54,46 @@ private slots:
     void rotatesIdleReviewAndTracksQuizGaps();
     void schedulesQuizReviewsFromAnswerHistory();
     void storesStudyPlanNotesAndReviewProgress();
+    void schedulesCoursesAndDeduplicatesCalendarReminders();
     void searchWithLargeCollection();
 };
+
+void KnowledgeStoreTest::schedulesCoursesAndDeduplicatesCalendarReminders()
+{
+    QTemporaryDir dir;
+    const auto path = dir.filePath(QStringLiteral("knowledge.sqlite3"));
+    const auto today = QDate::currentDate();
+    const auto time = QDateTime(today, QTime(10, 30));
+    KnowledgeStore store;
+    QVERIFY(store.open(path));
+    QVERIFY(store.saveStudyTask(0, QStringLiteral("task"), QStringLiteral("Submit lab notes"), today, QTime(9, 0)));
+    QVERIFY(store.saveStudyTask(0, QStringLiteral("class"), QStringLiteral("Circuits lab"), today.addDays(-14), QTime(10, 0), true));
+    QVERIFY(store.saveStudyTask(0, QStringLiteral("class"), QStringLiteral("Tomorrow's class"), today.addDays(1), QTime(9, 0)));
+    QVERIFY(store.saveStudyTask(0, QStringLiteral("task"), QStringLiteral("Undated hour"), today));
+    QCOMPARE(store.studyPlan(false, 0, true).size(), 2);
+
+    const auto task = store.pendingStudyReminder(time);
+    QCOMPARE(task.value(QStringLiteral("title")).toString(), QStringLiteral("Submit lab notes"));
+    QVERIFY(store.markStudyReminder(task.value(QStringLiteral("id")).toLongLong(), task.value(QStringLiteral("scheduled")).toString()));
+    QVERIFY(store.open(path));
+    const auto course = store.pendingStudyReminder(time);
+    QCOMPARE(course.value(QStringLiteral("title")).toString(), QStringLiteral("Circuits lab"));
+    const auto courseId = course.value(QStringLiteral("id")).toLongLong();
+    const auto occurrence = course.value(QStringLiteral("scheduled")).toString();
+    QCOMPARE(occurrence, today.toString(Qt::ISODate) + QStringLiteral("T10:00"));
+    QVERIFY(store.markStudyReminder(courseId, occurrence));
+    QVERIFY(store.pendingStudyReminder(time).isEmpty());
+
+    QVERIFY(store.completeStudyTask(courseId, true));
+    const auto courseList = store.studyPlan(false, 0, true);
+    QCOMPARE(courseList.last().toMap().value(QStringLiteral("date")).toString(), today.addDays(7).toString(Qt::ISODate));
+    QVERIFY(courseList.last().toMap().value(QStringLiteral("canUndo")).toBool());
+    QCOMPARE(store.studyReport(today, today).value(QStringLiteral("tasksDone")).toInt(), 1);
+    QVERIFY(!store.completeStudyTask(courseId, true));
+    QVERIFY(store.completeStudyTask(courseId, false));
+    QCOMPARE(store.studyReport(today, today).value(QStringLiteral("tasksDone")).toInt(), 0);
+    QVERIFY(store.pendingStudyReminder(time).isEmpty());
+}
 
 void KnowledgeStoreTest::managesMemoryVersionsAndExportsAConsistentSnapshot()
 {

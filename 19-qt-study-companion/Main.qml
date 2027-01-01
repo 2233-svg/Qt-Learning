@@ -105,6 +105,7 @@ Window {
     }
 
     function openPanel(page, section) {
+        companion.noteUserInteraction()
         attended = true
         placePanel(chat)
         chat.present(page, section)
@@ -120,12 +121,16 @@ Window {
     function openSettings() { openPanel(4, 0) }
 
     function openFeedback(target) {
+        if (workspace.current.key === "reminder" && workspace.current.target === target)
+            companion.dismissDailyReminder()
         switch (target) {
         case "knowledge": placePanel(chat); chat.showKnowledgeEvidence(); break
         case "knowledge-library": placePanel(chat); chat.showKnowledgeLibrary(); break
         case "knowledge-import": placePanel(chat); chat.showKnowledgeImport(); break
         case "knowledge-keywords": placePanel(chat); chat.showKnowledgeKeywords(); break
         case "memory": placePanel(chat); chat.showKnowledgeMemory(); break
+        case "study-plan": placePanel(chat); chat.showStudyPlan(); break
+        case "reminders": placePanel(chat); chat.showReminderSettings(); break
         case "confirm": placePanel(chat); chat.showKnowledgeReview(); break
         case "agent": openPanel(2); break
         case "focus": openFocus(); break
@@ -261,6 +266,10 @@ Window {
             if (!pet.companion.doNotDisturb && !pet.companion.gameCompanionMode)
                 character.react("focusStart")
         }
+        function onFocusChanged() {
+            if (!pet.companion.focusing)
+                pet.attended = chat.visible
+        }
         function onFocusFinished() {
             pet.attended = chat.visible
             if (pet.companion.mayInterrupt())
@@ -374,7 +383,12 @@ Window {
         Behavior on color { enabled: !pet.reducedMotion; ColorAnimation { duration: 140 } }
         Accessible.role: Accessible.Button
         Accessible.name: label.text
-        Accessible.onPressAction: if (workspace.current.target) pet.openFeedback(workspace.current.target)
+        Accessible.onPressAction: {
+            if (workspace.current.target)
+                pet.openFeedback(workspace.current.target)
+            else
+                pet.openChat("")
+        }
 
         Row {
             anchors.centerIn: parent
@@ -429,6 +443,7 @@ Window {
         }
 
         onPressed: function(mouse) {
+            pet.companion.noteUserInteraction()
             if (mouse.button === Qt.LeftButton) {
                 moved = false
                 longPressFired = false

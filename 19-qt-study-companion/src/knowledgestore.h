@@ -91,10 +91,13 @@ public:
     bool scheduleQuizReview(qint64 block, const QString &term, bool recalled);
     bool discardQuizReview(qint64 block, const QString &term);
     bool quizTermAvailable(qint64 block, const QString &term) const;
-    QVariantList studyPlan(bool todayOnly, int offset) const;
-    bool saveStudyTask(qint64 id, const QString &kind, const QString &title, const QDate &date);
+    QVariantList studyPlan(bool todayOnly, int offset, bool courseSchedule = false) const;
+    bool saveStudyTask(qint64 id, const QString &kind, const QString &title, const QDate &date,
+                       const QTime &time = {}, bool weekly = false);
     bool completeStudyTask(qint64 id, bool complete);
     bool deleteStudyTask(qint64 id);
+    QVariantMap pendingStudyReminder(const QDateTime &localTime) const;
+    bool markStudyReminder(qint64 id, const QString &scheduled);
     QVariantList studyNotes(int offset) const;
     bool saveStudyNote(qint64 block, bool highlighted, const QString &note);
     bool recordStudyFocus(int seconds);

@@ -134,6 +134,9 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QVariantMap learningSuggestion READ learningSuggestion NOTIFY learningSuggestionChanged)
     Q_PROPERTY(bool learningPrompts READ learningPrompts WRITE setLearningPrompts NOTIFY learningSuggestionChanged)
     Q_PROPERTY(bool doNotDisturb READ doNotDisturb WRITE setDoNotDisturb NOTIFY quietModeChanged)
+    Q_PROPERTY(QVariantMap dailyReminderOptions READ dailyReminderOptions NOTIFY dailyReminderOptionsChanged)
+    Q_PROPERTY(QVariantMap dailyReminder READ dailyReminder NOTIFY dailyReminderChanged)
+    Q_PROPERTY(QString reminderSilenceUntil READ reminderSilenceUntil NOTIFY dailyReminderOptionsChanged)
     Q_PROPERTY(bool localKnowledgeOnly READ localKnowledgeOnly WRITE setLocalKnowledgeOnly NOTIFY knowledgeChanged)
     Q_PROPERTY(bool remoteKnowledgeAccess READ remoteKnowledgeAccess WRITE setRemoteKnowledgeAccess NOTIFY settingsChanged)
     Q_PROPERTY(bool remoteModelConfigured READ remoteModelConfigured NOTIFY settingsChanged)
@@ -328,6 +331,9 @@ public:
     Q_INVOKABLE QString studyToday() const;
     Q_INVOKABLE QVariantList studyPlan(bool todayOnly, int offset) const;
     Q_INVOKABLE bool saveStudyTask(const QString &id, const QString &kind, const QString &title, const QString &date);
+    Q_INVOKABLE bool saveScheduledStudyTask(const QString &id, const QString &kind, const QString &title,
+                                           const QString &date, const QString &time, bool weekly);
+    Q_INVOKABLE QVariantList courseSchedule(int offset) const;
     Q_INVOKABLE bool completeStudyTask(const QString &id, bool complete);
     Q_INVOKABLE bool deleteStudyTask(const QString &id);
     Q_INVOKABLE QVariantList studyReviewQueue(bool missedOnly) const;
@@ -370,6 +376,13 @@ public:
     Q_INVOKABLE void extractKeywords(const QString &documentId, const QString &text);
     Q_INVOKABLE void cancelKeywordExtraction();
     Q_INVOKABLE bool mayInterrupt() const;
+    QVariantMap dailyReminderOptions() const;
+    QVariantMap dailyReminder() const { return m_dailyReminder; }
+    QString reminderSilenceUntil() const;
+    Q_INVOKABLE bool setDailyReminderOption(const QString &key, const QVariant &value);
+    Q_INVOKABLE void silenceDailyReminders(int minutes);
+    Q_INVOKABLE void dismissDailyReminder();
+    Q_INVOKABLE void noteUserInteraction();
     Q_INVOKABLE void noteChatActivity();
     QString knowledgeAnalysisTopic() const;
     Q_INVOKABLE void startVoiceInput();
@@ -424,6 +437,8 @@ signals:
     void workspaceTaskFinished(const QString &kind, const QString &outcome, const QString &summary);
     void learningSuggestionChanged();
     void quietModeChanged();
+    void dailyReminderOptionsChanged();
+    void dailyReminderChanged();
     void settingsChanged();
     void modelConnectionChanged();
     void modelProvidersChanged();
@@ -482,6 +497,10 @@ private:
     bool handleLearningMessage(const QString &input);
     static bool isProjectMaintenanceRequest(const QString &input);
     bool canRequestIdleReview() const;
+    bool proactiveIsQuiet(const QDateTime &localTime) const;
+    bool canOfferProactiveReminder(const QDateTime &localTime) const;
+    void reserveProactiveReminder(const QDateTime &localTime);
+    void refreshDailyReminders();
     void initializeChatKnowledgeAnalysis();
     void queueChatKnowledgeAnalysis(const QString &question, const QString &answer, bool usesSources);
     void startChatKnowledgeAnalysis();
@@ -600,6 +619,10 @@ private:
     bool m_learningPageVisible = false;
     QVariantMap m_learningSuggestion;
     QVariantMap m_idleReview;
+    QVariantMap m_dailyReminder;
+    QDateTime m_lastUserInteraction;
+    QDateTime m_proactiveStartedAt;
+    QDateTime m_dailyReminderExpires;
     QThread *m_idleReviewThread = nullptr;
     quint64 m_idleReviewRevision = 0;
     QString m_lastOrdinaryQuestion;

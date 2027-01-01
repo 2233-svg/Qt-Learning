@@ -170,6 +170,7 @@ void StudyCompanion::initializeKnowledge()
         m_knowledge.open(m_knowledgePath);
     }
     initializeChatKnowledgeAnalysis();
+    m_proactiveStartedAt = m_lastUserInteraction = QDateTime::currentDateTimeUtc();
     loadPromptLibrary();
     m_documentReviewSaveTimer.setSingleShot(true);
     m_documentReviewSaveTimer.setInterval(450);
@@ -197,7 +198,10 @@ void StudyCompanion::initializeKnowledge()
         connect(timer, &QTimer::timeout, this, consolidateWhenDue);
         timer->start(6 * 60 * 60 * 1000);
         auto *interactionTimer = new QTimer(this);
-        connect(interactionTimer, &QTimer::timeout, this, &StudyCompanion::refreshLearningSuggestion);
+        connect(interactionTimer, &QTimer::timeout, this, [this] {
+            refreshDailyReminders();
+            refreshLearningSuggestion();
+        });
         interactionTimer->start(60 * 1000);
         if (!activeEmbeddingModel().isEmpty())
             QTimer::singleShot(0, this, &StudyCompanion::indexMoreEmbeddings);
@@ -392,13 +396,193 @@ QString StudyCompanion::activeEmbeddingModel() const
 QString StudyCompanion::embeddingStatus() const { return m_embeddingStatus; }
 bool StudyCompanion::mayInterrupt() const { return !doNotDisturb() && !focusing() && !gameCompanionMode() && !fullscreenForeground(); }
 
+QVariantMap StudyCompanion::dailyReminderOptions() const
+{
+    const QVariantMap saved = m_settings.value(QStringLiteral("reminders/options")).toMap();
+    return {{QStringLiteral("calendar"), saved.value(QStringLiteral("calendar"), true)},
+        {QStringLiteral("waterMinutes"), saved.value(QStringLiteral("waterMinutes"), 0)},
+        {QStringLiteral("breakMinutes"), saved.value(QStringLiteral("breakMinutes"), 0)},
+        {QStringLiteral("greeting"), saved.value(QStringLiteral("greeting"), false)},
+        {QStringLiteral("quietHours"), saved.value(QStringLiteral("quietHours"), false)},
+        {QStringLiteral("quietFrom"), saved.value(QStringLiteral("quietFrom"), QStringLiteral("22:30"))},
+        {QStringLiteral("quietTo"), saved.value(QStringLiteral("quietTo"), QStringLiteral("07:30"))},
+        {QStringLiteral("dailyLimit"), saved.value(QStringLiteral("dailyLimit"), 6)}};
+}
+
+bool StudyCompanion::setDailyReminderOption(const QString &key, const QVariant &value)
+{
+    QVariantMap options = dailyReminderOptions();
+    if (!options.contains(key))
+        return false;
+    if (key == QStringLiteral("quietFrom") || key == QStringLiteral("quietTo")) {
+        const QString text = value.toString().trimmed();
+        const auto clock = QTime::fromString(text, QStringLiteral("HH:mm"));
+        if (!clock.isValid() || clock.toString(QStringLiteral("HH:mm")) != text)
+            return false;
+        options.insert(key, text);
+    } else if (key == QStringLiteral("dailyLimit") || key == QStringLiteral("waterMinutes") || key == QStringLiteral("breakMinutes")) {
+        bool valid = false;
+        const int number = value.toInt(&valid);
+        const bool limit = key == QStringLiteral("dailyLimit");
+        if (!valid || (limit ? number < 1 || number > 12 : number != 0 && (number < 30 || number > 180)))
+            return false;
+        if (!limit && number > 0 && options.value(key).toInt() == 0)
+            m_settings.setValue(QStringLiteral("reminders/last/") + key, QDateTime::currentDateTimeUtc());
+        options.insert(key, number);
+    } else {
+        options.insert(key, value.toBool());
+    }
+    m_settings.setValue(QStringLiteral("reminders/options"), options);
+    if (proactiveIsQuiet(QDateTime::currentDateTime())) {
+        dismissDailyReminder();
+        clearIdleReview();
+    }
+    emit dailyReminderOptionsChanged();
+    refreshLearningSuggestion();
+    QTimer::singleShot(0, this, &StudyCompanion::refreshDailyReminders);
+    return true;
+}
+
+QString StudyCompanion::reminderSilenceUntil() const
+{
+    const auto until = m_settings.value(QStringLiteral("reminders/silenceUntil")).toDateTime();
+    return until.isValid() && until > QDateTime::currentDateTimeUtc() ? until.toLocalTime().toString(QStringLiteral("HH:mm")) : QString();
+}
+
+void StudyCompanion::silenceDailyReminders(int minutes)
+{
+    if (minutes <= 0) {
+        m_settings.remove(QStringLiteral("reminders/silenceUntil"));
+    } else {
+        m_settings.setValue(QStringLiteral("reminders/silenceUntil"), QDateTime::currentDateTimeUtc().addSecs(qBound(1, minutes, 1440) * 60));
+        dismissDailyReminder();
+        clearIdleReview();
+    }
+    emit dailyReminderOptionsChanged();
+    refreshLearningSuggestion();
+}
+
+void StudyCompanion::dismissDailyReminder()
+{
+    if (m_dailyReminder.isEmpty())
+        return;
+    m_dailyReminder.clear();
+    m_dailyReminderExpires = {};
+    emit dailyReminderChanged();
+}
+
+void StudyCompanion::noteUserInteraction()
+{
+    m_lastUserInteraction = QDateTime::currentDateTimeUtc();
+}
+
+bool StudyCompanion::proactiveIsQuiet(const QDateTime &localTime) const
+{
+    if (m_settings.value(QStringLiteral("reminders/silenceUntil")).toDateTime() > localTime)
+        return true;
+    const auto options = dailyReminderOptions();
+    if (!options.value(QStringLiteral("quietHours")).toBool())
+        return false;
+    const auto from = QTime::fromString(options.value(QStringLiteral("quietFrom")).toString(), QStringLiteral("HH:mm"));
+    const auto to = QTime::fromString(options.value(QStringLiteral("quietTo")).toString(), QStringLiteral("HH:mm"));
+    const auto clock = localTime.time();
+    if (!from.isValid() || !to.isValid())
+        return false;
+    return from < to ? clock >= from && clock < to : clock >= from || clock < to;
+}
+
+bool StudyCompanion::canOfferProactiveReminder(const QDateTime &localTime) const
+{
+    if (!mayInterrupt() || proactiveIsQuiet(localTime) || busy() || voiceBusy() || voiceTrainerBusy()
+        || suppressesProactiveSuggestions(m_knowledge))
+        return false;
+    const auto last = m_settings.value(QStringLiteral("reminders/lastOffered")).toDateTime();
+    if (last.isValid() && last.secsTo(localTime) < 15 * 60)
+        return false;
+    const int limit = qBound(1, dailyReminderOptions().value(QStringLiteral("dailyLimit")).toInt(), 12);
+    return m_settings.value(QStringLiteral("reminders/day")).toDate() != localTime.date()
+        || m_settings.value(QStringLiteral("reminders/offered")).toInt() < limit;
+}
+
+void StudyCompanion::reserveProactiveReminder(const QDateTime &localTime)
+{
+    const auto day = localTime.date();
+    const int count = m_settings.value(QStringLiteral("reminders/day")).toDate() == day
+        ? m_settings.value(QStringLiteral("reminders/offered")).toInt() : 0;
+    m_settings.setValue(QStringLiteral("reminders/day"), day);
+    m_settings.setValue(QStringLiteral("reminders/offered"), count + 1);
+    m_settings.setValue(QStringLiteral("reminders/lastOffered"), localTime);
+}
+
+void StudyCompanion::refreshDailyReminders()
+{
+    const auto current = QDateTime::currentDateTime();
+    const auto silenceUntil = m_settings.value(QStringLiteral("reminders/silenceUntil")).toDateTime();
+    if (silenceUntil.isValid() && silenceUntil <= current) {
+        m_settings.remove(QStringLiteral("reminders/silenceUntil"));
+        emit dailyReminderOptionsChanged();
+    }
+    if (!m_dailyReminder.isEmpty() && (current >= m_dailyReminderExpires || !mayInterrupt() || proactiveIsQuiet(current)))
+        dismissDailyReminder();
+    if (!m_dailyReminder.isEmpty() || !canOfferProactiveReminder(current))
+        return;
+    const auto show = [&](const QString &title, const QString &detail, const QString &target) {
+        reserveProactiveReminder(current);
+        m_dailyReminder = {{QStringLiteral("title"), title}, {QStringLiteral("detail"), detail}, {QStringLiteral("target"), target}};
+        m_dailyReminderExpires = current.addSecs(180);
+        emit dailyReminderChanged();
+    };
+    const auto options = dailyReminderOptions();
+    if (options.value(QStringLiteral("calendar")).toBool()) {
+        const auto task = m_knowledge.pendingStudyReminder(current);
+        if (!task.isEmpty() && m_knowledge.markStudyReminder(task.value(QStringLiteral("id")).toLongLong(),
+                task.value(QStringLiteral("scheduled")).toString())) {
+            const bool course = task.value(QStringLiteral("kind")).toString() == QStringLiteral("class");
+            const QString title = task.value(QStringLiteral("title")).toString();
+            show(course ? tr("课程时间到了") : tr("计划时间到了"),
+                containsPrivateCredential(title, m_apiKey) ? tr("打开计划查看详情。") : title, QStringLiteral("study-plan"));
+            return;
+        }
+    }
+    if (desktopIdleForReview())
+        return;
+    struct Routine { QString key; QString title; QString detail; };
+    const Routine routines[]{{QStringLiteral("waterMinutes"), tr("喝水时间到了"), tr("喝口水，缓一缓。")},
+        {QStringLiteral("breakMinutes"), tr("起来休息一下"), tr("离开屏幕，走动几分钟。")}};
+    const Routine *selected = nullptr;
+    QDateTime earliest;
+    for (const auto &routine : routines) {
+        const int interval = options.value(routine.key).toInt();
+        if (interval <= 0)
+            continue;
+        const auto last = m_settings.value(QStringLiteral("reminders/last/") + routine.key, m_proactiveStartedAt).toDateTime();
+        const auto due = last.addSecs(qBound(30, interval, 180) * 60);
+        if (due.isValid() && due <= current && (!earliest.isValid() || due < earliest)) {
+            earliest = due;
+            selected = &routine;
+        }
+    }
+    if (selected) {
+        m_settings.setValue(QStringLiteral("reminders/last/") + selected->key, current);
+        show(selected->title, selected->detail, QStringLiteral("reminders"));
+    } else if (options.value(QStringLiteral("greeting")).toBool()
+               && m_lastUserInteraction.secsTo(current) >= 2 * 60 * 60
+               && m_settings.value(QStringLiteral("reminders/lastGreeting")).toDate() != current.date()) {
+        m_settings.setValue(QStringLiteral("reminders/lastGreeting"), current.date());
+        show(tr("好久没见"), tr("要一起看看今天的学习计划吗？"), QStringLiteral("study-plan"));
+    }
+}
+
 void StudyCompanion::setDoNotDisturb(bool enabled)
 {
     if (enabled == doNotDisturb())
         return;
     m_settings.setValue(QStringLiteral("learning/quiet"), enabled);
-    if (enabled)
+    if (enabled) {
+        dismissDailyReminder();
+        clearIdleReview();
         m_knowledge.logEvent(QStringLiteral("quiet"), tr("用户开启勿扰"));
+    }
     refreshLearningSuggestion();
     emit quietModeChanged();
 }
@@ -422,7 +606,7 @@ void StudyCompanion::setLearningPageVisible(bool visible)
 
 void StudyCompanion::refreshLearningSuggestion()
 {
-    if (!m_learningPageVisible || !learningPrompts() || !mayInterrupt() || busy()) {
+    if (!m_learningPageVisible || !learningPrompts() || !mayInterrupt() || busy() || proactiveIsQuiet(QDateTime::currentDateTime())) {
         if (!m_learningSuggestion.isEmpty()) {
             m_learningSuggestion.clear();
             emit learningSuggestionChanged();
@@ -607,7 +791,7 @@ IdleReviewCandidate findIdleReview(const KnowledgeStore &knowledge, const QSqlDa
 
 bool StudyCompanion::canRequestIdleReview() const
 {
-    return m_idleReview.isEmpty() && learningPrompts() && mayInterrupt() && !busy()
+    return m_idleReview.isEmpty() && learningPrompts() && canOfferProactiveReminder(QDateTime::currentDateTime())
         && !voiceBusy() && !voiceListening() && !voiceSpeaking() && !voiceTrainerBusy()
         && desktopIdleForReview();
 }
@@ -646,6 +830,7 @@ void StudyCompanion::requestIdleReview()
             || !m_knowledge.reserveIdleReview(result->context, result->source))
             return;
         m_idleReview = std::move(result->review);
+        reserveProactiveReminder(QDateTime::currentDateTime());
         emit idleReviewReady(result->message);
     });
     worker->start();
@@ -1795,12 +1980,24 @@ QVariantList StudyCompanion::studyPlan(bool todayOnly, int offset) const
 
 bool StudyCompanion::saveStudyTask(const QString &id, const QString &kind, const QString &title, const QString &date)
 {
+    return saveScheduledStudyTask(id, kind, title, date, {}, false);
+}
+
+QVariantList StudyCompanion::courseSchedule(int offset) const { return m_knowledge.studyPlan(false, offset, true); }
+
+bool StudyCompanion::saveScheduledStudyTask(const QString &id, const QString &kind, const QString &title,
+                                           const QString &date, const QString &time, bool weekly)
+{
     bool validId = false;
     const auto task = id.toLongLong(&validId);
     const auto due = QDate::fromString(date.trimmed(), Qt::ISODate);
-    if ((!id.isEmpty() && !validId) || !m_knowledge.saveStudyTask(task, kind, title, due))
+    const auto clock = QTime::fromString(time.trimmed(), QStringLiteral("HH:mm"));
+    if ((!id.isEmpty() && !validId) || (!time.trimmed().isEmpty() && !clock.isValid())
+        || !m_knowledge.saveStudyTask(task, kind, title, due, clock, weekly))
         return false;
     emit studyDashboardChanged();
+    if (clock.isValid())
+        QTimer::singleShot(0, this, &StudyCompanion::refreshDailyReminders);
     return true;
 }
 

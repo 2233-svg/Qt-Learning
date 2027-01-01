@@ -103,6 +103,12 @@ ScrollView {
         sectionTabs.forceActiveFocus()
     }
 
+    function showStudyPlan(reminders) {
+        sectionTabs.currentIndex = 4
+        studyDashboard.showPlan(reminders)
+        root.contentItem.contentY = 0
+    }
+
     function showIdleReview(review) {
         sectionTabs.currentIndex = 0
         idleReview = review

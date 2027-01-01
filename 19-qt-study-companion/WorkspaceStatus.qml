@@ -16,6 +16,9 @@ Item {
         if (attentionCount > 0)
             return status("confirm", qsTr("%1 项待确认").arg(attentionCount), "pending", "confirm",
                 qsTr("到知识库查看 OCR 草稿、资料冲突或互动偏好。"))
+        const reminder = companion.dailyReminder
+        if (reminder.title)
+            return status("reminder", reminder.title, "pending", reminder.target, reminder.detail)
         if (companion.reviewPending)
             return status("focus-review", qsTr("待复盘"), "pending", "focus", qsTr("专注结束后可在这里复盘。"))
         return ({})
@@ -65,9 +68,9 @@ Item {
             return status("focus", qsTr("专注 · %1").arg(time), "busy", "focus")
         }
         if (companion.doNotDisturb)
-            return status("quiet", qsTr("勿扰"), "quiet", "knowledge-import")
+            return status("quiet", qsTr("勿扰"), "quiet", "reminders")
         if (companion.gameCompanionMode)
-            return status("game", qsTr("游戏陪玩"), "neutral", "voice")
+            return status("game", qsTr("游戏陪玩"), "neutral", "")
         if (activity.key)
             return activity
         if (recent.key)

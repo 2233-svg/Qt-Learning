@@ -2833,6 +2833,8 @@ void StudyCompanion::startFocus(const QString &goal, int minutes)
 {
     if (focusing())
         return;
+    noteUserInteraction();
+    dismissDailyReminder();
     m_focusMinutes = qBound(1, minutes, 180);
     m_settings.setValue(QStringLiteral("focus/minutes"), m_focusMinutes);
     m_focusGoal = goal.trimmed().left(180);
@@ -2899,19 +2901,18 @@ void StudyCompanion::tick()
         emit studyDashboardChanged();
     callLearningTool(QStringLiteral("log_event"), {{QStringLiteral("event_type"), QStringLiteral("focus")},
         {QStringLiteral("content"), tr("完成了一轮专注")}});
-    const auto reminderPreference = m_knowledge.memories(QStringLiteral("relation"), QStringLiteral("reminder"), 1).value(0);
-    static const QRegularExpression noReminder(QStringLiteral("不希望|不接受|不要|别|减少"));
-    const bool notifyWhenFinished = !doNotDisturb() && !gameCompanionMode()
-        && !noReminder.match(reminderPreference).hasMatch();
     stopFocus();
     const QString reminder = m_reviewGoal.isEmpty()
         ? tr("专注时间到了，起来休息一下吧。")
         : tr("「%1」的专注时间到了，起来休息一下吧。").arg(m_reviewGoal);
     append(QStringLiteral("note"), reminder);
-    if (notifyWhenFinished && mayInterrupt())
+    const auto current = QDateTime::currentDateTime();
+    if (canOfferProactiveReminder(current)) {
+        reserveProactiveReminder(current);
         emit focusFinished();
-    if (notifyWhenFinished && mayInterrupt() && configured() && !busy() && !localKnowledgeOnly())
-        requestReview();
+        if (configured() && !localKnowledgeOnly())
+            requestReview();
+    }
 }
 
 void StudyCompanion::requestReview()

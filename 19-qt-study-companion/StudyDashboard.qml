@@ -14,6 +14,9 @@ Frame {
     property var report: ({})
     property var progress: ({})
     property string notice: ""
+    property string today: ""
+    readonly property var reminderOptions: companion.dailyReminderOptions
+    readonly property var intervals: [0, 30, 45, 60, 90, 120, 180]
     readonly property int pageSize: 20
     readonly property var kinds: ["task", "goal", "class"]
     readonly property var kindLabels: [qsTr("待办"), qsTr("目标"), qsTr("课程")]
@@ -26,9 +29,11 @@ Frame {
     function refresh() {
         if (!visible)
             return
+        today = companion.studyToday()
         switch (tabs.currentIndex) {
         case 0:
-            rows = companion.studyPlan(planMode.currentIndex === 0, offset)
+            rows = planMode.currentIndex === 2 ? companion.courseSchedule(offset)
+                : companion.studyPlan(planMode.currentIndex === 0, offset)
             break
         case 1:
             rows = companion.studyReviewQueue(missedOnly)
@@ -41,6 +46,9 @@ Frame {
             rows = []
             report = companion.studyReport(reportMode.currentIndex === 1 ? 30 : 7)
             break
+        case 4:
+            rows = []
+            break
         }
         if (offset > 0 && rows.length === 0) {
             offset = Math.max(0, offset - pageSize)
@@ -50,9 +58,11 @@ Frame {
 
     function editTask(task) {
         taskEditor.taskId = task ? task.id : ""
-        taskKind.currentIndex = task ? Math.max(0, kinds.indexOf(task.kind)) : 0
+        taskKind.currentIndex = task ? Math.max(0, kinds.indexOf(task.kind)) : (planMode.currentIndex === 2 ? 2 : 0)
         taskTitle.text = task ? task.title : ""
         taskDate.text = task ? task.date : companion.studyToday()
+        taskTime.text = task ? task.time || "" : ""
+        weeklyClass.checked = task ? !!task.weekly : false
         taskError.text = ""
         taskEditor.open()
     }
@@ -60,6 +70,19 @@ Frame {
     function showReviews() {
         tabs.currentIndex = 1
         refresh()
+    }
+
+    function showPlan(reminders) {
+        tabs.currentIndex = reminders ? 4 : 0
+        if (!reminders) {
+            planMode.currentIndex = 0
+            offset = 0
+        }
+        refresh()
+    }
+
+    function setReminder(key, value) {
+        notice = companion.setDailyReminderOption(key, value) ? "" : qsTr("无法保存该提醒设置。时间应采用 HH:mm 格式。")
     }
 
     onVisibleChanged: refresh()
@@ -86,6 +109,8 @@ Frame {
             PaperChoice { id: taskKind; Layout.fillWidth: true; model: dashboard.kindLabels; accessibleLabel: qsTr("计划类型") }
             PaperField { id: taskTitle; Layout.fillWidth: true; placeholderText: qsTr("学习内容"); maximumLength: 160; Accessible.name: placeholderText }
             PaperField { id: taskDate; Layout.fillWidth: true; placeholderText: qsTr("日期 YYYY-MM-DD"); maximumLength: 10; Accessible.name: placeholderText }
+            PaperField { id: taskTime; Layout.fillWidth: true; placeholderText: qsTr("提醒时间 HH:mm（可选）"); maximumLength: 5; Accessible.name: placeholderText }
+            PaperCheck { id: weeklyClass; text: qsTr("每周同一天重复"); visible: taskKind.currentIndex === 2 }
             PaperNotice { id: taskError; Layout.fillWidth: true; visible: text.length > 0; stateName: "error" }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
@@ -95,9 +120,10 @@ Frame {
                     primary: true
                     enabled: taskTitle.text.trim().length > 0
                     onClicked: {
-                        if (!dashboard.companion.saveStudyTask(taskEditor.taskId,
-                                dashboard.kinds[taskKind.currentIndex], taskTitle.text, taskDate.text)) {
-                            taskError.text = qsTr("无法保存。请检查日期是否有效，以及数据库是否可写。")
+                        if (!dashboard.companion.saveScheduledStudyTask(taskEditor.taskId,
+                                dashboard.kinds[taskKind.currentIndex], taskTitle.text, taskDate.text,
+                                taskTime.text, weeklyClass.visible && weeklyClass.checked)) {
+                            taskError.text = qsTr("无法保存。请检查日期和 24 小时制时间。")
                             return
                         }
                         dashboard.notice = ""
@@ -141,6 +167,7 @@ Frame {
             PaperTab { text: qsTr("每日复习") }
             PaperTab { text: qsTr("笔记收藏") }
             PaperTab { text: qsTr("学习报告") }
+            PaperTab { text: qsTr("提醒设置") }
         }
 
         Flow {
@@ -149,7 +176,7 @@ Frame {
             visible: tabs.currentIndex === 0
             PaperChoice {
                 id: planMode
-                model: [qsTr("今日与逾期"), qsTr("全部计划")]
+                model: [qsTr("今日与逾期"), qsTr("全部计划"), qsTr("课程表")]
                 accessibleLabel: qsTr("计划范围")
                 onActivated: { dashboard.offset = 0; dashboard.refresh() }
             }
@@ -187,6 +214,12 @@ Frame {
         }
 
         Body {
+            visible: tabs.currentIndex === 0 && planMode.currentIndex === 2
+            text: qsTr("每周课程标记完成后，会自动排到下周同一天。")
+            color: Theme.muted
+        }
+
+        Body {
             visible: tabs.currentIndex < 3 && dashboard.rows.length === 0
             color: Theme.muted
             text: !dashboard.companion.knowledgeReady ? qsTr("学习数据库暂不可用。")
@@ -206,6 +239,7 @@ Frame {
                 Body {
                     text: (modelData.done ? qsTr("已完成 · ") : "")
                           + dashboard.kindLabels[dashboard.kinds.indexOf(modelData.kind)] + " · " + modelData.date
+                          + (modelData.time ? " " + modelData.time : "") + (modelData.weekly ? qsTr(" · 每周") : "")
                     color: Theme.muted
                 }
                 Body { text: modelData.title }
@@ -215,8 +249,16 @@ Frame {
                     PaperButton {
                         compact: true
                         text: modelData.done ? qsTr("恢复待办") : qsTr("标记完成")
+                        enabled: !modelData.weekly || modelData.done || modelData.date <= dashboard.today
                         onClicked: dashboard.notice = dashboard.companion.completeStudyTask(modelData.id, !modelData.done)
                             ? "" : qsTr("无法更新这项计划。")
+                    }
+                    PaperButton {
+                        compact: true
+                        visible: modelData.weekly && !modelData.done && modelData.canUndo
+                        text: qsTr("撤销上次完成")
+                        onClicked: dashboard.notice = dashboard.companion.completeStudyTask(modelData.id, false)
+                            ? "" : qsTr("无法撤销上次完成。")
                     }
                     PaperButton {
                         compact: true
@@ -298,6 +340,96 @@ Frame {
             Body { text: qsTr("期间完成计划 %1 项 · 期间到期仍待办 %2 项").arg(dashboard.report.tasksDone || 0).arg(dashboard.report.tasksPending || 0) }
             Body { text: qsTr("已答 %1 题 · 完成到期复习 %2 项 · 答案匹配 %3 题").arg(dashboard.report.reviews || 0).arg(dashboard.report.dueReviewed || 0).arg(dashboard.report.recalled || 0) }
             Body { text: qsTr("参与检索的主题 %1 个 · 期间收录片段覆盖 %2 个主题").arg(dashboard.report.topics || 0).arg(dashboard.report.newTopics || 0) }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: tabs.currentIndex === 4
+            PaperCheck {
+                text: qsTr("提醒有具体时间的课程和计划")
+                checked: dashboard.reminderOptions.calendar
+                onToggled: dashboard.setReminder("calendar", checked)
+            }
+            PaperCheck {
+                text: qsTr("两小时未互动时问候，每天最多一次")
+                checked: dashboard.reminderOptions.greeting
+                onToggled: dashboard.setReminder("greeting", checked)
+            }
+            PaperCheck {
+                text: qsTr("主动学习建议")
+                checked: dashboard.companion.learningPrompts
+                onToggled: dashboard.companion.learningPrompts = checked
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: Theme.space8
+                PaperChoice {
+                    model: dashboard.intervals.map(minutes => minutes ? qsTr("每 %1 分钟喝水").arg(minutes) : qsTr("喝水提醒关闭"))
+                    currentIndex: Math.max(0, dashboard.intervals.indexOf(dashboard.reminderOptions.waterMinutes))
+                    accessibleLabel: qsTr("喝水提醒间隔")
+                    onActivated: index => dashboard.setReminder("waterMinutes", dashboard.intervals[index])
+                }
+                PaperChoice {
+                    model: dashboard.intervals.map(minutes => minutes ? qsTr("每 %1 分钟休息").arg(minutes) : qsTr("休息提醒关闭"))
+                    currentIndex: Math.max(0, dashboard.intervals.indexOf(dashboard.reminderOptions.breakMinutes))
+                    accessibleLabel: qsTr("休息提醒间隔")
+                    onActivated: index => dashboard.setReminder("breakMinutes", dashboard.intervals[index])
+                }
+                PaperChoice {
+                    model: Array.from({length: 12}, (_, i) => qsTr("每天最多 %1 次").arg(i + 1))
+                    currentIndex: Math.max(0, dashboard.reminderOptions.dailyLimit - 1)
+                    accessibleLabel: qsTr("每个自然日主动提醒次数上限")
+                    onActivated: index => dashboard.setReminder("dailyLimit", index + 1)
+                }
+            }
+            PaperCheck {
+                text: qsTr("按时段静默提醒")
+                checked: dashboard.reminderOptions.quietHours
+                onToggled: dashboard.setReminder("quietHours", checked)
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: Theme.space8
+                visible: dashboard.reminderOptions.quietHours
+                PaperField {
+                    width: 112
+                    text: dashboard.reminderOptions.quietFrom
+                    placeholderText: qsTr("静默开始 HH:mm")
+                    maximumLength: 5
+                    Accessible.name: placeholderText
+                    onEditingFinished: dashboard.setReminder("quietFrom", text)
+                }
+                PaperField {
+                    width: 112
+                    text: dashboard.reminderOptions.quietTo
+                    placeholderText: qsTr("静默结束 HH:mm")
+                    maximumLength: 5
+                    Accessible.name: placeholderText
+                    onEditingFinished: dashboard.setReminder("quietTo", text)
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: Theme.space8
+                PaperCheck {
+                    text: qsTr("勿扰")
+                    checked: dashboard.companion.doNotDisturb
+                    onToggled: dashboard.companion.doNotDisturb = checked
+                }
+                PaperButton {
+                    text: dashboard.companion.reminderSilenceUntil ? qsTr("恢复提醒") : qsTr("静默一小时")
+                    onClicked: dashboard.companion.silenceDailyReminders(dashboard.companion.reminderSilenceUntil ? 0 : 60)
+                }
+            }
+            Body {
+                visible: dashboard.companion.reminderSilenceUntil.length > 0
+                text: qsTr("主动提醒静默至 %1").arg(dashboard.companion.reminderSilenceUntil)
+                color: Theme.muted
+            }
+            Body {
+                text: qsTr("两次主动提醒至少间隔 15 分钟。勿扰、专注、游戏模式或全屏应用期间暂停主动提醒。")
+                color: Theme.muted
+            }
         }
 
         PaperNotice { Layout.fillWidth: true; visible: text.length > 0; text: dashboard.notice; stateName: "error" }

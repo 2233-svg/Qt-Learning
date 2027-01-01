@@ -129,6 +129,16 @@ Window {
         knowledgePage.showMemory()
     }
 
+    function showStudyPlan() {
+        present(1)
+        knowledgePage.showStudyPlan(false)
+    }
+
+    function showReminderSettings() {
+        present(1)
+        knowledgePage.showStudyPlan(true)
+    }
+
     function showIdleReview(review) {
         present(1)
         knowledgePage.showIdleReview(review)
@@ -803,7 +813,11 @@ Window {
                             TextArea {
                                 id: composer
                                 objectName: "messageComposer"
-                                onTextChanged: chatWindow.companion.noteChatActivity()
+                                onTextChanged: {
+                                    chatWindow.companion.noteChatActivity()
+                                    if (activeFocus)
+                                        chatWindow.companion.noteUserInteraction()
+                                }
                                 Accessible.name: "输入消息"
                                 padding: Theme.space12
                                 font.pixelSize: Theme.bodySize

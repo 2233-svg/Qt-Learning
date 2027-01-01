@@ -29,6 +29,7 @@ Window {
     property string status: "neutral"
     property int knownPending: 0
     property var lastShown: ({})
+    property bool dailyNotice: false
     readonly property rect workArea: anchorWindow.screen ? companion.workArea(anchorWindow) : Qt.rect(0, 0, 0, 0)
     readonly property bool fitsAbove: anchorWindow.y - height - 6 >= workArea.y
 
@@ -69,6 +70,7 @@ Window {
             destination = "chat"
         }
         showing = false
+        dailyNotice = false
         chatReplyActive = false
         reasoningPreview = ""
         linger.stop()
@@ -95,6 +97,7 @@ Window {
         chatReplyActive = false
         reasoningPreview = ""
         status = tone || "neutral"
+        dailyNotice = false
         showing = true
         linger.restart()
     }
@@ -136,6 +139,20 @@ Window {
         target: bubble.companion
         function onIdleReviewReady(message) {
             bubble.offer("idle-review", qsTr("学习建议"), message, "neutral")
+        }
+        function onDailyReminderChanged() {
+            const reminder = bubble.companion.dailyReminder
+            if (!reminder.title) {
+                if (bubble.dailyNotice)
+                    bubble.dismiss()
+                return
+            }
+            bubble.offer(reminder.target, reminder.title, reminder.detail, "pending")
+            bubble.dailyNotice = bubble.showing && bubble.headline === reminder.title
+        }
+        function onDailyReminderOptionsChanged() {
+            if (bubble.destination === "idle-review")
+                bubble.dismiss()
         }
         function onQuietModeChanged() {
             bubble.activityAllowed = bubble.companion.mayInterrupt()
@@ -221,7 +238,7 @@ Window {
 
     Timer {
         id: linger
-        interval: bubble.destination === "idle-review" ? 12000 : bubble.status === "busy" ? 2400 : 4200
+        interval: bubble.destination === "idle-review" || bubble.dailyNotice ? 12000 : bubble.status === "busy" ? 2400 : 4200
         onTriggered: bubble.dismiss()
     }
     Timer {
@@ -301,6 +318,8 @@ Window {
                         return
                     }
                     const target = bubble.showReasoningPreview ? "chat-reasoning" : bubble.destination
+                    if (bubble.dailyNotice)
+                        bubble.companion.dismissDailyReminder()
                     bubble.dismiss()
                     bubble.openRequested(target)
                 }
@@ -314,6 +333,8 @@ Window {
                         bubble.dismissedActivity = bubble.liveKey
                     if (bubble.destination === "idle-review")
                         bubble.companion.takeIdleReview(false)
+                    if (bubble.dailyNotice)
+                        bubble.companion.dismissDailyReminder()
                     bubble.dismiss()
                 }
             }

@@ -400,8 +400,12 @@ bool KnowledgeStore::open(const QString &path, bool readOnly)
                        "due TEXT NOT NULL,recalled INTEGER NOT NULL,PRIMARY KEY(block_id,term)) WITHOUT ROWID"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS quiz_schedule_due ON quiz_schedule(due)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS study_tasks(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,"
-                       "title TEXT NOT NULL,due TEXT NOT NULL,completed TEXT NOT NULL DEFAULT '')"),
+                       "title TEXT NOT NULL,due TEXT NOT NULL,completed TEXT NOT NULL DEFAULT '',"
+                       "start_time TEXT NOT NULL DEFAULT '',weekly INTEGER NOT NULL DEFAULT 0,reminded TEXT NOT NULL DEFAULT '')"),
         QStringLiteral("CREATE INDEX IF NOT EXISTS study_tasks_due ON study_tasks(due,id)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS study_recurring_completions(task_id INTEGER NOT NULL,due TEXT NOT NULL,"
+                       "next_due TEXT NOT NULL,completed TEXT NOT NULL,PRIMARY KEY(task_id,due)) WITHOUT ROWID"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS study_occurrences_completed ON study_recurring_completions(completed)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS study_notes(block_id INTEGER PRIMARY KEY REFERENCES blocks,"
                        "highlighted INTEGER NOT NULL,note TEXT NOT NULL,updated TEXT NOT NULL)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS study_activity(day TEXT PRIMARY KEY,focus_seconds INTEGER NOT NULL DEFAULT 0,"
@@ -415,22 +419,23 @@ bool KnowledgeStore::open(const QString &path, bool readOnly)
         if (!exec(m_db, sql))
             return false;
     }
+    struct Column { QString table; QString name; QString definition; };
+    const Column migrations[]{
+        {QStringLiteral("documents"), QStringLiteral("enabled"), QStringLiteral("INTEGER NOT NULL DEFAULT 1")},
+        {QStringLiteral("documents"), QStringLiteral("origin"), QStringLiteral("TEXT NOT NULL DEFAULT ''")},
+        {QStringLiteral("memories"), QStringLiteral("manual_hold"), QStringLiteral("INTEGER NOT NULL DEFAULT 0")},
+        {QStringLiteral("study_tasks"), QStringLiteral("start_time"), QStringLiteral("TEXT NOT NULL DEFAULT ''")},
+        {QStringLiteral("study_tasks"), QStringLiteral("weekly"), QStringLiteral("INTEGER NOT NULL DEFAULT 0")},
+        {QStringLiteral("study_tasks"), QStringLiteral("reminded"), QStringLiteral("TEXT NOT NULL DEFAULT ''")}
+    };
     QSqlQuery columns(m_db);
-    if (!columns.exec(QStringLiteral("SELECT enabled FROM documents LIMIT 0"))
-        && !exec(m_db, QStringLiteral("ALTER TABLE documents ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1"))
-        && !columns.exec(QStringLiteral("SELECT enabled FROM documents LIMIT 0")))
-        return false;
-    columns.finish();
-    if (!columns.exec(QStringLiteral("SELECT origin FROM documents LIMIT 0"))
-        && !exec(m_db, QStringLiteral("ALTER TABLE documents ADD COLUMN origin TEXT NOT NULL DEFAULT ''"))
-        && !columns.exec(QStringLiteral("SELECT origin FROM documents LIMIT 0")))
-        return false;
-    columns.finish();
-    if (!columns.exec(QStringLiteral("SELECT manual_hold FROM memories LIMIT 0"))
-        && !exec(m_db, QStringLiteral("ALTER TABLE memories ADD COLUMN manual_hold INTEGER NOT NULL DEFAULT 0"))
-        && !columns.exec(QStringLiteral("SELECT manual_hold FROM memories LIMIT 0")))
-        return false;
-    columns.finish();
+    for (const auto &column : migrations) {
+        const auto probe = QStringLiteral("SELECT %1 FROM %2 LIMIT 0").arg(column.name, column.table);
+        if (!columns.exec(probe) && !exec(m_db, QStringLiteral("ALTER TABLE %1 ADD COLUMN %2 %3")
+                .arg(column.table, column.name, column.definition)) && !columns.exec(probe))
+            return false;
+        columns.finish();
+    }
     m_ftsReady = initializeFtsIndex(m_db);
     if (!m_ftsReady) {
         // A copy of this database can be opened with a Qt SQLite build without FTS5.
@@ -1624,14 +1629,17 @@ bool KnowledgeStore::discardQuizReview(qint64 block, const QString &term)
     return m_ready && exec(m_db, QStringLiteral("DELETE FROM quiz_schedule WHERE block_id=? AND term=?"), {block, term});
 }
 
-QVariantList KnowledgeStore::studyPlan(bool todayOnly, int offset) const
+QVariantList KnowledgeStore::studyPlan(bool todayOnly, int offset, bool courseSchedule) const
 {
     QSqlQuery query(m_db);
-    if (!m_ready || !query.prepare(QStringLiteral("SELECT id,kind,title,due,completed FROM study_tasks "
-        "WHERE ?=0 OR (due<=? AND completed='') OR completed=? "
-        "ORDER BY (completed!=''),due,id LIMIT 21 OFFSET ?")))
+    if (!m_ready || !query.prepare(QStringLiteral("SELECT id,kind,title,due,completed,start_time,weekly,"
+        "EXISTS(SELECT 1 FROM study_recurring_completions r WHERE r.task_id=t.id AND r.next_due=t.due) "
+        "FROM study_tasks t WHERE (?=0 OR (kind='class' AND completed='')) "
+        "AND (?=0 OR (due<=? AND completed='') OR completed=?) "
+        "ORDER BY (completed!=''),due,start_time,id LIMIT 21 OFFSET ?")))
         return {};
     const auto today = QDate::currentDate().toString(Qt::ISODate);
+    query.addBindValue(courseSchedule);
     query.addBindValue(todayOnly);
     query.addBindValue(today);
     query.addBindValue(today);
@@ -1642,33 +1650,105 @@ QVariantList KnowledgeStore::studyPlan(bool todayOnly, int offset) const
     while (query.next()) {
         result.append(QVariantMap{{QStringLiteral("id"), QString::number(query.value(0).toLongLong())},
             {QStringLiteral("kind"), query.value(1)}, {QStringLiteral("title"), query.value(2)},
-            {QStringLiteral("date"), query.value(3)}, {QStringLiteral("done"), !query.value(4).toString().isEmpty()}});
+            {QStringLiteral("date"), query.value(3)}, {QStringLiteral("done"), !query.value(4).toString().isEmpty()},
+            {QStringLiteral("time"), query.value(5)}, {QStringLiteral("weekly"), query.value(6).toBool()},
+            {QStringLiteral("canUndo"), query.value(7).toBool()}});
     }
     return result;
 }
 
-bool KnowledgeStore::saveStudyTask(qint64 id, const QString &kind, const QString &title, const QDate &date)
+bool KnowledgeStore::saveStudyTask(qint64 id, const QString &kind, const QString &title, const QDate &date,
+                                  const QTime &time, bool weekly)
 {
     const QString name = title.simplified();
     if (!m_ready || id < 0 || name.isEmpty() || name.size() > 160 || !date.isValid()
         || (kind != QStringLiteral("task") && kind != QStringLiteral("goal") && kind != QStringLiteral("class")))
         return false;
+    if (weekly && kind != QStringLiteral("class"))
+        return false;
     const QString due = date.toString(Qt::ISODate);
+    const QString start = time.isValid() ? time.toString(QStringLiteral("HH:mm")) : QStringLiteral("");
     if (!id)
-        return exec(m_db, QStringLiteral("INSERT INTO study_tasks(kind,title,due) VALUES(?,?,?)"), {kind, name, due});
-    return exec(m_db, QStringLiteral("UPDATE study_tasks SET kind=?,title=?,due=? WHERE id=?"), {kind, name, due, id});
+        return exec(m_db, QStringLiteral("INSERT INTO study_tasks(kind,title,due,start_time,weekly) VALUES(?,?,?,?,?)"),
+                    {kind, name, due, start, weekly});
+    return exec(m_db, QStringLiteral("UPDATE study_tasks SET reminded=CASE WHEN due=? AND start_time=? THEN reminded ELSE '' END,"
+        "kind=?,title=?,due=?,start_time=?,weekly=? WHERE id=?"),
+        {due, start, kind, name, due, start, weekly, id});
 }
 
 bool KnowledgeStore::completeStudyTask(qint64 id, bool complete)
 {
-    return m_ready && id > 0 && exec(m_db, QStringLiteral("UPDATE study_tasks SET completed=CASE WHEN ? "
-        "THEN coalesce(nullif(completed,''),?) ELSE '' END WHERE id=?"),
-        {complete, QDate::currentDate().toString(Qt::ISODate), id});
+    if (!m_ready || id <= 0 || !m_db.transaction())
+        return false;
+    const auto update = [&] {
+        QSqlQuery task(m_db);
+        task.prepare(QStringLiteral("SELECT due,weekly,completed FROM study_tasks WHERE id=?"));
+        task.addBindValue(id);
+        if (!task.exec() || !task.next())
+            return false;
+        const QString due = task.value(0).toString();
+        const bool weekly = task.value(1).toBool() && task.value(2).toString().isEmpty();
+        task.finish();
+        const QDate today = QDate::currentDate();
+        if (!weekly)
+            return exec(m_db, QStringLiteral("UPDATE study_tasks SET completed=CASE WHEN ? "
+                "THEN coalesce(nullif(completed,''),?) ELSE '' END WHERE id=?"), {complete, today.toString(Qt::ISODate), id});
+        if (!complete) {
+            QSqlQuery occurrence(m_db);
+            occurrence.prepare(QStringLiteral("SELECT due FROM study_recurring_completions WHERE task_id=? AND next_due=? "
+                                              "ORDER BY due DESC LIMIT 1"));
+            occurrence.addBindValue(id);
+            occurrence.addBindValue(due);
+            if (!occurrence.exec() || !occurrence.next())
+                return false;
+            const QString previous = occurrence.value(0).toString();
+            occurrence.finish();
+            return exec(m_db, QStringLiteral("DELETE FROM study_recurring_completions WHERE task_id=? AND due=?"), {id, previous})
+                && exec(m_db, QStringLiteral("UPDATE study_tasks SET due=? WHERE id=?"), {previous, id});
+        }
+        const QDate current = QDate::fromString(due, Qt::ISODate);
+        if (!current.isValid() || current > today)
+            return false;
+        const auto occurrence = current.addDays((current.daysTo(today) / 7) * 7);
+        const auto next = occurrence.addDays(7).toString(Qt::ISODate);
+        return exec(m_db, QStringLiteral("INSERT INTO study_recurring_completions(task_id,due,next_due,completed) VALUES(?,?,?,?)"),
+                    {id, occurrence.toString(Qt::ISODate), next, today.toString(Qt::ISODate)})
+            && exec(m_db, QStringLiteral("UPDATE study_tasks SET due=? WHERE id=?"), {next, id});
+    };
+    if (update() && m_db.commit())
+        return true;
+    m_db.rollback();
+    return false;
 }
 
 bool KnowledgeStore::deleteStudyTask(qint64 id)
 {
     return m_ready && id > 0 && exec(m_db, QStringLiteral("DELETE FROM study_tasks WHERE id=?"), {id});
+}
+
+QVariantMap KnowledgeStore::pendingStudyReminder(const QDateTime &localTime) const
+{
+    QSqlQuery query(m_db);
+    if (!m_ready || !localTime.isValid() || !query.prepare(QStringLiteral("SELECT id,title,kind,next_date||'T'||start_time FROM ("
+        "SELECT id,title,kind,start_time,reminded,CASE WHEN weekly=1 AND due<=? "
+        "THEN date(?, '-' || ((CAST(julianday(?) - julianday(due) AS INTEGER)) % 7) || ' days') ELSE due END next_date "
+        "FROM study_tasks WHERE completed='' AND start_time!='') WHERE next_date||'T'||start_time BETWEEN ? AND ? "
+        "AND reminded != next_date||'T'||start_time ORDER BY next_date,start_time,id LIMIT 1")))
+        return {};
+    const auto date = localTime.date().toString(Qt::ISODate);
+    const auto format = QStringLiteral("yyyy-MM-dd'T'HH:mm");
+    for (const auto &value : QVariantList{date, date, date, localTime.addSecs(-3 * 60 * 60).toString(format), localTime.toString(format)})
+        query.addBindValue(value);
+    if (!query.exec() || !query.next())
+        return {};
+    return {{QStringLiteral("id"), QString::number(query.value(0).toLongLong())}, {QStringLiteral("title"), query.value(1)},
+        {QStringLiteral("kind"), query.value(2)}, {QStringLiteral("scheduled"), query.value(3)}};
+}
+
+bool KnowledgeStore::markStudyReminder(qint64 id, const QString &scheduled)
+{
+    return m_ready && id > 0 && !scheduled.isEmpty() && exec(m_db, QStringLiteral("UPDATE study_tasks SET reminded=? WHERE id=?"),
+                                                           {scheduled, id});
 }
 
 bool KnowledgeStore::saveStudyNote(qint64 block, bool highlighted, const QString &note)
@@ -1725,7 +1805,8 @@ QVariantMap KnowledgeStore::studyReport(const QDate &from, const QDate &through)
     QSqlQuery query(m_db);
     if (!query.prepare(QStringLiteral("SELECT coalesce(sum(focus_seconds),0),coalesce(sum(focus_sessions),0),"
         "coalesce(sum(reviews),0),coalesce(sum(recalled),0),coalesce(sum(due_reviewed),0),"
-        "(SELECT count(*) FROM study_tasks WHERE completed BETWEEN :first AND :last),"
+        "((SELECT count(*) FROM study_tasks WHERE completed BETWEEN :first AND :last) + "
+        "(SELECT count(*) FROM study_recurring_completions WHERE completed BETWEEN :first AND :last)),"
         "(SELECT count(*) FROM study_tasks WHERE due BETWEEN :first AND :last AND completed=''),"
         "(SELECT count(DISTINCT nullif(b.heading,'')) FROM blocks b JOIN documents d ON d.id=b.document_id "
         "WHERE b.active=1 AND d.enabled=1 AND substr(b.created,1,10)<=:last),"
