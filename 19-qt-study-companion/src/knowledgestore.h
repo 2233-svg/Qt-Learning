@@ -45,10 +45,16 @@ public:
     ~KnowledgeStore();
     bool open(const QString &path, bool readOnly = false);
     bool ready() const;
-    QVariantList documents(const QString &filter, int offset, bool includeDisabled = true) const;
+    QVariantList documents(const QString &filter, int offset, bool includeDisabled = true,
+                           const QString &source = {}, const QString &type = {}, const QString &status = {}) const;
     QVariantMap documentPage(qint64 id, int page) const;
     int documentPageForLine(qint64 id, int line) const;
     bool setDocumentEnabled(qint64 id, bool enabled);
+    bool setDocumentBlockActive(qint64 document, qint64 block, bool active);
+    QVariantMap libraryCapacity() const;
+    QVariantList libraryHistory(int offset) const;
+    bool rebuildLibraryIndex(qint64 document = 0);
+    void refreshSearchIndex();
     std::optional<QString> deleteDocument(qint64 id);
     QVariantList keywordDocuments(const QString &filter) const;
     std::optional<qsizetype> documentLength(qint64 id) const;
@@ -129,7 +135,7 @@ private:
     bool removeDocumentReview(qint64 id, bool confirmedOnly);
     KnowledgeImport learnDocument(const QString &name, const QString &text, int pages,
                                  const QString &sourceHash, bool pdfImagesChecked, qint64 reviewId, qint64 replaces,
-                                 bool detectConflicts = true);
+                                 const QString &origin = {});
     bool addMemoryPatch(const QString &layer, const QString &type, const QString &before,
                         const QString &after, const QString &reason);
     QSqlDatabase m_db;

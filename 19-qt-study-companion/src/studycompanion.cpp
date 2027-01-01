@@ -907,7 +907,7 @@ bool StudyCompanion::chatBusy() const
 }
 bool StudyCompanion::chatBlocked() const
 {
-    return chatBusy() || m_knowledgeSearchThread || m_dataMigrationThread || m_dataRestorePending;
+    return chatBusy() || m_knowledgeSearchThread || m_dataMigrationThread || m_dataRestorePending || rebuildingLibraryIndex();
 }
 QString StudyCompanion::chatError() const { return m_chatError; }
 bool StudyCompanion::canRetry() const { return !m_retryInput.isEmpty(); }

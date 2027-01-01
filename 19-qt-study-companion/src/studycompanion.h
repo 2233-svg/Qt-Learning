@@ -138,6 +138,7 @@ class StudyCompanion : public QObject
     Q_PROPERTY(bool remoteModelConfigured READ remoteModelConfigured NOTIFY settingsChanged)
     Q_PROPERTY(QString embeddingModel READ embeddingModel NOTIFY knowledgeChanged)
     Q_PROPERTY(QString embeddingStatus READ embeddingStatus NOTIFY knowledgeChanged)
+    Q_PROPERTY(bool rebuildingLibraryIndex READ rebuildingLibraryIndex NOTIFY libraryIndexChanged)
     Q_PROPERTY(bool extractingKeywords READ extractingKeywords NOTIFY keywordExtractionChanged)
     Q_PROPERTY(QVariantMap keywordExtraction READ keywordExtraction NOTIFY keywordExtractionChanged)
 
@@ -284,9 +285,16 @@ public:
     QVariantMap documentReview() const;
     QVariantList documentReviewQueue() const;
     Q_INVOKABLE QVariantList libraryDocuments(const QString &filter, int offset) const;
+    Q_INVOKABLE QVariantList filterLibraryDocuments(const QString &filter, int offset, const QString &source,
+                                                    const QString &type, const QString &status) const;
+    Q_INVOKABLE QVariantMap libraryCapacity() const;
+    Q_INVOKABLE QVariantList libraryHistory(int offset) const;
     Q_INVOKABLE QVariantMap libraryDocumentPage(const QString &id, int page) const;
     Q_INVOKABLE int libraryPageForLine(const QString &id, int line) const;
     Q_INVOKABLE bool setLibraryDocumentEnabled(const QString &id, bool enabled);
+    Q_INVOKABLE bool setLibraryBlockActive(const QString &document, const QString &block, bool active);
+    Q_INVOKABLE bool rebuildLibraryIndex(const QString &document);
+    bool rebuildingLibraryIndex() const { return m_libraryIndexThread != nullptr; }
     Q_INVOKABLE QString deleteLibraryDocument(const QString &id);
     Q_INVOKABLE bool replaceLibraryDocument(const QString &id, const QUrl &file);
     Q_INVOKABLE void requestLibraryPdf(const QString &id, int page, const QUrl &file);
@@ -397,6 +405,8 @@ signals:
     void studyDashboardChanged();
     void knowledgeAnalysisChanged();
     void libraryDocumentsChanged();
+    void libraryIndexChanged();
+    void libraryIndexFinished(const QString &message);
     void agentConfirmationRequested(const QString &request, const QString &directory, const QString &sandbox);
     void knowledgeAnswerReady(const QString &answer);
     void localTaskFeedback(const QString &kind, const QString &outcome);
@@ -550,6 +560,7 @@ private:
     QTimer m_documentReviewSaveTimer;
     QString m_documentReviewSaveError;
     QThread *m_documentPreviewThread = nullptr;
+    QThread *m_libraryIndexThread = nullptr;
     QVariantMap m_documentPreview;
     void startPdfPreview(const QString &id, int page, const QString &path, const QString &hash, bool retry);
     QString m_documentPreviewKey;

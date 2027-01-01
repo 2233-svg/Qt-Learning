@@ -26,6 +26,14 @@ ScrollView {
     property bool libraryVisible: false
     property int libraryOffset: 0
     property var libraryRows: []
+    property var libraryUsage: ({})
+    property bool libraryHistoryVisible: false
+    property int libraryHistoryOffset: 0
+    property var libraryHistoryRows: []
+    readonly property var librarySourceKeys: ["", "file", "archive", "text", "chat", "unknown"]
+    readonly property var librarySourceLabels: [qsTr("全部来源"), qsTr("文件"), qsTr("压缩包"), qsTr("粘贴文本"), qsTr("聊天总结"), qsTr("旧资料")]
+    readonly property var libraryTypeKeys: ["", "pdf", "paged", "text"]
+    readonly property var libraryTypeLabels: [qsTr("全部类型"), qsTr("PDF"), qsTr("分页资料"), qsTr("文本资料")]
     property var libraryPage: ({})
     property string libraryPdfFile: ""
     property bool libraryOriginal: false
@@ -77,8 +85,36 @@ ScrollView {
     }
 
     function refreshLibrary() {
-        if (libraryVisible)
-            libraryRows = companion.libraryDocuments(libraryFilter.text, libraryOffset)
+        if (!libraryVisible)
+            return
+        const source = librarySourceKeys[librarySource.currentIndex] || ""
+        const type = libraryTypeKeys[libraryType.currentIndex] || ""
+        const status = ["", "enabled", "disabled"][libraryStatus.currentIndex] || ""
+        const entries = companion.filterLibraryDocuments(libraryFilter.text, libraryOffset, source, type, status)
+        if (entries.length === 0 && libraryOffset > 0) {
+            applyLibraryFilters()
+            return
+        }
+        libraryRows = entries
+    }
+
+    function refreshLibraryDetails() {
+        if (!libraryVisible)
+            return
+        libraryUsage = companion.libraryCapacity()
+        if (libraryHistoryVisible)
+            libraryHistoryRows = companion.libraryHistory(libraryHistoryOffset)
+    }
+
+    function applyLibraryFilters() {
+        libraryOffset = 0
+        refreshLibrary()
+    }
+
+    function libraryEventLabel(kind) {
+        const labels = { learn: qsTr("已入库"), library_duplicate: qsTr("重复导入"), library_replace: qsTr("替换版本"),
+            library_enable: qsTr("恢复检索"), library_disable: qsTr("停用检索"), library_delete: qsTr("已删除"), library_ocr: qsTr("OCR 复核入库") }
+        return labels[kind] || ""
     }
 
     function showLibrary() {
@@ -86,6 +122,7 @@ ScrollView {
         libraryOffset = 0
         libraryVisible = true
         refreshLibrary()
+        refreshLibraryDetails()
         Qt.callLater(function() {
             const flickable = root.contentItem
             const target = libraryFilter.mapToItem(flickable.contentItem, 0, 0)
@@ -109,6 +146,7 @@ ScrollView {
         sectionTabs.currentIndex = 0
         libraryVisible = true
         refreshLibrary()
+        refreshLibraryDetails()
         openLibraryPage(id, page, !blockId)
         Qt.callLater(function() {
             if (!libraryReading.visible)
@@ -199,9 +237,34 @@ ScrollView {
         }
         function onLibraryDocumentsChanged() {
             root.refreshLibrary()
-            if (root.libraryPage.id)
+            root.refreshLibraryDetails()
+            if (root.libraryPage.id) {
                 root.libraryPage = root.companion.libraryDocumentPage(root.libraryPage.id, root.libraryPage.page)
+            }
         }
+        function onLibraryIndexFinished(message) {
+            root.libraryNotice = message
+        }
+    }
+
+    PaperDialog {
+        id: rebuildIndexConfirmation
+        property string documentId: ""
+        property string documentName: ""
+        title: documentId ? qsTr("重建资料索引") : qsTr("重建全库索引")
+        implicitHeight: 246
+        acceptLabel: qsTr("重建")
+        returnFocus: libraryToggle
+        contentItem: Label {
+            text: rebuildIndexConfirmation.documentId
+                ? qsTr("将重建《%1》的全文索引并重新生成语义索引。资料原文、引用和片段笔记会保留。").arg(rebuildIndexConfirmation.documentName)
+                : qsTr("将重建全文索引并逐步重新生成语义索引。资料原文、引用和片段笔记会保留。")
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: Theme.ink
+        }
+        onAccepted: root.libraryNotice = root.companion.rebuildLibraryIndex(documentId)
+            ? "" : qsTr("请等当前任务完成后重试。")
     }
 
     FileDialog {
@@ -576,8 +639,10 @@ ScrollView {
                     leadingGlyph: root.libraryVisible ? "down" : "right"
                     onClicked: {
                         root.libraryVisible = !root.libraryVisible
-                        if (root.libraryVisible)
+                        if (root.libraryVisible) {
                             root.refreshLibrary()
+                            root.refreshLibraryDetails()
+                        }
                     }
                 }
                 ColumnLayout {
@@ -586,8 +651,17 @@ ScrollView {
                     spacing: Theme.space8
                     PaperNotice {
                         Layout.fillWidth: true
-                        visible: root.libraryNotice.length > 0
-                        text: root.libraryNotice
+                        visible: text.length > 0
+                        text: root.companion.rebuildingLibraryIndex ? qsTr("正在后台重建全文索引…") : root.libraryNotice
+                        stateName: root.companion.rebuildingLibraryIndex ? "busy" : "neutral"
+                    }
+                    PaperNotice {
+                        Layout.fillWidth: true
+                        visible: root.libraryUsage.documents !== undefined
+                        text: qsTr("资料 %1 份 · 启用 %2 份 · 可检索片段 %3 / %4 · 数据库 %5 MiB")
+                            .arg(root.libraryUsage.documents || 0).arg(root.libraryUsage.enabled || 0)
+                            .arg(root.libraryUsage.searchable || 0).arg(root.libraryUsage.blocks || 0)
+                            .arg(((root.libraryUsage.bytes || 0) / 1048576).toFixed(1))
                     }
                     PaperField {
                         id: libraryFilter
@@ -598,25 +672,51 @@ ScrollView {
                         Timer {
                             id: libraryFilterTimer
                             interval: 180
-                            onTriggered: {
-                                root.libraryOffset = 0
-                                root.refreshLibrary()
-                            }
+                            onTriggered: root.applyLibraryFilters()
+                        }
+                    }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: Theme.space8
+                        PaperChoice {
+                            id: librarySource
+                            model: root.librarySourceLabels
+                            accessibleLabel: qsTr("筛选资料来源")
+                            onActivated: root.applyLibraryFilters()
+                        }
+                        PaperChoice {
+                            id: libraryType
+                            model: root.libraryTypeLabels
+                            accessibleLabel: qsTr("筛选资料类型")
+                            onActivated: root.applyLibraryFilters()
+                        }
+                        PaperChoice {
+                            id: libraryStatus
+                            model: [qsTr("全部状态"), qsTr("参与检索"), qsTr("已停用")]
+                            accessibleLabel: qsTr("筛选资料状态")
+                            onActivated: root.applyLibraryFilters()
                         }
                     }
                     PaperNotice {
                         Layout.fillWidth: true
                         visible: root.libraryRows.length === 0
-                        text: libraryFilter.text.length ? "未找到符合名称的资料。" : "还没有已入库资料。"
+                        text: libraryFilter.text.length || librarySource.currentIndex > 0 || libraryType.currentIndex > 0 || libraryStatus.currentIndex > 0
+                            ? qsTr("未找到符合筛选条件的资料。") : qsTr("还没有已入库资料。")
                     }
                     Repeater {
                         model: root.libraryRows.slice(0, 12)
                         delegate: RowLayout {
                             required property var modelData
                             Layout.fillWidth: true
-                            Wrapped {
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                text: modelData.label
+                                spacing: Theme.space4
+                                Wrapped { text: modelData.name }
+                                StatusLabel {
+                                    text: (root.librarySourceLabels[root.librarySourceKeys.indexOf(modelData.source)] || qsTr("旧资料"))
+                                        + " · " + (root.libraryTypeLabels[root.libraryTypeKeys.indexOf(modelData.type)] || qsTr("文本资料"))
+                                    stateName: "neutral"
+                                }
                             }
                             StatusLabel {
                                 text: modelData.enabled ? "参与检索" : "已停用"
@@ -631,6 +731,7 @@ ScrollView {
                         }
                     }
                     RowLayout {
+                        visible: root.libraryOffset > 0 || root.libraryRows.length > 12
                         PaperButton {
                             text: "上一批"
                             enabled: root.libraryOffset > 0
@@ -645,6 +746,61 @@ ScrollView {
                             onClicked: {
                                 root.libraryOffset += 12
                                 root.refreshLibrary()
+                            }
+                        }
+                    }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: Theme.space8
+                        PaperButton {
+                            text: qsTr("重建全库索引")
+                            enabled: root.companion.knowledgeReady && !root.companion.busy && !root.companion.documentPreview.loading
+                            onClicked: {
+                                rebuildIndexConfirmation.documentId = ""
+                                rebuildIndexConfirmation.documentName = ""
+                                rebuildIndexConfirmation.open()
+                            }
+                        }
+                        PaperButton {
+                            text: qsTr("导入与变更记录")
+                            leadingGlyph: root.libraryHistoryVisible ? "down" : "right"
+                            onClicked: {
+                                root.libraryHistoryVisible = !root.libraryHistoryVisible
+                                root.libraryHistoryOffset = 0
+                                root.refreshLibraryDetails()
+                            }
+                        }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        visible: root.libraryHistoryVisible
+                        spacing: Theme.space4
+                        Wrapped { visible: root.libraryHistoryRows.length === 0; text: qsTr("暂无资料操作记录。"); color: Theme.muted }
+                        Repeater {
+                            model: root.libraryHistoryVisible ? root.libraryHistoryRows.slice(0, 12) : []
+                            delegate: Wrapped {
+                                required property var modelData
+                                text: new Date(modelData.time).toLocaleString(Qt.locale(), "yyyy-MM-dd HH:mm") + " · "
+                                    + root.libraryEventLabel(modelData.kind) + " · " + modelData.name
+                            }
+                        }
+                        RowLayout {
+                            visible: root.libraryHistoryOffset > 0 || root.libraryHistoryRows.length > 12
+                            PaperButton {
+                                text: qsTr("上一批记录")
+                                enabled: root.libraryHistoryOffset > 0
+                                onClicked: {
+                                    root.libraryHistoryOffset -= 12
+                                    root.refreshLibraryDetails()
+                                }
+                            }
+                            PaperButton {
+                                text: qsTr("下一批记录")
+                                enabled: root.libraryHistoryRows.length > 12
+                                onClicked: {
+                                    root.libraryHistoryOffset += 12
+                                    root.refreshLibraryDetails()
+                                }
                             }
                         }
                     }
@@ -675,6 +831,15 @@ ScrollView {
                                     text: "替换版本"
                                     enabled: !root.companion.busy
                                     onClicked: replaceConfirmation.open()
+                                }
+                                PaperButton {
+                                    text: qsTr("重建资料索引")
+                                    enabled: !root.companion.busy && !root.companion.documentPreview.loading
+                                    onClicked: {
+                                        rebuildIndexConfirmation.documentId = root.libraryPage.id
+                                        rebuildIndexConfirmation.documentName = root.libraryPage.name
+                                        rebuildIndexConfirmation.open()
+                                    }
                                 }
                                 PaperButton {
                                     objectName: "deleteLibraryDocument"
@@ -767,6 +932,7 @@ ScrollView {
                                 model: root.libraryPage.blocks || []
                                 delegate: ColumnLayout {
                                     required property var modelData
+                                    property bool showExcerpt: false
                                     Layout.fillWidth: true
                                     Wrapped {
                                         text: "第 " + modelData.firstLine + "–" + modelData.lastLine + " 行 · "
@@ -781,16 +947,41 @@ ScrollView {
                                         contentItem: Wrapped { text: modelData.summary || modelData.heading || "" }
                                     }
                                     Wrapped { visible: !!modelData.note; text: modelData.note || ""; color: Theme.muted }
-                                    PaperButton {
-                                        compact: true
-                                        text: modelData.highlighted || modelData.note ? qsTr("编辑笔记") : qsTr("笔记 / 收藏")
-                                        onClicked: {
-                                            studyNoteEditor.blockId = modelData.id
-                                            highlightBlock.checked = modelData.highlighted
-                                            studyNoteText.text = modelData.note
-                                            studyNoteError.text = ""
-                                            studyNoteEditor.open()
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        spacing: Theme.space8
+                                        PaperButton {
+                                            compact: true
+                                            text: showExcerpt ? qsTr("收起片段原文") : qsTr("查看片段原文")
+                                            leadingGlyph: showExcerpt ? "down" : "right"
+                                            onClicked: showExcerpt = !showExcerpt
                                         }
+                                        PaperButton {
+                                            compact: true
+                                            text: modelData.active ? qsTr("排除片段") : qsTr("恢复片段")
+                                            enabled: !root.companion.busy
+                                            onClicked: {
+                                                const saved = root.companion.setLibraryBlockActive(root.libraryPage.id, modelData.id, !modelData.active)
+                                                root.libraryNotice = saved ? "" : qsTr("无法更新片段状态，请重试。")
+                                            }
+                                        }
+                                        PaperButton {
+                                            compact: true
+                                            text: modelData.highlighted || modelData.note ? qsTr("编辑笔记") : qsTr("笔记 / 收藏")
+                                            onClicked: {
+                                                studyNoteEditor.blockId = modelData.id
+                                                highlightBlock.checked = modelData.highlighted
+                                                studyNoteText.text = modelData.note
+                                                studyNoteError.text = ""
+                                                studyNoteEditor.open()
+                                            }
+                                        }
+                                    }
+                                    Loader {
+                                        Layout.fillWidth: true
+                                        active: showExcerpt
+                                        visible: active
+                                        sourceComponent: DocumentInput { text: modelData.excerpt; readOnly: true; Accessible.name: qsTr("片段原文") }
                                     }
                                 }
                             }

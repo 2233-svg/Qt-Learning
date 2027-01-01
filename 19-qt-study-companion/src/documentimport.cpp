@@ -805,6 +805,8 @@ DocumentImport::Result DocumentImport::run(const QString &database, const QStrin
         }
         if (document.duplicate) {
             if (document.documentId > 0)
+                store.logEvent(QStringLiteral("library_duplicate"), entry.label);
+            if (document.documentId > 0)
                 result.documentIds.append(document.documentId);
             ++result.duplicates;
             details.append((document.existingReview ? tr("《%1》已有待复核草稿。") : tr("《%1》已在库中。")).arg(entry.label));

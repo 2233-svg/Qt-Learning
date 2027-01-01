@@ -42,6 +42,7 @@ private slots:
     void savesChatSummariesForSearchWithoutCreatingReviewItems();
     void excludesWeakAndTitleOnlyEvidence();
     void synchronizesFullTextIndexWithImportedSources();
+    void filtersLibraryAndRebuildsIndexesWithoutLosingReferences();
     void conflictLookupUsesOnlyReturnedBlocks();
     void replacesOnlyAfterSuccessfulCommit();
     void deletesDocumentsWithoutReusingCitationIds();
@@ -240,6 +241,75 @@ void KnowledgeStoreTest::synchronizesFullTextIndexWithImportedSources()
     QVERIFY(reader.open(path, true));
     QVERIFY(reader.search(token, 4, {}, {}, {scope}).isEmpty());
     QCOMPARE(reader.search(token, 4).size(), 1);
+}
+
+void KnowledgeStoreTest::filtersLibraryAndRebuildsIndexesWithoutLosingReferences()
+{
+    QTemporaryDir dir;
+    const auto database = dir.filePath(QStringLiteral("knowledge.sqlite3"));
+    KnowledgeStore store;
+    QVERIFY(store.open(database));
+    const QString token = QStringLiteral("replayCursor");
+    const auto hash = QString(64, u'a');
+    const auto text = QStringLiteral("A replayCursor marks the next event to process.");
+    const auto file = store.learn(QStringLiteral("first.pdf"), text, 1, hash);
+    const auto summary = store.learnChatSummary(QStringLiteral("Chat summary"), QStringLiteral("FIFO queues preserve arrival order."));
+    const auto archived = store.learn(QStringLiteral("notes.zip!/article.txt"), QStringLiteral("A mailbox holds messages."), 0, hash);
+    const auto pasted = store.learn(QStringLiteral("Bench notes"), QStringLiteral("A mutex protects an invariant."));
+    QVERIFY(file.saved && summary.saved && archived.saved && pasted.saved);
+    QVERIFY(store.learn(QStringLiteral("first.pdf"), text, 1, hash).duplicate);
+    QCOMPARE(store.libraryHistory(0).first().toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("library_duplicate"));
+    QCOMPARE(store.documents({}, 0, true, QStringLiteral("file"), QStringLiteral("pdf")).size(), 1);
+    QCOMPARE(store.documents({}, 0, true, QStringLiteral("chat"), QStringLiteral("text")).size(), 1);
+    QCOMPARE(store.documents({}, 0, true, QStringLiteral("archive")).size(), 1);
+    QCOMPARE(store.documents({}, 0, true, QStringLiteral("text")).size(), 1);
+    QVERIFY(store.setDocumentEnabled(archived.documentId, false));
+    QCOMPARE(store.documents({}, 0, true, {}, {}, QStringLiteral("disabled")).size(), 1);
+    QCOMPARE(store.libraryCapacity().value(QStringLiteral("documents")).toInt(), 4);
+    QCOMPARE(store.libraryCapacity().value(QStringLiteral("enabled")).toInt(), 3);
+
+    const auto before = store.search(token, 1);
+    QCOMPARE(before.size(), 1);
+    const auto id = before.first().id;
+    QVERIFY(store.saveStudyNote(id, true, QStringLiteral("Preserve this note.")));
+    QVERIFY(!store.setDocumentBlockActive(summary.documentId, id, false));
+    QVERIFY(store.setDocumentBlockActive(file.documentId, id, false));
+    QVERIFY(store.search(token, 1).isEmpty());
+    QCOMPARE(store.documentPage(file.documentId, 1).value(QStringLiteral("blocks")).toList().first().toMap()
+        .value(QStringLiteral("excerpt")).toString(), text);
+    QVERIFY(store.setDocumentBlockActive(file.documentId, id, true));
+
+    FixtureDatabase fixture(database);
+    QVERIFY(fixture.db.open());
+    QSqlQuery query(fixture.db);
+    if (!query.exec(QStringLiteral("SELECT rowid FROM knowledge_fts_v1 LIMIT 0")))
+        QSKIP("The installed SQLite plugin does not support FTS5");
+    query.finish();
+    QVERIFY(query.exec(QStringLiteral("UPDATE blocks SET embedding=X'0000803F',embedding_model='fixture'")));
+    QVERIFY(query.exec(QStringLiteral("DELETE FROM knowledge_fts_v1 WHERE rowid=%1").arg(id)));
+    QVERIFY(store.search(token, 1).isEmpty());
+    QVERIFY(store.rebuildLibraryIndex(file.documentId));
+    const auto repaired = store.search(token, 1);
+    QCOMPARE(repaired.size(), 1);
+    QCOMPARE(repaired.first().id, id);
+    QCOMPARE(store.studyNotes(0).first().toMap().value(QStringLiteral("note")).toString(), QStringLiteral("Preserve this note."));
+    QVERIFY(query.exec(QStringLiteral("SELECT count(*) FROM blocks WHERE embedding_model='fixture'")));
+    QVERIFY(query.next());
+    QCOMPARE(query.value(0).toInt(), 3);
+    query.finish();
+
+    QVERIFY(query.exec(QStringLiteral("CREATE TRIGGER refuse_index_clear BEFORE UPDATE OF embedding ON blocks "
+                                     "BEGIN SELECT raise(ABORT,'fixture'); END")));
+    QVERIFY(!store.rebuildLibraryIndex());
+    QCOMPARE(store.search(token, 1).size(), 1);
+    QVERIFY(query.exec(QStringLiteral("DROP TRIGGER refuse_index_clear")));
+    QVERIFY(store.rebuildLibraryIndex());
+    QVERIFY(query.exec(QStringLiteral("SELECT count(*) FROM blocks WHERE embedding_model='fixture'")));
+    QVERIFY(query.next());
+    QCOMPARE(query.value(0).toInt(), 0);
+    query.finish();
+    QVERIFY(store.deleteDocument(file.documentId).has_value());
+    QCOMPARE(store.libraryHistory(0).first().toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("library_delete"));
 }
 
 void KnowledgeStoreTest::resumesOcrAfterReopenAndRecoversFromWriteFailure()

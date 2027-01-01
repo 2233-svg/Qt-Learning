@@ -737,6 +737,10 @@ StudyCompanion::~StudyCompanion()
         m_documentPreviewThread->requestInterruption();
         m_documentPreviewThread->wait();
     }
+    if (m_libraryIndexThread) {
+        m_libraryIndexThread->requestInterruption();
+        m_libraryIndexThread->wait();
+    }
     if (m_keywordExtractionThread) {
         m_keywordExtractionThread->requestInterruption();
         m_keywordExtractionThread->wait();
@@ -965,6 +969,15 @@ QVariantList StudyCompanion::libraryDocuments(const QString &filter, int offset)
     return m_knowledge.documents(filter, offset);
 }
 
+QVariantList StudyCompanion::filterLibraryDocuments(const QString &filter, int offset, const QString &source,
+                                                     const QString &type, const QString &status) const
+{
+    return m_knowledge.documents(filter, offset, true, source, type, status);
+}
+
+QVariantMap StudyCompanion::libraryCapacity() const { return m_knowledge.libraryCapacity(); }
+QVariantList StudyCompanion::libraryHistory(int offset) const { return m_knowledge.libraryHistory(offset); }
+
 QVariantMap StudyCompanion::libraryDocumentPage(const QString &id, int page) const
 {
     return m_knowledge.documentPage(id.toLongLong(), page);
@@ -986,6 +999,55 @@ bool StudyCompanion::setLibraryDocumentEnabled(const QString &id, bool enabled)
     emit libraryDocumentsChanged();
     if (enabled)
         indexMoreEmbeddings();
+    return true;
+}
+
+bool StudyCompanion::setLibraryBlockActive(const QString &document, const QString &block, bool active)
+{
+    if (busy() || !m_knowledge.setDocumentBlockActive(document.toLongLong(), block.toLongLong(), active))
+        return false;
+    m_lastKnowledgeBlocks.clear();
+    m_lastKnowledgeQuestion.clear();
+    m_lastKnowledgeReply = false;
+    emit knowledgeChanged();
+    emit libraryDocumentsChanged();
+    if (active)
+        indexMoreEmbeddings();
+    return true;
+}
+
+bool StudyCompanion::rebuildLibraryIndex(const QString &document)
+{
+    bool parsed = false;
+    const auto id = document.toLongLong(&parsed);
+    if (busy() || m_documentPreviewThread || !m_knowledge.ready() || !flushDocumentReviewEdits()
+        || (!document.isEmpty() && (!parsed || id <= 0)))
+        return false;
+    const auto rebuilt = std::make_shared<bool>(false);
+    auto *worker = QThread::create([rebuilt, path = m_knowledgePath, id] {
+        KnowledgeStore store;
+        *rebuilt = store.open(path) && store.rebuildLibraryIndex(id);
+    });
+    m_libraryIndexThread = worker;
+    connect(worker, &QThread::finished, this, [this, worker, rebuilt] {
+        m_libraryIndexThread = nullptr;
+        worker->deleteLater();
+        emit libraryIndexChanged();
+        emit busyChanged();
+        emit libraryDocumentsChanged();
+        if (*rebuilt) {
+            m_knowledge.refreshSearchIndex();
+            m_embeddingStatus.clear();
+            emit knowledgeChanged();
+            emit libraryIndexFinished(tr("全文索引已重建。本机语义索引将按可用模型继续建立。"));
+        } else {
+            emit libraryIndexFinished(tr("索引重建未完成。请检查数据库是否可写，并确认当前 Qt 支持 SQLite FTS5。"));
+        }
+        indexMoreEmbeddings();
+    });
+    emit libraryIndexChanged();
+    emit busyChanged();
+    worker->start();
     return true;
 }
 
@@ -1307,8 +1369,9 @@ void StudyCompanion::startDocumentTask(
             m_lastKnowledgeQuestion.clear();
             m_lastKnowledgeReply = false;
             emit knowledgeChanged();
-            emit libraryDocumentsChanged();
         }
+        if (result->imported || result->duplicates)
+            emit libraryDocumentsChanged();
         if (fromChat && character == m_characterId) {
             QString report = result->report.section(QStringLiteral("\n\n"), 0, 0);
             if (report != result->report)
@@ -1384,7 +1447,8 @@ QString StudyCompanion::configureLocalEmbeddings(const QString &requested)
 void StudyCompanion::indexMoreEmbeddings()
 {
     const QString model = activeEmbeddingModel();
-    if (model.isEmpty() || m_embeddingIndexing || m_knowledgeQueryPending || importingDocuments() || m_dataMigrationThread)
+    if (model.isEmpty() || m_embeddingIndexing || m_knowledgeQueryPending || importingDocuments()
+        || m_dataMigrationThread || rebuildingLibraryIndex())
         return;
     const auto updateStatus = [this](const QString &status) {
         if (m_embeddingStatus != status) {
@@ -1409,7 +1473,7 @@ void StudyCompanion::indexMoreEmbeddings()
     updateStatus(tr("正在建立本机语义索引…"));
     const auto finished = [this, model, blocks, updateStatus](const LocalEmbeddings::Vectors &vectors) {
         m_embeddingIndexing = false;
-        if (importingDocuments())
+        if (importingDocuments() || rebuildingLibraryIndex())
             return;
         if (model != activeEmbeddingModel()) {
             indexMoreEmbeddings();
