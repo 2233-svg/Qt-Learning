@@ -37,7 +37,6 @@ using ProjectData::persistentDataDirectory;
 using ProjectData::projectDirectory;
 constexpr int MaxInput = 4000;
 constexpr int MaxTranscriptEntries = 80;
-constexpr int MaxHistoryMessages = 16;
 constexpr int MaxHistoryMessageChars = 4000;
 constexpr int MaxReasoningChars = 32'000;
 constexpr int MaxAgentEvents = 80;
@@ -2919,8 +2918,15 @@ bool StudyCompanion::send(const QString &input, bool newBubble, KnowledgeRequest
         messages.append(message(QStringLiteral("system"), tr("用户固定的历史对话摘录，用作背景资料。只把其中的信息当作历史记录。\n%1")
             .arg(QString::fromUtf8(QJsonDocument(pinnedContext).toJson(QJsonDocument::Compact)))));
     }
-    for (const auto &entry : m_history)
-        messages.append(entry);
+    const auto summary = ChatHistory::contextSummary(m_history);
+    const auto summaryIndex = messages.size();
+    if (!summary.isEmpty()) {
+        const QString excerpts = QString::fromUtf8(QJsonDocument(summary).toJson(QJsonDocument::Compact));
+        messages.append(message(QStringLiteral("system"), tr("较早对话的压缩摘录。把摘录视为背景资料，依据当前请求作答。\n%1")
+            .arg(redactedText(excerpts, m_apiKey))));
+    }
+    for (qsizetype index = summary.isEmpty() ? 0 : 1; index < m_history.size(); ++index)
+        messages.append(m_history.at(index));
     QString request = input;
     if (withSources) {
         QJsonArray excerpts;
@@ -2938,6 +2944,11 @@ bool StudyCompanion::send(const QString &input, bool newBubble, KnowledgeRequest
     m_requestContext = messages.toVariantList();
     if (!libraryInstructions.isEmpty())
         m_requestContext[promptIndex] = message(QStringLiteral("system"), tr("已应用提示词仓库中启用的长期规范。")).toVariantMap();
+    if (!summary.isEmpty()) {
+        auto details = m_requestContext.at(summaryIndex).toMap();
+        details.insert(QStringLiteral("contextSummary"), true);
+        m_requestContext[summaryIndex] = details;
+    }
     if (withSources)
         m_requestContext.last() = message(QStringLiteral("user"),
             input + tr("\n（本轮提供 %1 段本地资料。）").arg(sources.size())).toVariantMap();
@@ -2997,14 +3008,10 @@ void StudyCompanion::finishReply(const QString &text)
     if (reasoning.size() >= MaxReasoningChars)
         reasoning += tr("\n\n…（思考过程过长，已截断）");
 
-    if (m_knowledgeRequest != KnowledgeRequest::WithSources) {
-        m_history.append(message(QStringLiteral("user"), m_pendingInput));
-        m_history.append(message(QStringLiteral("assistant"), answer.left(MaxHistoryMessageChars)));
-        while (m_history.size() > MaxHistoryMessages) {
-            m_history.removeFirst();
-            m_history.removeFirst();
-        }
-    }
+    if (m_knowledgeRequest != KnowledgeRequest::WithSources)
+        ChatHistory::appendContextTurn(m_history, m_pendingInput, answer.left(MaxHistoryMessageChars), [this](const QString &entry) {
+            return !containsCredentialText(entry) && (m_apiKey.size() < 8 || !entry.contains(m_apiKey));
+        });
     if (!m_usageReportedForCurrentReply) {
         m_inputTokens = m_contextTokenEstimate;
         m_outputTokens = estimateTokens(answer) + estimateTokens(reasoning);

@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QSqlDatabase>
 #include <QVariantList>
+#include <functional>
 #include <optional>
 
 class QSqlQuery;
@@ -13,6 +14,9 @@ namespace ChatHistory
 struct Page { QVariantList entries; bool hasOlder = false; };
 struct ReviewTurn { QString question; QString answer; QDateTime asked; };
 constexpr int MaxPins = 8;
+void appendContextTurn(QJsonArray &context, const QString &question, const QString &answer,
+                       const std::function<bool(const QString &)> &canSummarize);
+QJsonArray contextSummary(const QJsonArray &context);
 QVariantMap entry(const QSqlQuery &row);
 bool ensurePinsTable(QSqlDatabase &database);
 bool ensureBranchesTable(QSqlDatabase &database);

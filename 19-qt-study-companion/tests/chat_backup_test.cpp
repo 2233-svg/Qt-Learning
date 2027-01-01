@@ -68,8 +68,65 @@ private slots:
     void selectsStaleCompletedTurnsForReview();
     void searchesHistoryAndRestoresPinnedMessages();
     void forksConversationsAtAnAnchorAndRestoresBranches();
+    void compressesOlderContextAndKeepsItInsideTheBranchCutoff();
     void migratesBetweenDirectoriesAndRejectsDamage();
 };
+
+void ChatBackupTest::compressesOlderContextAndKeepsItInsideTheBranchCutoff()
+{
+    QTemporaryDir directory;
+    TestDatabase fixture(directory.filePath(QStringLiteral("live.sqlite3")));
+    QVERIFY(fixture.database.open());
+    QSqlQuery query(fixture.database);
+    createSchema(query, QStringLiteral("reasoning TEXT NOT NULL,"));
+    const auto owner = QStringLiteral("role");
+    const auto stamp = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+    const auto item = [&stamp](const QString &kind, const QString &text) {
+        return QVariantMap{{QStringLiteral("kind"), kind}, {QStringLiteral("text"), text}, {QStringLiteral("time"), stamp}};
+    };
+    const auto safe = [](const QString &text) { return !text.contains(QStringLiteral("private-fixture")); };
+    QJsonArray context;
+    QVariantList transcript;
+    for (int turn = 0; turn < 10; ++turn) {
+        const auto question = turn == 1 ? QStringLiteral("private-fixture") : QStringLiteral("Question %1").arg(turn);
+        const auto answer = QStringLiteral("Explanation %1: %2").arg(turn).arg(QString(300, u'x'));
+        transcript.append(item(QStringLiteral("user"), question));
+        transcript.append(item(QStringLiteral("assistant"), answer));
+        ChatHistory::appendContextTurn(context, question, answer, safe);
+    }
+    const auto summary = ChatHistory::contextSummary(context);
+    QCOMPARE(context.size(), 17);
+    QCOMPARE(summary.size(), 1);
+    QCOMPARE(summary.first().toObject().value(QStringLiteral("question")).toString(), QStringLiteral("Question 0"));
+    const auto excerpt = summary.first().toObject().value(QStringLiteral("answer")).toString();
+    QCOMPARE(excerpt.size(), 230);
+    QVERIFY(excerpt.endsWith(u'…'));
+    QVERIFY(ChatHistory::save(fixture.database, owner, transcript, context, {}).has_value());
+    const auto early = ChatHistory::fork(fixture.database, owner, owner, 3, true, QStringLiteral("Before summary cutoff"));
+    const auto recent = ChatHistory::fork(fixture.database, owner, owner, 7, true, QStringLiteral("After summary cutoff"));
+    QVERIFY(early && recent);
+
+    QVERIFY(query.prepare(QStringLiteral("SELECT context_json FROM conversations WHERE character_id=?")));
+    query.bindValue(0, *early);
+    QVERIFY(query.exec() && query.next());
+    const auto earlyContext = QJsonDocument::fromJson(query.value(0).toByteArray()).array();
+    QVERIFY(earlyContext.isEmpty());
+    query.finish();
+    query.bindValue(0, *recent);
+    QVERIFY(query.exec() && query.next());
+    const auto recentContext = QJsonDocument::fromJson(query.value(0).toByteArray()).array();
+    QCOMPARE(ChatHistory::contextSummary(recentContext), summary);
+    QCOMPARE(recentContext.size(), 5);
+    query.finish();
+    QCOMPARE(ChatHistory::page(fixture.database, owner, 80)->entries.size(), 20);
+
+    QJsonArray longContext;
+    const QString longMessage(4000, u'测');
+    for (int turn = 0; turn < 15; ++turn)
+        ChatHistory::appendContextTurn(longContext, longMessage, longMessage, safe);
+    QCOMPARE(longContext.size(), 7);
+    QCOMPARE(ChatHistory::contextSummary(longContext).size(), 8);
+}
 
 void ChatBackupTest::forksConversationsAtAnAnchorAndRestoresBranches()
 {

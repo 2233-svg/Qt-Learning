@@ -9,6 +9,7 @@
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QSqlRecord>
+#include <QTextBoundaryFinder>
 #include <QThread>
 #include <QUuid>
 
@@ -23,6 +24,55 @@ bool run(const QSqlDatabase &database, const QString &statement, const QVariantL
         query.addBindValue(value);
     return query.exec();
 }
+
+QString contextExcerpt(const QString &text, int limit)
+{
+    const auto line = text.simplified();
+    if (line.size() <= limit)
+        return line;
+    QTextBoundaryFinder boundary(QTextBoundaryFinder::Grapheme, line);
+    boundary.setPosition(limit - 1);
+    const auto end = boundary.isAtBoundary() ? boundary.position() : boundary.toPreviousBoundary();
+    return line.left(qMax<qsizetype>(0, end)).trimmed() + u'…';
+}
+}
+
+QJsonArray ChatHistory::contextSummary(const QJsonArray &context)
+{
+    return context.isEmpty() ? QJsonArray{} : context.first().toObject().value(QStringLiteral("summary")).toArray();
+}
+
+void ChatHistory::appendContextTurn(QJsonArray &context, const QString &question, const QString &answer,
+                                    const std::function<bool(const QString &)> &canSummarize)
+{
+    constexpr int MaxRecentMessages = 16;
+    constexpr int MaxRecentCharacters = 24000;
+    constexpr int MaxSummaryTurns = 8;
+    const auto content = [](const QJsonValue &entry) { return entry.toObject().value(QStringLiteral("content")).toString(); };
+    auto summary = contextSummary(context);
+    if (!summary.isEmpty())
+        context.removeFirst();
+
+    context.append(QJsonObject{{QStringLiteral("role"), QStringLiteral("user")}, {QStringLiteral("content"), question}});
+    context.append(QJsonObject{{QStringLiteral("role"), QStringLiteral("assistant")}, {QStringLiteral("content"), answer}});
+    qsizetype characters = 0;
+    for (const auto &entry : std::as_const(context))
+        characters += content(entry).size();
+    while (context.size() > MaxRecentMessages || (context.size() > 2 && characters > MaxRecentCharacters)) {
+        const auto oldQuestion = content(context.at(0));
+        const auto oldAnswer = content(context.at(1));
+        characters -= oldQuestion.size() + oldAnswer.size();
+        context.removeFirst();
+        context.removeFirst();
+        if (oldQuestion.isEmpty() || oldAnswer.isEmpty() || !canSummarize(oldQuestion) || !canSummarize(oldAnswer))
+            continue;
+        summary.append(QJsonObject{{QStringLiteral("question"), contextExcerpt(oldQuestion, 110)},
+                                  {QStringLiteral("answer"), contextExcerpt(oldAnswer, 230)}});
+        if (summary.size() > MaxSummaryTurns)
+            summary.removeFirst();
+    }
+    if (!summary.isEmpty())
+        context.prepend(QJsonObject{{QStringLiteral("summary"), summary}});
 }
 
 QVariantMap ChatHistory::entry(const QSqlQuery &row)
@@ -82,7 +132,7 @@ QVariantList ChatHistory::branches(const QSqlDatabase &database, const QString &
 
 namespace
 {
-std::optional<QJsonArray> contextForFork(const QSqlDatabase &database, const QString &source, const QString &forked)
+std::optional<QJsonArray> contextForFork(const QSqlDatabase &database, const QString &source, qint64 cutoff)
 {
     QSqlQuery query(database);
     if (!query.prepare(QStringLiteral("SELECT context_json FROM conversations WHERE character_id=?")))
@@ -97,22 +147,25 @@ std::optional<QJsonArray> contextForFork(const QSqlDatabase &database, const QSt
 
     // A transcript can also contain local tasks and knowledge answers. Only
     // reuse the model context already saved for the source conversation.
-    if (!query.prepare(QStringLiteral("SELECT kind,substr(text,1,4000),coalesce(evidence_json,'[]') FROM chat_messages "
+    if (!query.prepare(QStringLiteral("SELECT kind,substr(text,1,4000),coalesce(evidence_json,'[]'),sequence FROM chat_messages "
           "WHERE character_id=? AND kind IN ('user','assistant','local-user','local-assistant') ORDER BY sequence DESC LIMIT 256")))
         return std::nullopt;
-    query.addBindValue(forked);
+    query.addBindValue(source);
     if (!query.exec())
         return std::nullopt;
-    QList<QPair<QString, QString>> turns;
+    struct Turn { QString question; QString answer; qint64 end; };
+    QList<Turn> turns;
     QString answer;
+    qint64 end = -1;
     while (query.next()) {
         const auto kind = query.value(0).toString();
         if (kind == QStringLiteral("assistant")) {
             answer = query.value(2).toString() == QStringLiteral("[]") ? query.value(1).toString().left(4000) : QString();
+            end = query.value(3).toLongLong();
             continue;
         }
         if (kind == QStringLiteral("user") && !answer.isEmpty())
-            turns.append({query.value(1).toString().left(4000), answer});
+            turns.append({query.value(1).toString().left(4000), answer, end});
         answer.clear();
     }
     if (query.lastError().isValid())
@@ -129,14 +182,20 @@ std::optional<QJsonArray> contextForFork(const QSqlDatabase &database, const QSt
         qsizetype match = next;
         const auto question = user.value(QStringLiteral("content")).toString().left(4000);
         const auto response = assistant.value(QStringLiteral("content")).toString();
-        while (match < turns.size() && turns.at(match) != QPair<QString, QString>(question, response))
+        while (match < turns.size() && (turns.at(match).question != question || turns.at(match).answer != response))
             ++match;
         if (match < turns.size()) {
-            context.prepend(assistant);
-            context.prepend(user);
+            if (turns.at(match).end <= cutoff) {
+                context.prepend(assistant);
+                context.prepend(user);
+            }
             next = match + 1;
         }
     }
+    // A complete retained turn places the end of the older summary before the cutoff.
+    const auto summary = ChatHistory::contextSummary(saved);
+    if (!context.isEmpty() && !summary.isEmpty())
+        context.prepend(QJsonObject{{QStringLiteral("summary"), summary}});
     return context;
 }
 }
@@ -173,7 +232,7 @@ std::optional<QString> ChatHistory::fork(QSqlDatabase &database, const QString &
     if (sequence >= 0 && !run(database, QStringLiteral("INSERT INTO chat_pins(character_id,sequence,created_at) "
         "SELECT ?,sequence,created_at FROM chat_pins WHERE character_id=? AND sequence<=?"), {forked, source, cutoff}))
         return fail();
-    const auto context = sequence < 0 ? std::optional<QJsonArray>(QJsonArray{}) : contextForFork(database, source, forked);
+    const auto context = sequence < 0 ? std::optional<QJsonArray>(QJsonArray{}) : contextForFork(database, source, cutoff);
     if (!context || !run(database, QStringLiteral("INSERT INTO conversations(character_id,context_json,request_context_json,updated_at) "
         "VALUES(?,?,'[]',?)"), {forked, QString::fromUtf8(QJsonDocument(*context).toJson(QJsonDocument::Compact)), time})
         || !database.commit())

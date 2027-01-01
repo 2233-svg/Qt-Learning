@@ -74,7 +74,8 @@ Rectangle {
                         ColumnLayout {
                             width: parent.width
                             Label {
-                                text: entry.modelData.role === "system" ? "系统设定"
+                                text: entry.modelData.contextSummary ? qsTr("较早对话摘录")
+                                    : entry.modelData.role === "system" ? "系统设定"
                                     : entry.modelData.role === "assistant" ? root.companion.characterName : "用户"
                                 color: Theme.muted
                                 font.pixelSize: Theme.metaSize
