@@ -35,6 +35,22 @@ TestCase {
         return 2 * Math.acos(Math.min(1, cosine)) * 180 / Math.PI
     }
 
+    function scenePoint(node) {
+        return node.mapPositionToScene(Qt.vector3d(0, 0, 0))
+    }
+
+    function neutralAngles() {
+        const angles = Object.assign({}, Motion.create(avatar.performance, avatar.feedbackSerial).values)
+        const channels = ["clap", "heart", "pray", "cheekLeft", "cheekRight", "coverMouth", "coverChest",
+            "handsOnHips", "crossArms", "shyFace", "questionLeft", "questionRight", "waveLeft",
+            "waveRight", "scratchLeft", "scratchRight", "shrugLeft", "shrugRight", "defendArms",
+            "cheerArms", "stretchArms"]
+        for (const channel of channels)
+            angles[channel] = 0
+        angles.clapGap = 1
+        return angles
+    }
+
     function test_contactMovesShoulderAndElbowHelpers() {
         tryVerify(() => avatar.ready)
         const shoulder = avatar.actor.rig_shoulder_helper_l
@@ -304,6 +320,150 @@ TestCase {
         verify(leftRelease <= 0.008, "Supporting arm moved abruptly on the way down: " + leftRelease)
         verify(previousRight.minus(rightRest).length() / rightSpan < 0.08, "Covering hand did not return to rest")
         verify(previousLeft.minus(leftRest).length() / leftSpan < 0.08, "Supporting hand did not return to rest")
+        avatar.feedback = ""
+    }
+
+    function test_contactPosesClearClothingAndOtherHands() {
+        tryVerify(() => avatar.ready)
+        const actor = avatar.actor
+        const base = neutralAngles()
+        const fingerTips = ["index_tip", "middle_tip", "ring_tip", "pinky_tip", "thumb_tip"]
+
+        avatar.applyArms(Object.assign({}, base, {
+            handsOnHips: 1, fingerCurl: 0.05, rightFingerCurl: 0.08
+        }))
+        for (const side of ["l", "r"]) {
+            verify(scenePoint(avatar.arms[side === "l" ? "left" : "right"].wrist).z > 0.18,
+                   "Hip wrist sank into the dress")
+            for (const finger of fingerTips)
+                verify(scenePoint(actor["rig_" + finger + "_" + side]).z > 0.23,
+                       "Hip " + finger + "_" + side + " crossed the dress or flowers")
+        }
+
+        avatar.applyArms(Object.assign({}, base, {
+            crossArms: 1, fingerCurl: 0.77, rightFingerCurl: 0.80
+        }))
+        const rightWrist = scenePoint(avatar.arms.right.wrist)
+        const leftWrist = scenePoint(avatar.arms.left.wrist)
+        verify(rightWrist.x > 0.04 && leftWrist.x < -0.04, "Crossed forearms did not reach opposite sides")
+        verify(Math.abs(rightWrist.y - leftWrist.y) > 0.12, "Crossed cuffs occupy the same vertical band")
+        verify(rightWrist.z > 0.30 && leftWrist.z > 0.34, "Crossed cuffs sank into the chest")
+        for (const side of ["l", "r"])
+            for (const finger of fingerTips)
+                verify(scenePoint(actor["rig_" + finger + "_" + side]).z > 0.23,
+                       "Crossed hand intersects the outfit at " + finger + "_" + side)
+
+        avatar.applyArms(Object.assign({}, base, { shyFace: 1 }))
+        for (const side of ["l", "r"])
+            for (const finger of fingerTips)
+                verify(scenePoint(actor["rig_" + finger + "_" + side]).z > 0.115,
+                       "Shy hand intersects the face or side hair at " + finger + "_" + side)
+
+        avatar.applyArms(Object.assign({}, base, { cheekRight: 1 }))
+        for (const finger of fingerTips)
+            verify(scenePoint(actor["rig_" + finger + "_r"]).z > 0.115,
+                   "Ponder hand intersects the cheek or hair at " + finger)
+
+        avatar.applyArms(Object.assign({}, base, { scratchRight: 1 }))
+        for (const finger of fingerTips)
+            verify(scenePoint(actor["rig_" + finger + "_r"]).z > 0.115,
+                   "Scratch hand intersects the temple or hair at " + finger)
+
+        for (const gesture of ["clap", "heart", "pray"]) {
+            const posed = Object.assign({}, base, {
+                clapGap: gesture === "clap" ? 0 : 1,
+                fingerCurl: gesture === "clap" ? 0.08 : gesture === "pray" ? 0.17 : base.fingerCurl,
+                rightFingerCurl: gesture === "clap" ? 0.11 : gesture === "pray" ? 0.20 : base.rightFingerCurl
+            })
+            posed[gesture] = 1
+            avatar.applyArms(posed)
+            for (const finger of ["index_tip", "middle_tip", "ring_tip", "pinky_tip"]) {
+                const right = scenePoint(actor["rig_" + finger + "_r"])
+                const left = scenePoint(actor["rig_" + finger + "_l"])
+                verify(right.x < left.x,
+                       gesture + " crossed the fingers of both hands at " + finger)
+            }
+        }
+
+        avatar.applyArms(Object.assign({}, base, {
+            clap: 1, clapGap: 1, fingerCurl: 0.08, rightFingerCurl: 0.11
+        }))
+        const openGap = scenePoint(actor.rig_middle_tip_l).x - scenePoint(actor.rig_middle_tip_r).x
+        avatar.applyArms(Object.assign({}, base, {
+            clap: 1, clapGap: 0, fingerCurl: 0.08, rightFingerCurl: 0.11
+        }))
+        const closedGap = scenePoint(actor.rig_middle_tip_l).x - scenePoint(actor.rig_middle_tip_r).x
+        verify(openGap > closedGap + 0.08, "Clap does not open between contacts")
+    }
+
+    function test_everyPreviewGestureMovesAndReturnsSmoothly_data() {
+        return [
+            { tag: "nod", leftReach: 0, rightReach: 0 },
+            { tag: "headPat", leftReach: 0, rightReach: 0 },
+            { tag: "surprise", leftReach: 0.35, rightReach: 0.45 },
+            { tag: "confused", leftReach: 0, rightReach: 0.45 },
+            { tag: "proud", leftReach: 0.30, rightReach: 0.30 },
+            { tag: "angry", leftReach: 0.50, rightReach: 0.50 },
+            { tag: "shy", leftReach: 0.60, rightReach: 0.60 },
+            { tag: "ponder", leftReach: 0, rightReach: 0.60 },
+            { tag: "wave", leftReach: 0.50, rightReach: 0 },
+            { tag: "cheer", leftReach: 0.60, rightReach: 0.60 },
+            { tag: "fear", leftReach: 0.50, rightReach: 0.50 },
+            { tag: "yawn", leftReach: 0.60, rightReach: 0.60 },
+            { tag: "shrug", leftReach: 0.40, rightReach: 0.40 },
+            { tag: "peek", leftReach: 0, rightReach: 0 },
+            { tag: "scratch", leftReach: 0, rightReach: 0.60 },
+            { tag: "clap", leftReach: 0.40, rightReach: 0.40 },
+            { tag: "heart", leftReach: 0.40, rightReach: 0.40 },
+            { tag: "point", leftReach: 0, rightReach: 0.50 },
+            { tag: "pray", leftReach: 0.40, rightReach: 0.40 },
+            { tag: "focusDone", leftReach: 0.40, rightReach: 0 }
+        ]
+    }
+
+    function test_everyPreviewGestureMovesAndReturnsSmoothly(data) {
+        tryVerify(() => avatar.ready)
+        avatar.feedback = ""
+        avatar.motion = Motion.create(avatar.performance, avatar.feedbackSerial)
+        for (let frame = 0; frame < 120; ++frame)
+            avatar.advance(1 / 60)
+
+        const origin = Qt.vector3d(0, 0, 0)
+        const arms = [avatar.arms.left, avatar.arms.right]
+        const spans = arms.map(arm => arm.upper + arm.lower)
+        const rest = arms.map(arm => arm.wrist.mapPositionToScene(origin))
+        let previous = rest.slice()
+        let velocity = [Qt.vector3d(0, 0, 0), Qt.vector3d(0, 0, 0)]
+        let peakSpeed = [0, 0]
+        let peakStep = [0, 0]
+        let reach = [0, 0]
+
+        avatar.feedback = data.tag
+        ++avatar.feedbackSerial
+        const frames = Math.ceil((Motion.actionLengths[data.tag] + 0.75) * 60)
+        for (let frame = 0; frame < frames; ++frame) {
+            avatar.advance(1 / 60)
+            for (let side = 0; side < 2; ++side) {
+                const position = arms[side].wrist.mapPositionToScene(origin)
+                const nextVelocity = position.minus(previous[side])
+                peakSpeed[side] = Math.max(peakSpeed[side], nextVelocity.length() / spans[side])
+                peakStep[side] = Math.max(peakStep[side],
+                    nextVelocity.minus(velocity[side]).length() / spans[side])
+                reach[side] = Math.max(reach[side], position.minus(rest[side]).length() / spans[side])
+                velocity[side] = nextVelocity
+                previous[side] = position
+            }
+        }
+        for (let side = 0; side < 2; ++side) {
+            verify(peakSpeed[side] < 0.11, data.tag + " wrist moves too quickly on side " + side)
+            verify(peakStep[side] < 0.025, data.tag + " wrist changes velocity abruptly on side " + side)
+            verify(previous[side].minus(rest[side]).length() / spans[side] < 0.12,
+                   data.tag + " wrist does not settle after the gesture on side " + side)
+        }
+        if (data.leftReach > 0)
+            verify(reach[0] > data.leftReach, data.tag + " did not use the left arm")
+        if (data.rightReach > 0)
+            verify(reach[1] > data.rightReach, data.tag + " did not use the right arm")
         avatar.feedback = ""
     }
 }

@@ -181,7 +181,7 @@ View3D {
         return bone
     }
 
-    function applyArm(side, arm, roll, reach, elbow, bend, shift) {
+    function applyArm(side, arm, roll, reach, elbow, bend, shift, raise = 0) {
         const sign = side === "l" ? 1 : -1
         const lift = sign * Arms.shoulderLift(elbow)
         const upperRoll = roll + lift
@@ -194,7 +194,8 @@ View3D {
         const forward = Arms.forwardReach(reach)
         const depth = sign * forward * 0.55
         const neutralRoll = side === "l" ? -35 : 34
-        rotateJoint("clavicle_" + side, shift * 1.2 + (upperRoll - neutralRoll) * 0.11 + support,
+        rotateJoint("clavicle_" + side, shift * 1.2 + (upperRoll - neutralRoll) * 0.11 + support
+                    + (side === "l" ? raise : -raise),
                     forward * 0.16, depth * 0.42)
         rotateJoint("upper_arm_" + side, upperRoll - support, forward, depth)
         const helperSupport = arm && !arm.clavicleCarriesHelper ? support * 0.65 : 0
@@ -204,8 +205,9 @@ View3D {
     }
 
     function applyArms(a) {
-        applyArm("l", arms ? arms.left : null, a.leftArm + armOffset.x, a.leftReach, a.leftElbow, a.leftBend, a.shift)
-        applyArm("r", arms ? arms.right : null, a.rightArm + armOffset.y, a.rightReach, a.rightElbow, a.rightBend, a.shift)
+        const raise = a.shoulderRaise || 0
+        applyArm("l", arms ? arms.left : null, a.leftArm + armOffset.x, a.leftReach, a.leftElbow, a.leftBend, a.shift, raise)
+        applyArm("r", arms ? arms.right : null, a.rightArm + armOffset.y, a.rightReach, a.rightElbow, a.rightBend, a.shift, raise)
         applyHand("l", a.wrist, a.wristPitch, a.palm, a.fingerCurl, a.peace, a.fingerRipple, a.point)
         applyHand("r", a.rightWrist, a.rightWristPitch, a.rightPalm, a.rightFingerCurl, 0, a.rightFingerRipple, a.rightPoint)
         if (arms)

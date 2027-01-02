@@ -9,7 +9,11 @@ const idle = {
     fingerCurl: 0.25, rightFingerCurl: 0.28, peace: 0, smile: 0.055, laugh: 0, squint: 0, happy: 0,
     eyeX: 0, eyeY: 0, fingerRipple: 0, rightFingerRipple: 0, point: 0, rightPoint: 0,
     cheekLeft: 0, cheekRight: 0, clap: 0, clapGap: 1, heart: 0, pray: 0,
-    coverMouth: 0, coverChest: 0
+    coverMouth: 0, coverChest: 0, handsOnHips: 0, crossArms: 0, shyFace: 0,
+    questionLeft: 0, questionRight: 0, waveLeft: 0, waveRight: 0, waveSwing: 0,
+    scratchLeft: 0, scratchRight: 0, scratchStroke: 0, pointLeft: 0, pointRight: 0,
+    shrugLeft: 0, shrugRight: 0, defendArms: 0, cheerArms: 0, cheerBounce: 0,
+    stretchArms: 0, shoulderRaise: 0
 }
 
 const actionLengths = {
@@ -51,7 +55,8 @@ const jointSpeeds = {
     leftReach: 9, rightReach: 9, leftBend: 8, rightBend: 8,
     palm: 8, wrist: 8, wristPitch: 8, rightWrist: 8, rightWristPitch: 8, rightPalm: 8,
     fingerCurl: 10, rightFingerCurl: 10, peace: 10, shift: 4.2, dip: 5, lean: 4.5,
-    headRoll: 10, headPitch: 9, headYaw: 13, chestYaw: 7, chestRoll: 7, clapGap: 34
+    headRoll: 10, headPitch: 9, headYaw: 13, chestYaw: 7, chestRoll: 7, clapGap: 34,
+    waveSwing: 26, scratchStroke: 30, cheerBounce: 22, shoulderRaise: 12
 }
 
 function create(performance = null, feedbackSerial = -1) {
@@ -320,26 +325,391 @@ function performRichReaction(goal, state, name, t, variant, strength = 1) {
     const pulse = envelope(t, 0.03, 0.28, 0.72)
     const settle = envelope(t, 0.52, 1.02, 2.48)
     const side = flip ? -1 : 1
-    const use = pose => flip ? mirrorPose(pose) : pose
+    // Facial changes rise with the posture, remain while the gesture is held
+    // and relax with its release instead of fading after the opening frames.
+    const holdExpression = (start, reach, release, end) =>
+        heldGesture(t, start, reach, release, end) * strength
     const gesture = (pose, start, arrive, release, end, path = paths.offer, scale = amount) =>
-        performGesture(goal, use(pose), t, start, arrive, release, end, scale, path)
+        performGesture(goal, pose, t, start, arrive, release, end, scale, path)
 
     switch (name) {
-    case "nod":
+    case "nod": {
+        const first = envelope(t, 0.08, 0.28, 0.54)
+        const second = envelope(t, 0.48, 0.70, 1.02)
+        goal.headPitch += (11.5 * first + 7.0 * second) * amount
+        goal.dip += (0.12 * first + 0.07 * second) * amount
+        const face = holdExpression(0.06, 0.32, 0.86, 1.13)
+        goal.smile += 0.16 * face
+        goal.happy += 0.16 * face
+        break
+    }
+    case "headPat": {
+        const hold = holdExpression(0.06, 0.36, 1.02, 1.42)
+        const nuzzle = envelope(t, 0.55, 0.74, 0.98) * strength
+        goal.headRoll += side * 13 * hold
+        goal.headPitch -= 4.5 * hold
+        goal.headPitch += 3.2 * nuzzle
+        goal.shift += side * 0.11 * hold
+        goal.chestRoll += side * 2.4 * hold
+        goal.dip += 0.05 * hold
+        goal.shoulderRaise += 3.5 * hold
+        goal.smile += 0.36 * hold
+        goal.happy += 0.56 * hold
+        state.actionBlinkTarget = 0.34 * envelope(t, 0.10, 0.23, 0.44) * strength
+        break
+    }
+    case "surprise": {
+        const cover = holdExpression(0.02, 0.34, 1.03, 2.10)
+        const support = holdExpression(0.08, 0.46, 1.05, 2.08)
+        const gasp = holdExpression(0.05, 0.30, 1.06, 1.52)
+        goal.coverMouth = cover
+        goal.coverChest = support
+        goal.lean -= 0.43 * gasp
+        goal.shift -= 0.38 * gasp
+        goal.headPitch += 5.5 * gasp
+        goal.headRoll += side * 3.2 * gasp
+        goal.shoulderRaise += 6.0 * gasp
+        state.actionOpenTarget = 0.62 * gasp
+        state.actionRoundTarget = 0.46 * gasp
+        state.actionWideTarget = 0.10 * gasp
+        state.actionBlinkTarget = 0.82 * envelope(t, 0.84, 0.92, 1.10) * strength
+        break
+    }
+    case "confused": {
+        const hold = holdExpression(0.05, 0.32, 1.16, 1.98)
+        const face = holdExpression(0.04, 0.26, 1.20, 1.94)
+        if (flip)
+            goal.questionLeft = holdExpression(0.12, 0.56, 1.24, 2.02)
+        else
+            goal.questionRight = holdExpression(0.12, 0.56, 1.24, 2.02)
+        goal.headRoll += side * 14 * hold
+        goal.headYaw += side * 6 * hold
+        goal.headPitch -= 2 * hold
+        goal.chestRoll += side * 2.2 * hold
+        goal.shift += side * 0.10 * hold
+        goal.shoulderRaise += 3.5 * face
+        goal.eyeX += side * 0.30 * face
+        goal.eyeY += 0.16 * face
+        goal.squint += 0.12 * face
+        goal.smile -= 0.05 * face
+        state.actionRoundTarget = 0.24 * face
+        break
+    }
+    case "proud": {
+        const hold = holdExpression(0.05, 0.46, 1.22, 2.24)
+        const face = holdExpression(0.04, 0.30, 1.28, 2.16)
+        goal.handsOnHips = hold
+        goal.chestRoll -= side * 3.2 * hold
+        goal.chestYaw -= side * 2.5 * hold
+        goal.headPitch -= 6.5 * hold
+        goal.headRoll += side * 4.5 * face
+        goal.shift += side * 0.30 * hold
+        goal.dip -= 0.10 * hold
+        goal.smile += 0.40 * face
+        goal.happy += 0.54 * face
+        goal.laugh += 0.05 * face
+        goal.fingerCurl -= 0.20 * hold
+        goal.rightFingerCurl -= 0.20 * hold
+        break
+    }
+    case "angry": {
+        const hold = holdExpression(0.05, 0.48, 1.24, 2.28)
+        const face = holdExpression(0.04, 0.28, 1.28, 2.14)
+        const hmph = envelope(t, 0.78, 0.98, 1.38) * strength
+        goal.crossArms = hold
+        goal.shoulderRaise += 6.5 * face
+        goal.lean += 0.10 * face
+        goal.headPitch += 5.5 * face
+        goal.headRoll -= side * 4.5 * face
+        goal.headYaw += side * 5.0 * hmph
+        goal.chestRoll += side * 3.2 * face
+        goal.shift -= side * 0.16 * face
+        goal.squint += 0.78 * face
+        goal.smile -= 0.145 * face
+        goal.fingerCurl += 0.52 * hold
+        goal.rightFingerCurl += 0.52 * hold
+        state.actionRoundTarget = 0.22 * face
+        break
+    }
+    case "shy": {
+        const hold = holdExpression(0.06, 0.50, 1.40, 2.36)
+        const face = holdExpression(0.05, 0.32, 1.40, 2.32)
+        goal.shyFace = hold
+        goal.shoulderRaise += 5.5 * face
+        goal.dip += 0.06 * face
+        goal.headPitch += 7.0 * face
+        goal.headRoll -= side * 7.0 * face
+        goal.chestRoll += side * 2.8 * face
+        goal.shift += side * 0.10 * face
+        goal.eyeX -= side * 0.18 * face
+        goal.eyeY -= 0.14 * face
+        goal.smile += 0.38 * face
+        goal.happy += 0.46 * face
+        break
+    }
+    case "ponder": {
+        const hold = holdExpression(0.12, 0.66, 1.36, 2.30)
+        const face = holdExpression(0.10, 0.44, 1.40, 2.24)
+        if (flip)
+            goal.cheekLeft = hold
+        else
+            goal.cheekRight = hold
+        goal.headRoll += side * 9.0 * face
+        goal.headYaw -= side * 5.0 * face
+        goal.eyeX += side * 0.20 * face
+        goal.eyeY += 0.16 * face
+        goal.squint += 0.16 * face
+        goal.smile -= 0.055 * face
+        goal.chestRoll += side * 2.2 * face
+        goal.shift += side * 0.09 * face
+        goal[flip ? "fingerRipple" : "rightFingerRipple"] +=
+            (0.16 + 0.14 * Math.sin((t - 0.66) * 12)) * face
+        state.actionRoundTarget = 0.16 * face
+        break
+    }
+    case "wave": {
+        const hold = holdExpression(0.04, 0.40, 1.52, 2.32)
+        const face = holdExpression(0.05, 0.32, 1.48, 2.26)
+        if (flip)
+            goal.waveRight = hold
+        else
+            goal.waveLeft = hold
+        goal.waveSwing = Math.sin((t - 0.44) * 15)
+            * heldGesture(t, 0.44, 0.56, 1.36, 1.58) * strength
+        goal.headRoll -= side * 5.5 * face
+        goal.headPitch -= 2.0 * face
+        goal.shift += side * 0.10 * face
+        goal.chestRoll -= side * 2.2 * face
+        goal.shoulderRaise += 3.0 * face
+        goal.smile += 0.36 * face
+        goal.happy += 0.46 * face
+        goal.laugh += 0.04 * face
+        break
+    }
+    case "cheer": {
+        const hold = holdExpression(0.03, 0.42, 1.46, 2.54)
+        const face = holdExpression(0.04, 0.30, 1.48, 2.36)
+        const hop = Math.max(envelope(t, 0.08, 0.34, 0.70),
+                             envelope(t, 0.74, 0.98, 1.36)) * strength
+        goal.cheerArms = hold
+        goal.cheerBounce = hop
+        goal.dip -= 0.34 * hop
+        goal.shift += side * 0.16 * hold
+        goal.headPitch -= 5.5 * face
+        goal.headRoll += side * 4.5 * face
+        goal.chestRoll -= side * 2.4 * face
+        goal.shoulderRaise += 2.0 * face
+        goal.smile += 0.36 * face
+        goal.happy += 0.50 * face
+        goal.laugh += 0.30 * face
+        state.actionOpenTarget = 0.10 * face
+        break
+    }
+    case "fear": {
+        const hold = holdExpression(0.04, 0.40, 1.14, 2.24)
+        const face = holdExpression(0.04, 0.28, 1.06, 1.78)
+        const tremble = holdExpression(0.36, 0.52, 1.02, 1.26)
+        goal.defendArms = hold
+        goal.lean -= 0.38 * hold
+        goal.shift -= side * 0.16 * hold + 0.028 * Math.sin(t * 32) * tremble
+        goal.headPitch += 4.5 * face
+        goal.headRoll += side * 5.5 * face
+        goal.chestRoll += side * 3.0 * face
+        goal.shoulderRaise += 8.5 * hold
+        goal.eyeX += side * 0.12 * face
+        goal.smile -= 0.14 * face
+        goal.fingerCurl += 0.28 * hold
+        goal.rightFingerCurl += 0.28 * hold
+        state.actionOpenTarget = 0.78 * face
+        state.actionWideTarget = 0.28 * face
+        state.actionRoundTarget = 0.05 * face
+        break
+    }
+    case "yawn":
+    case "stretch": {
+        const isYawn = name === "yawn"
+        const cover = isYawn ? holdExpression(0.03, 0.30, 0.82, 1.02) : 0
+        const extend = isYawn ? holdExpression(0.94, 1.36, 2.00, 2.56)
+                              : holdExpression(0.06, 0.56, 1.34, 2.54)
+        const fatigue = holdExpression(0.06, 0.30, 1.04, 1.46)
+        goal.coverMouth = cover
+        goal.stretchArms = extend
+        goal.shoulderRaise += 8.0 * extend
+        goal.headPitch -= 6.0 * extend
+        goal.chestRoll -= side * 2.6 * extend
+        goal.lean -= 0.10 * extend
+        goal.dip -= 0.10 * extend
+        if (isYawn) {
+            goal.headPitch += 3.5 * cover
+            goal.headRoll += side * 4.0 * cover
+            goal.dip += 0.04 * cover
+        }
+        goal.smile += 0.12 * holdExpression(1.30, 1.62, 1.95, 2.20)
+        goal.happy += 0.20 * holdExpression(1.30, 1.65, 1.98, 2.25)
+        state.actionBlinkTarget = 0.84 * fatigue
+        state.actionOpenTarget = 0.60 * fatigue
+        state.actionRoundTarget = 0.24 * fatigue
+        state.actionWideTarget = 0.06 * fatigue
+        break
+    }
+    case "shrug": {
+        const hold = holdExpression(0.06, 0.46, 1.24, 2.18)
+        const face = holdExpression(0.05, 0.30, 1.30, 2.10)
+        goal.shrugLeft = hold
+        goal.shrugRight = hold
+        goal.shoulderRaise += 8.5 * hold
+        goal.chestRoll += side * 2.8 * face
+        goal.headRoll += side * 8.0 * face
+        goal.headPitch -= 2.2 * face
+        goal.eyeY += 0.16 * face
+        goal.shift += side * 0.08 * face
+        goal.dip -= 0.03 * face
+        goal.smile += 0.17 * face
+        goal.squint += 0.05 * face
+        goal.fingerCurl -= 0.15 * hold
+        goal.rightFingerCurl -= 0.15 * hold
+        state.actionRoundTarget = 0.15 * face
+        break
+    }
+    case "peek": {
+        const hold = holdExpression(0.06, 0.44, 1.26, 2.14)
+        const face = holdExpression(0.05, 0.30, 1.26, 2.06)
+        goal.shift += side * 0.92 * hold
+        goal.lean += side * 0.44 * hold
+        goal.chestRoll += side * 8.0 * hold
+        goal.chestYaw -= side * 8.0 * hold
+        goal.headYaw -= side * 19.0 * hold
+        goal.headRoll += side * 12.0 * hold
+        goal.headPitch -= 3.0 * hold
+        goal.dip -= 0.06 * hold
+        goal.shoulderRaise += 4.0 * hold
+        goal.eyeX += side * 0.42 * face
+        goal.eyeY += 0.03 * face
+        goal.squint += 0.08 * face
+        goal.smile += 0.24 * face
+        goal.happy += 0.20 * face
+        state.actionRoundTarget = 0.12 * face
+        break
+    }
+    case "scratch": {
+        const hold = holdExpression(0.10, 0.54, 1.36, 2.32)
+        const face = holdExpression(0.09, 0.34, 1.36, 2.20)
+        const beat = Math.sin((t - 0.56) * 19)
+        if (flip)
+            goal.scratchLeft = hold
+        else
+            goal.scratchRight = hold
+        goal.scratchStroke = beat * heldGesture(t, 0.56, 0.72, 1.20, 1.42) * strength
+        goal.headRoll += side * 7.5 * face
+        goal.headYaw += side * 6.0 * face
+        goal.headPitch += 1.8 * face
+        goal.chestRoll += side * 2.4 * face
+        goal.shift += side * 0.08 * face
+        goal.shoulderRaise += 5.0 * face
+        goal.eyeX -= side * 0.20 * face
+        goal.eyeY -= 0.05 * face
+        goal.squint += 0.07 * face
+        goal.smile += 0.21 * face
+        goal.happy += 0.08 * face
+        goal[flip ? "fingerRipple" : "rightFingerRipple"] += (0.22 + 0.16 * beat) * hold
+        state.actionWideTarget = 0.10 * face
+        break
+    }
+    case "clap": {
+        const hold = holdExpression(0.24, 0.62, 1.48, 2.08)
+        const face = holdExpression(0.06, 0.32, 1.46, 2.14)
+        const beat = envelope(t, 0.62, 0.70, 0.83) + envelope(t, 0.95, 1.03, 1.16)
+            + envelope(t, 1.27, 1.35, 1.49)
+        goal.clap = hold
+        goal.clapGap = 1 - Math.max(heldGesture(t, 0.54, 0.70, 0.79, 0.91),
+            heldGesture(t, 0.88, 1.03, 1.10, 1.23), heldGesture(t, 1.20, 1.35, 1.43, 1.57))
+        goal.smile += 0.36 * face
+        goal.happy += 0.46 * face
+        goal.laugh += 0.10 * face
+        goal.headRoll += side * 3.2 * face
+        goal.headPitch += 2.8 * beat * strength
+        goal.dip += 0.04 * beat * strength
+        goal.chestRoll += side * 2.2 * face
+        goal.shift += side * 0.10 * face
+        goal.fingerCurl -= 0.17 * face
+        goal.rightFingerCurl -= 0.17 * face
+        goal.fingerRipple += 0.32 * hold
+        goal.rightFingerRipple += 0.32 * hold
+        break
+    }
+    case "heart": {
+        const hold = holdExpression(0.33, 0.72, 1.40, 2.22)
+        const face = holdExpression(0.06, 0.34, 1.42, 2.26)
+        goal.heart = hold
+        goal.headRoll += side * 5.5 * face
+        goal.headPitch -= 3.0 * face
+        goal.chestRoll += side * 2.4 * face
+        goal.shift += side * 0.10 * face
+        goal.smile += 0.40 * face
+        goal.happy += 0.52 * face
+        goal.laugh += 0.06 * face
+        break
+    }
+    case "point": {
+        const hold = holdExpression(0.06, 0.46, 1.24, 2.14)
+        const face = holdExpression(0.05, 0.30, 1.26, 2.04)
+        if (flip) {
+            goal.pointLeft = hold
+            goal.point += 0.96 * hold
+            goal.fingerCurl += 0.30 * hold
+        } else {
+            goal.pointRight = hold
+            goal.rightPoint += 0.96 * hold
+            goal.rightFingerCurl += 0.34 * hold
+        }
+        goal.headYaw -= side * 6.5 * face
+        goal.headRoll += side * 3.2 * face
+        goal.headPitch += 1.5 * face
+        goal.chestYaw -= side * 4.0 * face
+        goal.chestRoll += side * 2.2 * face
+        goal.shift -= side * 0.10 * face
+        goal.eyeX -= side * 0.27 * face
+        goal.eyeY -= 0.03 * face
+        goal.smile += 0.26 * face
+        goal.happy += 0.12 * face
+        break
+    }
+    case "pray": {
+        const hold = holdExpression(0.33, 0.71, 1.34, 2.18)
+        const face = holdExpression(0.06, 0.34, 1.34, 2.18)
+        goal.pray = hold
+        goal.headPitch += 5.5 * face
+        goal.headRoll += side * 2.6 * face
+        goal.chestRoll += side * 1.6 * face
+        goal.dip += 0.03 * face
+        goal.smile += 0.25 * face
+        goal.happy += 0.22 * face
+        goal.fingerCurl -= 0.08 * hold
+        goal.rightFingerCurl -= 0.08 * hold
+        state.actionBlinkTarget = 0.90 * heldGesture(t, 0.34, 0.54, 1.26, 1.64) * strength
+        break
+    }
+    case "focusDone": {
+        const hold = holdExpression(0.06, 0.50, 1.08, 1.98)
+        const face = holdExpression(0.05, 0.32, 1.12, 1.94)
+        goal.coverChest = hold
+        goal.headPitch += 9.0 * envelope(t, 0.08, 0.38, 0.78) * strength
+        goal.headPitch += 3.5 * envelope(t, 0.84, 1.02, 1.30) * strength
+        goal.headRoll += side * 2.0 * face
+        goal.dip -= 0.08 * face
+        goal.chestRoll += side * 1.6 * face
+        goal.shift += side * 0.06 * face
+        goal.smile += 0.36 * face
+        goal.happy += 0.42 * face
+        goal.laugh += 0.04 * face
+        break
+    }
     case "focusStart":
-        goal.headPitch += (name === "nod" ? 12 : 7) * amount * envelope(t, 0.07, 0.32, 0.69)
+        goal.headPitch += 7 * amount * envelope(t, 0.07, 0.32, 0.69)
         goal.headPitch -= 2.3 * envelope(t, 0.50, 0.72, 1.08)
         goal.smile += 0.13 * settle
         goal.dip += 0.10 * pulse
-        if (name === "focusStart")
-            goal.eyeY += 0.13 * settle
-        break
-    case "headPat":
-        goal.headRoll += side * 9 * amount * envelope(t, 0.08, 0.47, 1.37)
-        goal.headPitch -= 4 * pulse
-        goal.smile += 0.32 * settle
-        goal.happy += 0.36 * settle
-        state.actionBlinkTarget = 0.43 * envelope(t, 0.21, 0.46, 0.80)
+        goal.eyeY += 0.13 * settle
         break
     case "listen":
         goal.headPitch += 4.5 * pulse
@@ -366,12 +736,6 @@ function performRichReaction(goal, state, name, t, variant, strength = 1) {
         goal.dip += 0.16 * settle
         goal.smile += 0.08 * settle
         break
-    case "focusDone":
-        gesture({ leftElbow: 32, leftReach: -13, leftBend: -16, palm: -32, smile: 0.25, happy: 0.28 },
-                0.07, 0.50, 0.96, 1.87, paths.acknowledge, amount * 0.68)
-        goal.headPitch += 8.2 * envelope(t, 0.12, 0.40, 0.77)
-        goal.dip -= 0.24 * pulse
-        break
     case "taskDone":
         goal.headPitch += (variant === 1 ? 8 : 6) * pulse
         goal.headRoll += side * 3 * settle
@@ -391,224 +755,6 @@ function performRichReaction(goal, state, name, t, variant, strength = 1) {
     case "settle":
         goal.chestRoll -= 2.5 * envelope(t, 0, 0.12, 0.44)
         goal.dip += 0.36 * envelope(t, 0, 0.11, 0.45)
-        break
-    case "surprise":
-        gesture({ leftArm: -8, rightArm: 18, leftElbow: 47, rightElbow: -48,
-            leftReach: -20, rightReach: -18, leftBend: -23, rightBend: -39,
-            palm: -34, rightPalm: 21, fingerCurl: 0.26, rightFingerCurl: 0.10 },
-            0.03, 0.32, 0.91, 2.22, paths.acknowledge)
-        goal.coverMouth = heldGesture(t, 0.02, 0.34, 1.03, 2.10) * strength
-        goal.coverChest = heldGesture(t, 0.08, 0.46, 1.05, 2.08) * strength
-        goal.lean -= 0.43 * pulse
-        goal.shift -= 0.38 * pulse
-        goal.headPitch += 5.5 * pulse
-        goal.headRoll += side * 3.2 * pulse
-        goal.squint -= 0.25 * pulse
-        goal.happy += 0.23 * pulse
-        goal.smile += 0.07 * settle
-        state.actionOpenTarget = 0.62 * pulse
-        state.actionRoundTarget = 0.46 * pulse
-        state.actionBlinkTarget = envelope(t, 0.86, 0.96, 1.15)
-        break
-    case "confused":
-        gesture({ rightArm: 18, rightElbow: -38, rightReach: -16, rightBend: -47,
-            rightPalm: 21, rightFingerCurl: 0.34, rightWristPitch: -5 },
-            0.08, 0.52, 1.18, 2.06, paths.consider)
-        goal.headRoll += side * 11 * pulse
-        goal.headYaw += side * 7 * pulse
-        goal.headPitch -= 2 * pulse
-        goal.eyeX += side * 0.28 * pulse
-        goal.eyeY += 0.16 * pulse
-        goal.squint += 0.20 * pulse
-        goal.smile += 0.05 * settle
-        state.actionRoundTarget = 0.16 * pulse
-        break
-    case "proud":
-        gesture({ leftArm: -19, leftElbow: 26, leftReach: -28, leftBend: -18,
-            palm: -28, fingerCurl: -0.08, rightArm: 24, rightElbow: -37,
-            rightReach: -28, rightBend: -18, rightPalm: 31 },
-            0.04, 0.43, 1.12, 2.30, paths.offer)
-        goal.chestRoll -= side * 3.5 * pulse
-        goal.headPitch -= 6 * pulse
-        goal.headRoll += side * 4 * pulse
-        goal.shift += side * 0.42 * pulse
-        goal.smile += 0.30 * settle
-        goal.happy += 0.24 * settle
-        goal.squint += 0.08 * pulse
-        break
-    case "angry":
-        gesture({ leftArm: -38, leftElbow: 88, leftReach: -28, leftBend: -32,
-            palm: -16, fingerCurl: 0.55, rightArm: 38, rightElbow: -88,
-            rightReach: -28, rightBend: -32, rightPalm: 16, rightFingerCurl: 0.55 },
-            0.05, 0.48, 1.18, 2.32, paths.correct)
-        goal.chestRoll += side * 4 * pulse
-        goal.headPitch += 3 * pulse
-        goal.headRoll -= side * 5 * pulse
-        goal.shift -= side * 0.30 * pulse
-        goal.squint += 0.30 * pulse
-        goal.smile *= 0.22
-        state.actionOpenTarget = 0.10 * pulse
-        break
-    case "shy":
-        gesture({ leftArm: 30, leftElbow: 57, leftReach: -23, leftBend: -43,
-            palm: -40, fingerCurl: 0.20, rightArm: -20, rightElbow: -44,
-            rightReach: -18, rightBend: -30, rightPalm: 40, rightFingerCurl: 0.20 },
-            0.05, 0.50, 1.28, 2.50, paths.consider)
-        goal.chestRoll += side * 3.1 * pulse
-        goal.headPitch += 4 * pulse
-        goal.headRoll -= side * 8 * pulse
-        goal.eyeX -= side * 0.20 * pulse
-        goal.eyeY -= 0.11 * pulse
-        goal.squint += 0.12 * pulse
-        goal.smile += 0.23 * settle
-        goal.happy += 0.17 * settle
-        break
-    case "ponder":
-        gesture({ rightArm: 21, rightElbow: -42, rightReach: -18, rightBend: -49,
-            rightPalm: 19, rightFingerCurl: 0.29, rightWristPitch: -4 },
-            0.12, 0.62, 1.28, 2.45, paths.consider)
-        goal.headRoll += side * 8 * pulse
-        goal.headYaw -= side * 5 * pulse
-        goal.eyeX += side * 0.18 * pulse
-        goal.eyeY += 0.12 * pulse
-        goal.squint += 0.17 * pulse
-        goal.smile += 0.04 * settle
-        goal[flip ? "rightFingerRipple" : "fingerRipple"] += 0.24 * pulse
-        goal[flip ? "cheekLeft" : "cheekRight"] = heldGesture(t, 0.39, 0.75, 1.25, 2.04) * strength
-        state.actionRoundTarget = 0.18 * pulse
-        break
-    case "wave":
-        gesture({ leftArm: -5, leftElbow: 74, leftReach: -15, leftBend: -13,
-            palm: -48, fingerCurl: -0.18, wrist: -9, wristPitch: 9 },
-            0.04, 0.38, 1.42, 2.35, paths.acknowledge)
-        goal.headRoll -= side * 5 * pulse
-        goal.headPitch += 3 * pulse
-        goal.smile += 0.25 * settle
-        goal.happy += 0.22 * settle
-        goal[flip ? "rightWrist" : "wrist"] += side * 19 * wave(t)
-        goal[flip ? "rightFingerRipple" : "fingerRipple"] += 0.32 * pulse
-        break
-    case "cheer":
-        gesture({ leftArm: -16, leftElbow: 88, leftReach: -13, leftBend: -11,
-            palm: -43, fingerCurl: -0.14, rightArm: 16, rightElbow: -86,
-            rightReach: -13, rightBend: -10, rightPalm: 43, rightFingerCurl: -0.14 },
-            0.02, 0.43, 1.25, 2.60, paths.celebrate)
-        goal.dip -= 0.34 * pulse
-        goal.shift += side * 0.46 * pulse
-        goal.headPitch -= 6 * pulse
-        goal.headRoll += side * 5 * pulse
-        goal.smile += 0.38 * settle
-        goal.happy += 0.42 * settle
-        goal.laugh += 0.18 * settle
-        state.actionOpenTarget = 0.38 * pulse
-        break
-    case "fear":
-        gesture({ leftArm: 0, leftElbow: 76, leftReach: -22, leftBend: -39,
-            palm: -24, fingerCurl: 0.48, rightArm: 0, rightElbow: -74,
-            rightReach: -22, rightBend: -38, rightPalm: 24, rightFingerCurl: 0.48 },
-            0.04, 0.42, 1.10, 2.28, paths.correct)
-        goal.lean -= 0.48 * pulse
-        goal.shift -= side * 0.44 * pulse
-        goal.headRoll += side * 6 * pulse
-        goal.headPitch += 4 * pulse
-        goal.eyeX += side * 0.22 * pulse
-        goal.squint += 0.08 * pulse
-        state.actionOpenTarget = 0.32 * pulse
-        state.actionBlinkTarget = 0.12 * pulse
-        break
-    case "yawn":
-    case "stretch":
-        gesture({ leftArm: -19, leftElbow: 72, leftReach: -12, leftBend: -8,
-            palm: -36, fingerCurl: -0.16, rightArm: 19, rightElbow: -71,
-            rightReach: -12, rightBend: -8, rightPalm: 36, rightFingerCurl: -0.16 },
-            0.08, 0.56, 1.34, 2.62, paths.celebrate)
-        goal.chestRoll -= side * 3 * pulse
-        goal.headPitch += 6 * pulse
-        goal.dip += 0.26 * pulse
-        goal.squint += 0.48 * pulse
-        state.actionOpenTarget = 0.68 * pulse
-        state.actionRoundTarget = 0.24 * pulse
-        state.actionBlinkTarget = 0.83 * pulse
-        break
-    case "shrug":
-        gesture({ leftArm: -25, leftElbow: 35, leftReach: -8, leftBend: -17,
-            palm: -35, fingerCurl: -0.13, rightArm: 25, rightElbow: -34,
-            rightReach: -8, rightBend: -16, rightPalm: 35, rightFingerCurl: -0.13 },
-            0.06, 0.50, 1.14, 2.25, paths.offer)
-        goal.chestRoll += side * 4 * pulse
-        goal.headRoll += side * 7 * pulse
-        goal.headPitch -= 2 * pulse
-        goal.eyeY += 0.12 * pulse
-        goal.smile += 0.05 * settle
-        state.actionRoundTarget = 0.14 * pulse
-        break
-    case "peek":
-        goal.shift += side * 0.47 * pulse
-        goal.lean += side * 0.26 * pulse
-        goal.headYaw -= side * 12 * pulse
-        goal.headRoll += side * 6 * pulse
-        goal.eyeX += side * 0.31 * pulse
-        goal.eyeY += 0.03 * pulse
-        goal.squint += 0.10 * pulse
-        goal.smile += 0.06 * settle
-        gesture({ rightArm: 17, rightElbow: -31, rightReach: -22, rightBend: -28,
-            rightPalm: 28, rightFingerCurl: -0.12 },
-            0.22, 0.63, 1.25, 2.20, paths.consider, amount * 0.66)
-        break
-    case "scratch":
-        gesture({ rightArm: 25, rightElbow: -58, rightReach: -8, rightBend: -32,
-            rightPalm: 20, rightFingerCurl: 0.32, rightWristPitch: 7 },
-            0.10, 0.58, 1.32, 2.40, paths.consider)
-        goal.headYaw += side * 9 * pulse
-        goal.headRoll -= side * 5 * pulse
-        goal.eyeX -= side * 0.18 * pulse
-        goal.squint += 0.08 * pulse
-        goal.smile += 0.08 * settle
-        goal.rightFingerRipple += 0.28 * pulse
-        break
-    case "clap":
-        gesture({ leftArm: -2, leftElbow: 61, leftReach: -28, leftBend: -10,
-            palm: -30, fingerCurl: 0.08, rightArm: 2, rightElbow: -61,
-            rightReach: -28, rightBend: -10, rightPalm: 30, rightFingerCurl: 0.08 },
-            0.06, 0.42, 1.35, 2.25, paths.acknowledge)
-        goal.chestRoll += side * 2.4 * pulse
-        goal.smile += 0.23 * settle
-        goal.happy += 0.24 * settle
-        goal.fingerRipple += 0.42 * pulse
-        goal.rightFingerRipple += 0.42 * pulse
-        goal.clap = heldGesture(t, 0.24, 0.63, 1.45, 2.04) * strength
-        goal.clapGap = 1 - Math.max(heldGesture(t, 0.54, 0.70, 0.79, 0.91),
-            heldGesture(t, 0.88, 1.03, 1.10, 1.23), heldGesture(t, 1.20, 1.35, 1.43, 1.57))
-        break
-    case "heart":
-        gesture({ leftArm: -2, leftElbow: 48, leftReach: -18, leftBend: -19,
-            palm: -38, fingerCurl: 0.12, rightArm: 2, rightElbow: -48,
-            rightReach: -18, rightBend: -19, rightPalm: 38, rightFingerCurl: 0.12 },
-            0.08, 0.53, 1.35, 2.38, paths.acknowledge)
-        goal.headRoll += side * 5 * pulse
-        goal.headPitch -= 3 * pulse
-        goal.smile += 0.34 * settle
-        goal.happy += 0.30 * settle
-        goal.heart = heldGesture(t, 0.33, 0.72, 1.37, 2.12) * strength
-        break
-    case "point":
-        gesture({ rightArm: 2, rightElbow: -34, rightReach: -29, rightBend: -9,
-            rightPalm: 35, rightFingerCurl: 0.16, rightPoint: 0.95 },
-            0.06, 0.45, 1.18, 2.20, paths.offer)
-        goal.headYaw += side * 5 * pulse
-        goal.eyeX += side * 0.24 * pulse
-        goal.smile += 0.13 * settle
-        break
-    case "pray":
-        gesture({ leftArm: -4, leftElbow: 56, leftReach: -16, leftBend: -12,
-            palm: -29, fingerCurl: 0.20, rightArm: 4, rightElbow: -56,
-            rightReach: -16, rightBend: -12, rightPalm: 29, rightFingerCurl: 0.20 },
-            0.08, 0.54, 1.24, 2.30, paths.consider)
-        goal.headPitch += 4 * pulse
-        goal.headRoll += side * 3 * pulse
-        goal.smile += 0.16 * settle
-        goal.happy += 0.12 * settle
-        goal.pray = heldGesture(t, 0.33, 0.71, 1.23, 2.06) * strength
         break
     }
 }
