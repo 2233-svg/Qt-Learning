@@ -237,23 +237,23 @@ Node {
     }
     OfficialRampMaterial {
         id: part_4_material
-        objectName: "look-cloth"
+        objectName: "look-skin"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _3_texture
-        rampTexture: clothRamp
-        grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.739
-        specularAmount: 0.061
-        rimAmount: 0.049
-        colorContrast: 1.070
-        colorSaturation: 1.090
-        brightnessLift: 0.003
-        emissiveFloor: 0.057
-        rimPower: 2.750
+        rampTexture: skinRamp
+        grade: Qt.vector3d(0.985, 0.950, 0.943)
+        shadowFloor: 0.780
+        specularAmount: 0.019
+        rimAmount: 0.023
+        colorContrast: 1.021
+        colorSaturation: 1.030
+        brightnessLift: 0.006
+        emissiveFloor: 0.066
+        rimPower: 2.350
         rimColor: Qt.vector3d(0.980, 0.665, 0.770)
-        specularPower: 30.000
-        specularColor: Qt.vector3d(0.999, 0.977, 0.984)
-        roughnessValue: 0.600
+        specularPower: 22.000
+        specularColor: Qt.vector3d(0.998, 0.960, 0.972)
+        roughnessValue: 0.560
     }
     PrincipledMaterial {
         id: cutout_5_material

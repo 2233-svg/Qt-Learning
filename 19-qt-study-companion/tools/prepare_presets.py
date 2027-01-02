@@ -37,7 +37,6 @@ PRESET_IDS = {
     "11/爱芮_人形/爱芮.pmx": "preset-22",
     "12/艾莲.pmx": "preset-24",
     "13/诺姆1.pmx": "preset-25",
-    "14/青衣.pmx": "preset-26",
     "15/克拉蕾.pmx": "preset-27",
 }
 
@@ -46,11 +45,13 @@ def preset_models(source):
     # The pack also ships the same costumes with decorative wings. Several of
     # those PMX files only change bones or collision meshes while retaining the
     # same character, which made the character picker show duplicate outfits.
+    # Qingyi was removed from the app, so her source file stays excluded even
+    # if the original pack is unpacked again.
     models = []
     for path in sorted(source.rglob("*.pmx")):
         if (path.stem.startswith(("武器", "伞", "技能", "鸟"))
                 or "无碰撞" in path.stem or "带大翅膀" in path.stem
-                or path.stem == "德蕾琪娜" or "爱芮_机器人" in path.parts):
+                or path.stem in {"德蕾琪娜", "青衣"} or "爱芮_机器人" in path.parts):
             continue
         key = path.relative_to(source).as_posix()
         if key not in PRESET_IDS:

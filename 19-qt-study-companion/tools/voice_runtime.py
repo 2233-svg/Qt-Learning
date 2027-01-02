@@ -34,7 +34,6 @@ SPEECH_RATE = {
     "airi": (0.92, 0),
     "ellen": (0.85, 1),
     "norma": (1.08, 0),
-    "qingyi": (0.91, 1),
     "claret": (1.02, 0),
 }
 

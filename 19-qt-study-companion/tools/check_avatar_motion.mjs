@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 
 function qmlLibrary(file, names) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8")
@@ -34,8 +34,11 @@ const main = readFileSync(new URL("../Main.qml", import.meta.url), "utf8")
 const avatarPage = readFileSync(new URL("../AvatarPage.qml", import.meta.url), "utf8")
 const companionCpp = readFileSync(new URL("../src/studycompanion.cpp", import.meta.url), "utf8")
 const motionSource = readFileSync(new URL("../AvatarMotion.js", import.meta.url), "utf8")
+const performanceSource = readFileSync(new URL("../AvatarPerformances.js", import.meta.url), "utf8")
 const armSource = readFileSync(new URL("../AvatarArms.js", import.meta.url), "utf8")
 const studyAvatarSource = readFileSync(new URL("../StudyAvatar.qml", import.meta.url), "utf8")
+const whiteRig = readFileSync(new URL("../assets/local-model/presets/preset-03/OfficialRig.qml", import.meta.url), "utf8")
+const blackRig = readFileSync(new URL("../assets/local-model/presets/preset-05/OfficialRig.qml", import.meta.url), "utf8")
 const catalog = JSON.parse(readFileSync(
     new URL("../assets/local-model/presets/presets.json", import.meta.url), "utf8"))
 const characterProfiles = JSON.parse(readFileSync(
@@ -45,7 +48,13 @@ const eventNames = ["listen", "inspect", "taskStart", "taskDone", "missed", "can
 assert.ok(previewNames.includes("nod") && previewNames.includes("headPat"))
 assert.ok(!previewNames.includes("click") && !previewNames.includes("head"))
 assert.equal(previewNames.length, 20, "Every named preview action needs an inspection")
-assert.equal(catalog.length, 23, "Retired duplicate character variants returned to the catalog")
+assert.equal(catalog.length, 22, "Retired character variants returned to the catalog")
+assert.ok(!catalog.some(entry => entry.id === "preset-26"), "Qingyi preset returned to the catalog")
+assert.ok(!Object.prototype.hasOwnProperty.call(characterProfiles, "qingyi"),
+    "Qingyi character profile is still selectable")
+assert.ok(!/\bqingyi\s*:/.test(performanceSource), "Qingyi performance profile remains")
+assert.ok(!existsSync(new URL("../assets/local-model/presets/preset-26", import.meta.url)),
+    "Qingyi preset files remain")
 for (const retired of ["preset-01", "preset-04", "preset-06"]) {
     assert.ok(!catalog.some(entry => entry.id === retired), `${retired} is a retired wing duplicate`)
     assert.ok(!characterProfiles.remielle.presets.includes(retired), `${retired} remains selectable`)
@@ -76,6 +85,10 @@ assert.ok(!/reachHips|\bwaist\b|\bhips\b/.test(stretchArmSource[0].replace(/\/\/
     "The auxiliary arm during a stretch must hang freely instead of resting on the hip")
 assert.ok(!/Math\.random/.test(motionSource),
     "Animation timing must use the seeded generator so idle variation stays reproducible")
+assert.match(whiteRig, /id: part_4_material[\s\S]*?objectName: "look-skin"[\s\S]*?rampTexture: skinRamp/,
+    "Remielle White lower-body skin must use the skin ramp instead of the cloth ramp")
+assert.match(blackRig, /id: part_19_material[\s\S]*?objectName: "look-skin"[\s\S]*?rampTexture: skinRamp/,
+    "Remielle Black lower-body skin must use the skin ramp instead of the cloth ramp")
 assert.match(studyAvatarSource, /ambientMode === "quiet"[\s\S]*?1 \/ 30/,
     "Quiet mode must throttle procedural animation updates")
 assert.match(studyAvatarSource, /ambient: ambientMode, panelOpen: panelOpen, waitingConfirmation: waitingConfirmation/,

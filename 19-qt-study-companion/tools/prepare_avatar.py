@@ -112,7 +112,9 @@ def shade_scene(qml, original, materials):
         tint = "Qt.vector3d(1, 1, 1)"
         ramp, floor, specular, rim = "cloth", .56, .065, .025
         skin = mat in SKIN_MATERIALS if original else (
-            name in {"\u989c", "\u9854", "\u8138", "\u9762", "\u9996", "\u9888", "\u624b", "\u624b2", "\u808c", "\u808c2", "\u808c\u4e0b", "body_skin", "face", "skin"}
+            # Remielle's exposed lower-body skin is still named "\u4f53\u4e0b" in the
+            # source PMX, so classify it with the other skin materials.
+            name in {"\u989c", "\u9854", "\u8138", "\u9762", "\u9996", "\u9888", "\u624b", "\u624b2", "\u808c", "\u808c2", "\u808c\u4e0b", "\u4f53\u4e0b", "body_skin", "face", "skin"}
             or name.startswith(("\u808c_", "\u76ae\u80a4"))
             or (is_norma and name == "\u8d34\u8eab\u8863\u7269"))
         hair = mat == "hair_base" if original else name in {"发", "髪", "头发", "前发", "后发", "hair"}

@@ -316,25 +316,6 @@ const characters = {
             smile: 0.45, happy: 0.38 },
         head: { headPitch: -5, headRoll: 8, rightElbow: -21, rightWrist: -9, smile: 0.23, happy: 0.26 }
     },
-    qingyi: {
-        tempo: 0.82, vitality: 0.55, gaze: 0.73, voice: 0.67,
-        idle: { shift: 0.19, chestRoll: -1, headRoll: 2, leftElbow: 10,
-            rightElbow: -14, rightReach: -7, rightFingerCurl: 0.13, smile: 0.09, squint: 0.08 },
-        fidget: { headPitch: 5, eyeY: 0.13, rightElbow: -28, rightReach: -14,
-            rightBend: -21, rightFingerCurl: 0.22, rightWristPitch: 6, squint: 0.13 },
-        think: { headRoll: 6, headPitch: 5, eyeY: 0.13, leftElbow: 23, leftReach: -13,
-            leftBend: -15, palm: -16, squint: 0.17, smile: 0.09 },
-        present: { headRoll: -4, leftElbow: 39, leftReach: -17, leftBend: -17,
-            palm: -23, wristPitch: 12, fingerCurl: -0.07, smile: 0.13 },
-        correct: { headPitch: 6, headRoll: 3, leftElbow: 25, leftReach: -13,
-            palm: -18, wristPitch: 10, smile: 0.27, happy: 0.24 },
-        incorrect: { headRoll: 6, headYaw: 4, rightElbow: -30, rightReach: -16,
-            rightBend: -17, rightPalm: 24, smile: 0.09, squint: 0.15 },
-        greet: { headPitch: 6, leftElbow: 26, leftReach: -13, palm: -23, smile: 0.21, happy: 0.14 },
-        celebrate: { shift: 0.25, headPitch: 6, headRoll: -4, leftElbow: 34, leftReach: -14,
-            leftBend: -17, palm: -23, rightElbow: -13, smile: 0.30, happy: 0.25 },
-        head: { headRoll: 6, headPitch: 3, smile: 0.21, happy: 0.21 }
-    },
     claret: {
         tempo: 1.15, vitality: 0.83, gaze: 0.78, voice: 0.86,
         idle: { shift: 0.35, headPitch: -4, headRoll: 3, chestYaw: -4, leftArm: 4,
