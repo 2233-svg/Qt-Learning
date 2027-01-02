@@ -236,7 +236,7 @@ QVariantList stringListToVariants(const QStringList &values)
 
 }
 
-StudyCompanion::StudyCompanion(QObject *parent)
+StudyCompanion::StudyCompanion(QObject *parent, StartupStageCallback startupStage)
     : QObject(parent),
       m_settings(ProjectData::settingsFile(), QSettings::IniFormat),
       m_baseUrl(m_settings.value(QStringLiteral("model/baseUrl"),
@@ -259,6 +259,10 @@ StudyCompanion::StudyCompanion(QObject *parent)
           m_settings.value(QStringLiteral("agent/sandboxMode"), QStringLiteral("workspace-write")).toString())),
       m_focusMinutes(qBound(1, m_settings.value(QStringLiteral("focus/minutes"), 25).toInt(), 180))
 {
+    const auto reportStartupStage = [&startupStage](int percent, const QString &stage) {
+        if (startupStage)
+            startupStage(percent, stage);
+    };
     m_dailyTools = new DailyToolClient(this);
     connect(m_dailyTools, &DailyToolClient::succeeded, this, [this](const QString &answer) {
         finishDailyTool(answer);
@@ -290,6 +294,7 @@ StudyCompanion::StudyCompanion(QObject *parent)
         recordDiagnostic(QStringLiteral("info"), QStringLiteral("session"), tr("正常退出"));
         m_diagnostics->endSession();
     });
+    reportStartupStage(40, tr("正在恢复学习状态"));
 
     const auto today = QDate::currentDate();
     m_tokenBudget.setLimit(m_settings.value(QStringLiteral("budget/dailyTokens"), 0).toLongLong());
@@ -300,6 +305,7 @@ StudyCompanion::StudyCompanion(QObject *parent)
         m_settings.setValue(QStringLiteral("budget/date"), today.toString(Qt::ISODate));
         m_settings.setValue(QStringLiteral("budget/used"), 0);
     }
+    reportStartupStage(44, tr("正在载入聊天记录"));
 
     m_agentUiTimer.setSingleShot(true);
     m_agentUiTimer.setInterval(50);
@@ -307,9 +313,13 @@ StudyCompanion::StudyCompanion(QObject *parent)
     m_chatDatabaseConnectionName = QStringLiteral("StudyCompanionChat_%1")
         .arg(QUuid::createUuid().toString(QUuid::Id128));
     initializeChatDatabase();
+    reportStartupStage(54, tr("正在连接知识库"));
     initializeKnowledge();
+    reportStartupStage(65, tr("正在载入技能与工具"));
     initializeSkills();
+    reportStartupStage(70, tr("正在准备远程入口"));
     initializeRemoteAccess();
+    reportStartupStage(74, tr("正在读取角色与模型配置"));
     const QString workspace = projectDirectory();
     if (!m_agentThreadId.isEmpty() && !workspace.isEmpty()
         && QDir::cleanPath(m_agentWorkspace) == QDir::cleanPath(workspace)
@@ -392,6 +402,7 @@ StudyCompanion::StudyCompanion(QObject *parent)
             m_customAvatarRig = QUrl::fromLocalFile(legacyRig);
     }
     m_characterId = selectedCharacter();
+    reportStartupStage(79, tr("正在初始化本机工具"));
     connect(&m_avatarImporter, &AvatarImporter::busyChanged, this, &StudyCompanion::importingAvatarChanged);
     connect(&m_avatarImporter, &AvatarImporter::failed, this, &StudyCompanion::avatarImportFailed);
     connect(&m_avatarImporter, &AvatarImporter::prepared, this, [this](const QUrl &rig) {
@@ -627,16 +638,19 @@ StudyCompanion::StudyCompanion(QObject *parent)
         emit chatChanged();
         emit busyChanged();
     });
+    reportStartupStage(85, tr("正在恢复上次对话"));
     m_totalInputTokens = m_settings.value(QStringLiteral("usage/%1/input").arg(m_characterId)).toInt();
     m_totalOutputTokens = m_settings.value(QStringLiteral("usage/%1/output").arg(m_characterId)).toInt();
     loadActiveChatBranch();
     if (!restoreConversation(m_characterId))
         greet();
+    reportStartupStage(90, tr("正在检查本机语音"));
     m_voiceStatus = voiceRuntimeReady() ? tr("本机语音可用。") : tr("语音环境尚未构建。点击「语音」开始构建。");
     refreshOfficialVoice();
     m_automaticBackupTimer.setInterval(60000);
     connect(&m_automaticBackupTimer, &QTimer::timeout, this, &StudyCompanion::checkAutomaticBackup);
     m_automaticBackupTimer.start();
+    reportStartupStage(93, tr("正在准备主界面"));
 }
 
 QString StudyCompanion::baseUrl() const { return m_baseUrl; }

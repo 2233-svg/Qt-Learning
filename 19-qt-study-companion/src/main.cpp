@@ -2,8 +2,10 @@
 #include "datamigration.h"
 #include "projectdata.h"
 #include "profilemanager.h"
+#include "startupscreen.h"
 
 #include <QApplication>
+#include <QEventLoop>
 #include <QIcon>
 #include <QLockFile>
 #include <QMenu>
@@ -13,6 +15,7 @@
 #include <QQuickStyle>
 #include <QSqlDatabase>
 #include <QSystemTrayIcon>
+#include <QTimer>
 
 #ifdef STUDY_COMPANION_CPP_IDE
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
@@ -80,24 +83,39 @@ int main(int argc, char *argv[])
     application.setWindowIcon(appIcon());
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
+    StartupScreen splash;
+    splash.show();
+    splash.raise();
+    QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+    const auto announceStartup = [&splash](int percent, const QString &stage) {
+        splash.setProgress(percent, stage);
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+    };
+    announceStartup(8, QObject::tr("正在检查数据目录"));
     const QString data = ProjectData::persistentDataDirectory();
     if (data.isEmpty() || !QDir().mkpath(QFileInfo(data).absolutePath())) {
+        splash.close();
         QMessageBox::critical(nullptr, QObject::tr("桌宠数据"), QObject::tr("无法创建桌宠数据目录。"));
         return 1;
     }
+    announceStartup(14, QObject::tr("正在确认运行状态"));
     QLockFile instanceLock(data + QStringLiteral(".studycompanion.lock"));
     instanceLock.setStaleLockTime(0);
     if (!instanceLock.tryLock()) {
+        splash.close();
         QMessageBox::information(nullptr, QObject::tr("桌宠数据"), QObject::tr("此数据目录正被另一个桌宠实例使用，或目录不可写。"));
         return 1;
     }
+    announceStartup(22, QObject::tr("正在恢复与迁移数据"));
     const auto recovery = DataMigration::activateRestore(data);
     const QString settings = DataMigration::pendingSettings(data);
     if (!recovery.ok || (QFileInfo::exists(settings) && !StudyCompanion::applyMigratedSettings(settings))) {
+        splash.close();
         QMessageBox::critical(nullptr, QObject::tr("桌宠数据"), recovery.ok
             ? QObject::tr("已恢复数据库和素材，设置暂时无法写入。请检查权限后重新打开桌宠。") : recovery.message);
         return 1;
     }
+    announceStartup(30, QObject::tr("正在读取个人设置"));
     if (!QFileInfo::exists(ProjectData::settingsFile())) {
         QSettings current(ProjectData::settingsFile(), QSettings::IniFormat);
         // Only the historical default profile adopts old machine-wide settings.
@@ -109,6 +127,7 @@ int main(int argc, char *argv[])
             for (const QString &key : previous.allKeys())
                 current.setValue(key, previous.value(key));
             if (previous.status() != QSettings::NoError) {
+                splash.close();
                 QMessageBox::critical(nullptr, QObject::tr("桌宠数据"), QObject::tr("无法迁移桌宠设置，请检查数据目录权限。"));
                 return 1;
             }
@@ -116,12 +135,17 @@ int main(int argc, char *argv[])
         current.setValue(QStringLiteral("storage/version"), 1);
         current.sync();
         if (current.status() != QSettings::NoError) {
+            splash.close();
             QMessageBox::critical(nullptr, QObject::tr("桌宠数据"), QObject::tr("无法迁移桌宠设置，请检查数据目录权限。"));
             return 1;
         }
     }
 
-    StudyCompanion companion;
+    announceStartup(36, QObject::tr("正在载入对话与知识库"));
+    StudyCompanion companion(nullptr, [&splash](int percent, const QString &stage) {
+        splash.setProgress(percent, stage);
+    });
+    announceStartup(94, QObject::tr("正在布置系统托盘"));
     QMenu menu;
     QSystemTrayIcon tray(application.windowIcon());
     tray.setToolTip(QObject::tr("德蕾琪娜 · 学习陪伴"));
@@ -149,10 +173,16 @@ int main(int argc, char *argv[])
             QApplication::beep();
     });
 
+    announceStartup(97, QObject::tr("正在打开主界面"));
     QQmlApplicationEngine engine;
     engine.setInitialProperties({{QStringLiteral("companion"), QVariant::fromValue(&companion)}});
     engine.loadFromModule(QStringLiteral("StudyCompanion"), QStringLiteral("Main"));
-    if (engine.rootObjects().isEmpty())
+    if (engine.rootObjects().isEmpty()) {
+        splash.close();
         return 1;
+    }
+    splash.setProgress(100, QObject::tr("准备就绪"));
+    QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+    QTimer::singleShot(160, &splash, [&splash] { splash.finish(); });
     return application.exec();
 }

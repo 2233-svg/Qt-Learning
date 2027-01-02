@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "width": 1080,
+  "height": 1620,
+  "posters": [
+    {
+      "id": "dracaena",
+      "character": "dracaena",
+      "name": "德蕾琪娜·挽昼",
+      "latin": "DRACAENA",
+      "preset": "default",
+      "file": "dracaena.jpg"
+    },
+    {
+      "id": "remielle",
+      "character": "remielle",
+      "name": "蕾米埃尔·丹",
+      "latin": "REMIELLE",
+      "preset": "preset-03",
+      "file": "remielle.jpg"
+    },
+    {
+      "id": "jufufu",
+      "character": "jufufu",
+      "name": "橘福福",
+      "latin": "JUFUFU",
+      "preset": "preset-07",
+      "file": "jufufu.jpg"
+    },
+    {
+      "id": "vivian",
+      "character": "vivian",
+      "name": "薇薇安",
+      "latin": "VIVIAN",
+      "preset": "preset-08",
+      "file": "vivian.jpg"
+    },
+    {
+      "id": "yixuan",
+      "character": "yixuan",
+      "name": "仪玄",
+      "latin": "YIXUAN",
+      "preset": "preset-09",
+      "file": "yixuan.jpg"
+    },
+    {
+      "id": "nangongyu",
+      "character": "nangongyu",
+      "name": "南宫羽",
+      "latin": "NANGONG YU",
+      "preset": "preset-11",
+      "file": "nangongyu.jpg"
+    },
+    {
+      "id": "trigger",
+      "character": "trigger",
+      "name": "扳机",
+      "latin": "TRIGGER",
+      "preset": "preset-13",
+      "file": "trigger.jpg"
+    },
+    {
+      "id": "lindwyn",
+      "character": "lindwyn",
+      "name": "林德薇恩·挽昼",
+      "latin": "LINDWYN",
+      "preset": "preset-15",
+      "file": "lindwyn.jpg"
+    },
+    {
+      "id": "elda",
+      "character": "elda",
+      "name": "艾尔妲·挽昼",
+      "latin": "ELDA",
+      "preset": "preset-17",
+      "file": "elda.jpg"
+    },
+    {
+      "id": "burnice",
+      "character": "burnice",
+      "name": "柏妮思·怀特",
+      "latin": "BURNICE",
+      "preset": "preset-19",
+      "file": "burnice.jpg"
+    },
+    {
+      "id": "yuzuha",
+      "character": "yuzuha",
+      "name": "浮波柚叶",
+      "latin": "YUZUHA",
+      "preset": "preset-20",
+      "file": "yuzuha.jpg"
+    },
+    {
+      "id": "alice",
+      "character": "alice",
+      "name": "爱丽丝·泰姆菲尔德",
+      "latin": "ALICE",
+      "preset": "preset-21",
+      "file": "alice.jpg"
+    },
+    {
+      "id": "airi",
+      "character": "airi",
+      "name": "爱芮",
+      "latin": "AIRI",
+      "preset": "preset-22",
+      "file": "airi.jpg"
+    },
+    {
+      "id": "ellen",
+      "character": "ellen",
+      "name": "艾莲·乔",
+      "latin": "ELLEN",
+      "preset": "preset-24",
+      "file": "ellen.jpg"
+    },
+    {
+      "id": "norma",
+      "character": "norma",
+      "name": "诺姆·霍洛维尔",
+      "latin": "NORMA",
+      "preset": "preset-25",
+      "file": "norma.jpg"
+    },
+    {
+      "id": "claret",
+      "character": "claret",
+      "name": "克拉蕾·弗林特",
+      "latin": "CLARET",
+      "preset": "preset-27",
+      "file": "claret.jpg"
+    }
+  ]
+}

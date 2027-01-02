@@ -3,7 +3,7 @@ project(StudyCompanionTests LANGUAGES CXX)
 
 enable_testing()
 include(../tools/bundle_html.cmake)
-find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Network Sql Test)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Network Sql Test Widgets)
 qt_standard_project_setup()
 
 qt_add_executable(model_client_test model_client_test.cpp ../src/modelclient.cpp)
@@ -128,6 +128,18 @@ endif()
 add_test(NAME document_import COMMAND document_import_test -o document_import.txt,txt)
 set_tests_properties(document_import PROPERTIES TIMEOUT 90 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+qt_add_executable(startup_screen_test startup_screen_test.cpp ../src/startupscreen.cpp ../src/startupscreen.h)
+target_include_directories(startup_screen_test PRIVATE ../src)
+target_compile_features(startup_screen_test PRIVATE cxx_std_17)
+target_compile_definitions(startup_screen_test PRIVATE
+    STUDY_COMPANION_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/..")
+target_link_libraries(startup_screen_test PRIVATE Qt6::Widgets Qt6::Test)
+if(MSVC)
+    target_compile_options(startup_screen_test PRIVATE /utf-8)
+endif()
+add_test(NAME startup_screen COMMAND startup_screen_test -o startup_screen.txt,txt)
+set_tests_properties(startup_screen PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 include(../tools/bundle_keywords.cmake)
 qt_add_executable(keyword_extractor_test keyword_extractor_test.cpp)
 target_include_directories(keyword_extractor_test PRIVATE ../src)
@@ -150,6 +162,6 @@ if(NodeExecutable)
     set_tests_properties(avatar_motion PROPERTIES TIMEOUT 15)
 endif()
 if(WIN32)
-    set_tests_properties(model_client dailytoolclient modelrouting companionbehavior windowplacement appdiagnostics skilllibrary profilemanager remoteaccessserver chat_backup agent_session knowledge_store document_import keyword_extractor PROPERTIES
+    set_tests_properties(model_client dailytoolclient modelrouting companionbehavior windowplacement appdiagnostics skilllibrary profilemanager remoteaccessserver chat_backup agent_session knowledge_store document_import keyword_extractor startup_screen PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 endif()

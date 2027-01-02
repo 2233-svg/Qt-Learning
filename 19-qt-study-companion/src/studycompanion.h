@@ -208,11 +208,12 @@ class StudyCompanion : public QObject
 public:
     static constexpr int MinimumAvatarSize = 70;
     static constexpr int MaximumAvatarSize = 300;
+    using StartupStageCallback = std::function<void(int, const QString &)>;
 
     enum ReplyStage { NoReply, Thinking, Writing, Answered, Failed, Canceled };
     Q_ENUM(ReplyStage)
 
-    explicit StudyCompanion(QObject *parent = nullptr);
+    explicit StudyCompanion(QObject *parent = nullptr, StartupStageCallback startupStage = {});
     ~StudyCompanion() override;
 
     QString baseUrl() const;

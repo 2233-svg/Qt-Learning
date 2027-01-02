@@ -73,6 +73,8 @@ qt_add_executable(StudyCompanion WIN32
     src/practiceide.h
     src/studycompanion.cpp
     src/studycompanion.h
+    src/startupscreen.cpp
+    src/startupscreen.h
 )
 target_compile_features(StudyCompanion PRIVATE cxx_std_17)
 target_compile_definitions(StudyCompanion PRIVATE STUDY_COMPANION_VERSION="${PROJECT_VERSION}")
@@ -80,6 +82,27 @@ target_include_directories(StudyCompanion PRIVATE src)
 qt_add_resources(StudyCompanion character_profiles
     PREFIX "/"
     FILES assets/character-profiles.json assets/companion-behavior.txt
+)
+qt_add_resources(StudyCompanion startup_posters
+    PREFIX "/"
+    FILES
+        assets/startup-posters/startup-posters.json
+        assets/startup-posters/dracaena.jpg
+        assets/startup-posters/remielle.jpg
+        assets/startup-posters/jufufu.jpg
+        assets/startup-posters/vivian.jpg
+        assets/startup-posters/yixuan.jpg
+        assets/startup-posters/nangongyu.jpg
+        assets/startup-posters/trigger.jpg
+        assets/startup-posters/lindwyn.jpg
+        assets/startup-posters/elda.jpg
+        assets/startup-posters/burnice.jpg
+        assets/startup-posters/yuzuha.jpg
+        assets/startup-posters/alice.jpg
+        assets/startup-posters/airi.jpg
+        assets/startup-posters/ellen.jpg
+        assets/startup-posters/norma.jpg
+        assets/startup-posters/claret.jpg
 )
 qt_add_resources(StudyCompanion cpp_practice_templates
     PREFIX "/cpp-practice"
