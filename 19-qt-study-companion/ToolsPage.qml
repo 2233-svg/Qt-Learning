@@ -16,6 +16,44 @@ Flickable {
     property string confirmationTitle: ""
     property string preferenceNotice: ""
     property var confirmedAction
+    property int trainerSovitsBatch: 1
+    property int trainerSovitsEpochs: 2
+    property int trainerLoraRank: 16
+    property int trainerSaveEvery: 1
+    property int trainerGptBatch: 1
+    property int trainerGptEpochs: 6
+    property int trainerGptSaveEvery: 1
+    property bool trainerGradCheckpoint: true
+    property bool trainerLowVram: false
+
+    function boundedNumber(text, fallback, minimum, maximum) {
+        const parsed = parseInt(String(text))
+        return isNaN(parsed) ? fallback : Math.max(minimum, Math.min(maximum, parsed))
+    }
+
+    function applyTrainingProfile(index) {
+        if (index === 1) {
+            trainerSovitsBatch = 1
+            trainerSovitsEpochs = 1
+            trainerLoraRank = 16
+            trainerSaveEvery = 1
+            trainerGptBatch = 1
+            trainerGptEpochs = 5
+            trainerGptSaveEvery = 1
+            trainerGradCheckpoint = true
+            trainerLowVram = true
+        } else {
+            trainerSovitsBatch = 1
+            trainerSovitsEpochs = 2
+            trainerLoraRank = 16
+            trainerSaveEvery = 1
+            trainerGptBatch = 1
+            trainerGptEpochs = 6
+            trainerGptSaveEvery = 1
+            trainerGradCheckpoint = true
+            trainerLowVram = false
+        }
+    }
 
     function confirm(title, trigger, action) {
         confirmationTitle = title
@@ -887,20 +925,41 @@ Flickable {
                     text: root.companion.voiceTrainerHardware
                 }
 
-                PaperButton {
+                Row {
                     width: parent.width
-                    text: root.companion.voiceTrainerBusy && root.companion.voiceSetupService
-                        ? "正在启动零样本服务…"
-                        : root.companion.voiceTrainerFailed && root.companion.voiceSetupService
-                            ? qsTr("重试启动零样本服务")
-                            : "启动零样本语音服务"
-                    enabled: !root.companion.voiceTrainerBusy
-                    onClicked: root.companion.startZeroShotService()
+                    height: 36
+                    spacing: Theme.space8
+
+                    PaperButton {
+                        width: (parent.width - parent.spacing) / 2
+                        height: parent.height
+                        text: root.companion.voiceTrainerBusy
+                                && root.companion.voiceSetupService
+                                && !root.companion.voiceServiceStopping
+                            ? "正在启动服务…"
+                            : root.companion.voiceTrainerFailed
+                                && root.companion.voiceSetupService
+                                && !root.companion.voiceServiceStopping
+                                ? qsTr("重试启动服务")
+                                : "启动零样本语音服务"
+                        enabled: !root.companion.voiceTrainerBusy
+                        onClicked: root.companion.startZeroShotService()
+                    }
+
+                    PaperButton {
+                        width: (parent.width - parent.spacing) / 2
+                        height: parent.height
+                        text: root.companion.voiceServiceStopping
+                            ? "正在停止并释放显存…"
+                            : "停止零样本语音服务"
+                        enabled: !root.companion.voiceTrainerBusy
+                        onClicked: root.companion.stopZeroShotService()
+                    }
                 }
 
                 Text {
                     width: parent.width
-                    text: "首次启动会安装约 6.8 GB 的 GPT-SoVITS 运行包并启动本机 127.0.0.1:9880 服务。安装内容只保存在当前电脑。"
+                    text: "首次启动会安装约 6.8 GB 的 GPT-SoVITS 运行包并启动本机 127.0.0.1:9880 服务。训练时应用会自动停止该服务释放显存，训练结束后可一键切换训练权重并重启服务。安装内容只保存在当前电脑。"
                     textFormat: Text.PlainText
                     color: Theme.muted
                     font.pixelSize: Theme.metaSize
@@ -925,7 +984,7 @@ Flickable {
                 spacing: Theme.space8
 
                 Text {
-                    text: "进阶：LoRA 微调（可选）"
+                    text: "GPT-SoVITS v3 训练工作室"
                     color: Theme.ink
                     font.pixelSize: Theme.sectionSize
                     font.weight: Font.DemiBold
@@ -933,11 +992,48 @@ Flickable {
 
                 Text {
                     width: parent.width
-                    text: "只有在零样本音色仍不够像时再使用。这里会把整套原声解码成 WAV 并交给 GPT-SoVITS 微调；4 GB 显存需要严格控制参数，能否完成取决于显卡、模型版本和本机环境。"
+                    text: "这里直接完成整套训练流程：准备 WAV → 训练集格式化（1A 文本、1B HuBERT、1C 语义 Token）→ SoVITS v3 LoRA → GPT → 切换权重试听。版本固定为 v3，实验名自动使用 StudyCompanion_角色ID，无需打开浏览器或手动修改配置文件。开始 GPU 步骤前会自动停止 9880 语音服务并释放显存，训练用过的检查点会自动复用。"
                     textFormat: Text.PlainText
                     color: Theme.muted
                     font.pixelSize: Theme.metaSize
                     wrapMode: Text.Wrap
+                }
+
+                Text {
+                    width: parent.width
+                    text: "4 GB 显存方案与备用路径"
+                    color: Theme.ink
+                    font.pixelSize: Theme.bodySize
+                    font.weight: Font.DemiBold
+                }
+
+                PaperChoice {
+                    id: trainingProfile
+                    width: parent.width
+                    model: ["4 GB 低显存（推荐）", "备用：极低显存兼容（关闭多进程预取，更慢）"]
+                    currentIndex: root.trainerLowVram ? 1 : 0
+                    accessibleLabel: qsTr("训练显存方案")
+                    onActivated: root.applyTrainingProfile(index)
+                }
+
+                Text {
+                    width: parent.width
+                    text: root.trainerLowVram
+                        ? "备用模式：batch=1、梯度检查点、关闭 DataLoader 多进程预取和 GPT 并行加载，进一步降低内存峰值；训练速度会更慢。核显的 2 GB 显存不能与 NVIDIA 的 4 GB 合并，训练只使用 NVIDIA CUDA 显卡；可让核显负责桌面显示和视频解码。若仍提示显存不足，请关闭其他占用独显的程序。"
+                        : "推荐模式：batch=1、LoRA 秩 16、开启梯度检查点；每次只运行一个训练步骤，并在开始前释放零样本服务约 1 GB 显存。核显的 2 GB 显存不能与 NVIDIA 的 4 GB 合并，训练使用 NVIDIA CUDA 显卡，核显可继续负责显示与视频解码。"
+                    textFormat: Text.PlainText
+                    color: Theme.muted
+                    font.pixelSize: Theme.metaSize
+                    wrapMode: Text.Wrap
+                }
+
+                PaperCheck {
+                    width: parent.width
+                    text: root.trainerGradCheckpoint
+                        ? "梯度检查点 · 已开启（低显存必须）"
+                        : "梯度检查点 · 已关闭"
+                    checked: root.trainerGradCheckpoint
+                    onClicked: root.trainerGradCheckpoint = checked
                 }
 
                 PaperNotice {
@@ -955,7 +1051,7 @@ Flickable {
                     from: 0
                     to: 100
                     value: root.companion.voiceTrainerProgress
-                    Accessible.name: qsTr("GPT-SoVITS 训练环境准备进度")
+                    Accessible.name: qsTr("GPT-SoVITS 训练进度")
                 }
 
                 PaperNotice {
@@ -973,21 +1069,318 @@ Flickable {
                     PaperButton {
                         width: (parent.width - parent.spacing) / 2
                         height: parent.height
-                        text: "准备 LoRA 数据集"
-                        enabled: !root.companion.busy
+                        text: "1. 准备 WAV 数据"
+                        enabled: !root.companion.voiceTrainerBusy
                             && root.companion.officialVoiceReady
-                        onClicked: root.companion.prepareCharacterVoiceTraining()
+                        onClicked: root.companion.startVoiceTraining(
+                            "prepare", root.trainerSovitsBatch, root.trainerSovitsEpochs,
+                            root.trainerLoraRank, root.trainerSaveEvery, root.trainerGptBatch,
+                            root.trainerGptEpochs, root.trainerGptSaveEvery,
+                            root.trainerGradCheckpoint, root.trainerLowVram)
                     }
 
                     PaperButton {
                         width: (parent.width - parent.spacing) / 2
                         height: parent.height
-                        text: root.companion.voiceTrainerBusy
-                            ? "正在配置训练环境…" : root.companion.voiceTrainerFailed
-                                ? qsTr("重试启动训练器") : "打开 LoRA 训练器"
+                        text: "2. 生成训练集（1A/1B/1C）"
                         enabled: !root.companion.voiceTrainerBusy
                             && root.companion.officialVoiceReady
-                        onClicked: root.companion.launchVoiceTrainer()
+                        onClicked: root.companion.startVoiceTraining(
+                            "format", root.trainerSovitsBatch, root.trainerSovitsEpochs,
+                            root.trainerLoraRank, root.trainerSaveEvery, root.trainerGptBatch,
+                            root.trainerGptEpochs, root.trainerGptSaveEvery,
+                            root.trainerGradCheckpoint, root.trainerLowVram)
+                    }
+                }
+
+                Grid {
+                    width: parent.width
+                    columns: 2
+                    columnSpacing: Theme.space12
+                    rowSpacing: Theme.space8
+
+                    Column {
+                        width: (trainingCard.width - Theme.space12) / 2
+                        spacing: 4
+                        Text { text: "SoVITS batch"; color: Theme.muted; font.pixelSize: Theme.metaSize }
+                        PaperNumber {
+                            width: parent.width
+                            from: 1; to: 8
+                            value: root.trainerSovitsBatch
+                            accessibleLabel: qsTr("SoVITS batch size")
+                            onValueModified: root.trainerSovitsBatch = value
+                        }
+                    }
+                    Column {
+                        width: (trainingCard.width - Theme.space12) / 2
+                        spacing: 4
+                        Text { text: "SoVITS 训练轮数（4 GB 建议 1–2）"; color: Theme.muted; font.pixelSize: Theme.metaSize }
+                        PaperNumber {
+                            width: parent.width
+                            from: 1; to: 50
+                            value: root.trainerSovitsEpochs
+                            accessibleLabel: qsTr("SoVITS 训练轮数")
+                            onValueModified: root.trainerSovitsEpochs = value
+                        }
+                    }
+                    Column {
+                        width: (trainingCard.width - Theme.space12) / 2
+                        spacing: 4
+                        Text { text: "LoRA 秩（4 GB 建议 16）"; color: Theme.muted; font.pixelSize: Theme.metaSize }
+                        PaperChoice {
+                            width: parent.width
+                            model: ["16", "32", "64", "128"]
+                            currentIndex: [16, 32, 64, 128].indexOf(root.trainerLoraRank)
+                            accessibleLabel: qsTr("LoRA 秩")
+                            onActivated: root.trainerLoraRank = [16, 32, 64, 128][index]
+                        }
+                    }
+                    Column {
+                        width: (trainingCard.width - Theme.space12) / 2
+                        spacing: 4
+                        Text { text: "保存频率（每 N 轮保存权重）"; color: Theme.muted; font.pixelSize: Theme.metaSize }
+                        PaperNumber {
+                            width: parent.width
+                            from: 1; to: 50
+                            value: root.trainerSaveEvery
+                            accessibleLabel: qsTr("SoVITS 权重保存频率")
+                            onValueModified: root.trainerSaveEvery = value
+                        }
+                    }
+                    Column {
+                        width: (trainingCard.width - Theme.space12) / 2
+                        spacing: 4
+                        Text { text: "GPT batch"; color: Theme.muted; font.pixelSize: Theme.metaSize }
+                        PaperNumber {
+                            width: parent.width
+                            from: 1; to: 8
+                            value: root.trainerGptBatch
+                            accessibleLabel: qsTr("GPT batch size")
+                            onValueModified: root.trainerGptBatch = value
+                        }
+                    }
+                    Column {
+                        width: (trainingCard.width - Theme.space12) / 2
+                        spacing: 4
+                        Text { text: "GPT 训练轮数（4 GB 建议 5–8）"; color: Theme.muted; font.pixelSize: Theme.metaSize }
+                        PaperNumber {
+                            width: parent.width
+                            from: 1; to: 50
+                            value: root.trainerGptEpochs
+                            accessibleLabel: qsTr("GPT 训练轮数")
+                            onValueModified: root.trainerGptEpochs = value
+                        }
+                    }
+                    Column {
+                        width: (trainingCard.width - Theme.space12) / 2
+                        spacing: 4
+                        Text { text: "GPT 保存频率"; color: Theme.muted; font.pixelSize: Theme.metaSize }
+                        PaperNumber {
+                            width: parent.width
+                            from: 1; to: 50
+                            value: root.trainerGptSaveEvery
+                            accessibleLabel: qsTr("GPT 权重保存频率")
+                            onValueModified: root.trainerGptSaveEvery = value
+                        }
+                    }
+                }
+
+                Row {
+                    width: parent.width
+                    height: 36
+                    spacing: Theme.space8
+
+                    PaperButton {
+                        width: (parent.width - parent.spacing) / 2
+                        height: parent.height
+                        primary: true
+                        text: "3. 开始 SoVITS v3 LoRA 训练"
+                        enabled: !root.companion.voiceTrainerBusy
+                            && root.companion.officialVoiceReady
+                        onClicked: root.companion.startVoiceTraining(
+                            "sovits", root.trainerSovitsBatch, root.trainerSovitsEpochs,
+                            root.trainerLoraRank, root.trainerSaveEvery, root.trainerGptBatch,
+                            root.trainerGptEpochs, root.trainerGptSaveEvery,
+                            root.trainerGradCheckpoint, root.trainerLowVram)
+                    }
+
+                    PaperButton {
+                        width: (parent.width - parent.spacing) / 2
+                        height: parent.height
+                        primary: true
+                        text: "4. 开始 GPT 训练"
+                        enabled: !root.companion.voiceTrainerBusy
+                            && root.companion.officialVoiceReady
+                        onClicked: root.companion.startVoiceTraining(
+                            "gpt", root.trainerSovitsBatch, root.trainerSovitsEpochs,
+                            root.trainerLoraRank, root.trainerSaveEvery, root.trainerGptBatch,
+                            root.trainerGptEpochs, root.trainerGptSaveEvery,
+                            root.trainerGradCheckpoint, root.trainerLowVram)
+                    }
+                }
+
+                Row {
+                    width: parent.width
+                    height: 36
+                    spacing: Theme.space8
+
+                    PaperButton {
+                        width: parent.width - cancelTraining.width - parent.spacing
+                        height: parent.height
+                        text: "一键全流程（使用当前显存方案：准备 → 格式化 → SoVITS → GPT）"
+                        enabled: !root.companion.voiceTrainerBusy
+                            && root.companion.officialVoiceReady
+                        onClicked: root.companion.startVoiceTraining(
+                            "all", root.trainerSovitsBatch, root.trainerSovitsEpochs,
+                            root.trainerLoraRank, root.trainerSaveEvery, root.trainerGptBatch,
+                            root.trainerGptEpochs, root.trainerGptSaveEvery,
+                            root.trainerGradCheckpoint, root.trainerLowVram)
+                    }
+
+                    PaperButton {
+                        id: cancelTraining
+                        width: 118
+                        height: parent.height
+                        text: "取消并保留检查点"
+                        visible: root.companion.voiceTrainerBusy
+                            && (root.companion.voiceTrainerMode === "prepare"
+                                || root.companion.voiceTrainerMode === "format"
+                                || root.companion.voiceTrainerMode === "sovits"
+                                || root.companion.voiceTrainerMode === "gpt"
+                                || root.companion.voiceTrainerMode === "all"
+                                || root.companion.voiceTrainerMode === "training")
+                        enabled: visible
+                        onClicked: root.companion.cancelVoiceTraining()
+                    }
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: 150
+                    visible: root.companion.voiceTrainerLog.length > 0
+                    radius: Theme.radiusSmall
+                    color: Theme.hover
+                    border.color: Theme.edge
+
+                    ScrollView {
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        clip: true
+                        ScrollBar.vertical: PaperScrollBar {}
+                        TextArea {
+                            readOnly: true
+                            selectByMouse: true
+                            text: root.companion.voiceTrainerLog
+                            textFormat: TextEdit.PlainText
+                            wrapMode: TextEdit.Wrap
+                            color: Theme.ink
+                            font.pixelSize: Theme.metaSize
+                            font.family: "Cascadia Mono, Consolas, monospace"
+                            background: null
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: 1
+                    color: Theme.edge
+                }
+
+                Text {
+                    text: "训练权重与试听"
+                    color: Theme.ink
+                    font.pixelSize: Theme.bodySize
+                    font.weight: Font.DemiBold
+                }
+
+                Text {
+                    width: parent.width
+                    text: root.companion.voiceActiveWeights
+                    textFormat: Text.PlainText
+                    color: Theme.muted
+                    font.pixelSize: Theme.metaSize
+                    wrapMode: Text.Wrap
+                }
+
+                Row {
+                    width: parent.width
+                    spacing: Theme.space8
+                    height: Math.max(gptWeightColumn.height, sovitsWeightColumn.height)
+
+                    Column {
+                        id: gptWeightColumn
+                        width: (parent.width - parent.spacing) / 2
+                        spacing: 4
+                        Text { text: "GPT 权重（GPT_weights_v3）"; color: Theme.muted; font.pixelSize: Theme.metaSize }
+                        PaperChoice {
+                            id: gptWeightChoice
+                            width: parent.width
+                            model: root.companion.voiceGptWeights
+                            currentIndex: count > 0 ? 0 : -1
+                            accessibleLabel: qsTr("选择 GPT 训练权重")
+                        }
+                    }
+
+                    Column {
+                        id: sovitsWeightColumn
+                        width: (parent.width - parent.spacing) / 2
+                        spacing: 4
+                        Text { text: "SoVITS 权重（SoVITS_weights_v3）"; color: Theme.muted; font.pixelSize: Theme.metaSize }
+                        PaperChoice {
+                            id: sovitsWeightChoice
+                            width: parent.width
+                            model: root.companion.voiceSovitsWeights
+                            currentIndex: count > 0 ? 0 : -1
+                            accessibleLabel: qsTr("选择 SoVITS 训练权重")
+                        }
+                    }
+                }
+
+                Row {
+                    width: parent.width
+                    height: 36
+                    spacing: Theme.space8
+
+                    PaperButton {
+                        width: (parent.width - parent.spacing) / 2
+                        height: parent.height
+                        primary: true
+                        text: "应用所选权重并重启服务"
+                        enabled: !root.companion.voiceTrainerBusy
+                            && gptWeightChoice.count > 0 && sovitsWeightChoice.count > 0
+                        onClicked: root.companion.applyVoiceWeights(
+                            gptWeightChoice.currentText, sovitsWeightChoice.currentText)
+                    }
+
+                    PaperButton {
+                        width: (parent.width - parent.spacing) / 2
+                        height: parent.height
+                        text: "切回零样本底模"
+                        enabled: !root.companion.voiceTrainerBusy
+                        onClicked: root.companion.restoreZeroShotService()
+                    }
+                }
+
+                Row {
+                    width: parent.width
+                    spacing: Theme.space8
+
+                    PaperButton {
+                        width: (parent.width - parent.spacing) / 2
+                        text: "刷新权重列表"
+                        enabled: !root.companion.voiceTrainerBusy
+                        onClicked: root.companion.reloadVoiceWeights()
+                    }
+
+                    PaperButton {
+                        width: (parent.width - parent.spacing) / 2
+                        text: root.companion.voiceSpeaking ? "正在试听…" : "试听当前音色"
+                        enabled: !root.companion.voiceTrainerBusy
+                            && root.companion.voiceRuntimeReady
+                            && !root.companion.voiceSpeaking
+                        onClicked: root.companion.speakText(
+                            "你好，我是" + root.companion.characterName + "。这是当前角色音色的试听。")
                     }
                 }
             }

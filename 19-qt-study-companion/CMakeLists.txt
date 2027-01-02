@@ -183,6 +183,7 @@ qt_add_qml_module(StudyCompanion
         PaperIcon.qml
         PaperChoice.qml
         PaperCheck.qml
+        PaperNumber.qml
         PaperTabs.qml
         PaperTab.qml
         PaperScrollBar.qml
@@ -270,17 +271,25 @@ if(cppIdeDefault AND NOT STUDY_COMPANION_PMX_RUNTIME)
 endif()
 set(voiceTools build_voice_runtime.ps1 build_voice_runtime.bat voice_runtime.py
     prepare_official_voice_dataset.py prepare_zero_shot_voice.py
-    prepare_voice_training.py setup_gpt_sovits_training.ps1)
+    prepare_voice_training.py setup_gpt_sovits_training.ps1
+    gpt_sovits_training_studio.py)
 list(TRANSFORM voiceTools PREPEND "${CMAKE_CURRENT_LIST_DIR}/tools/")
 add_custom_target(StudyCompanionVoiceTools
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:StudyCompanion>/voice-tools"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${voiceTools}
         "$<TARGET_FILE_DIR:StudyCompanion>/voice-tools"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory
+        "$<TARGET_FILE_DIR:StudyCompanion>/voice-tools/gpt_sovits_v3_compat"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory
+        "${CMAKE_CURRENT_LIST_DIR}/tools/gpt_sovits_v3_compat"
+        "$<TARGET_FILE_DIR:StudyCompanion>/voice-tools/gpt_sovits_v3_compat"
     COMMENT "Deploying the local voice runtime builder"
     VERBATIM
 )
 add_dependencies(StudyCompanion StudyCompanionVoiceTools)
 install(FILES ${voiceTools} DESTINATION "${CMAKE_INSTALL_BINDIR}/voice-tools")
+install(DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/tools/gpt_sovits_v3_compat/"
+    DESTINATION "${CMAKE_INSTALL_BINDIR}/voice-tools/gpt_sovits_v3_compat")
 install(FILES "${CMAKE_CURRENT_LIST_DIR}/tools/voice_runtime.py"
     DESTINATION "${CMAKE_INSTALL_BINDIR}/voice-runtime")
 

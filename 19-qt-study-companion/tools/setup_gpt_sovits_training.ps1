@@ -4,8 +4,27 @@
     [string]$CharacterId,
     [string]$VoiceIndex,
     [string]$TrainerDirectory,
-    [ValidateSet('Training', 'Service')]
+    [ValidateSet('Training', 'Service', 'StopService', 'PrepareData', 'FormatDataset',
+        'TrainSoVITS', 'TrainGPT', 'TrainAll', 'ApplyWeights', 'RestoreZeroShot')]
     [string]$Mode = 'Training',
+    [ValidateRange(1, 8)]
+    [int]$SovitsBatch = 1,
+    [ValidateRange(1, 50)]
+    [int]$SovitsEpochs = 2,
+    [ValidateSet(16, 32, 64, 128)]
+    [int]$LoraRank = 16,
+    [ValidateRange(1, 50)]
+    [int]$SaveEvery = 1,
+    [ValidateRange(1, 8)]
+    [int]$GptBatch = 1,
+    [ValidateRange(1, 50)]
+    [int]$GptEpochs = 6,
+    [ValidateRange(1, 50)]
+    [int]$GptSaveEvery = 1,
+    [switch]$GradientCheckpoint,
+    [switch]$LowVram,
+    [string]$GptWeight,
+    [string]$SovitsWeight,
     [ValidateRange(1, 65535)]
     [int]$Port = 9880,
     [ValidateRange(10, 900)]
@@ -22,7 +41,41 @@ function Write-TrainerStage([int]$Progress, [string]$Message) {
     Write-Output "STUDY_VOICE $event"
 }
 
-Write-TrainerStage 5 '正在检查 GPT-SoVITS 组件、角色音频和磁盘空间…'
+function Test-LocalTcpPort([int]$Port) {
+    $client = [System.Net.Sockets.TcpClient]::new()
+    try {
+        $pending = $client.BeginConnect('127.0.0.1', $Port, $null, $null)
+        if (-not $pending.AsyncWaitHandle.WaitOne(350)) {
+            return $false
+        }
+        $client.EndConnect($pending)
+        return $true
+    } catch {
+        return $false
+    } finally {
+        $client.Dispose()
+    }
+}
+
+function Test-GptSoVitsApi([int]$Port) {
+    try {
+        $response = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 `
+            -Uri "http://127.0.0.1:$Port/openapi.json"
+        return $response.StatusCode -eq 200 -and $response.Content -match '"/tts"'
+    } catch {
+        return $false
+    }
+}
+
+if ($Mode -eq 'StopService') {
+    Write-TrainerStage 20 '正在检查本机零样本语音服务…'
+} elseif ($Mode -in @('TrainSoVITS', 'TrainGPT', 'TrainAll')) {
+    Write-TrainerStage 5 '正在准备本机 GPT-SoVITS v3 训练环境…'
+} elseif ($Mode -eq 'ApplyWeights' -or $Mode -eq 'RestoreZeroShot') {
+    Write-TrainerStage 5 '正在准备切换角色语音权重…'
+} else {
+    Write-TrainerStage 5 '正在检查 GPT-SoVITS 组件、角色音频和磁盘空间…'
+}
 
 if ([string]::IsNullOrWhiteSpace($ApplicationDirectory)) {
     $scriptParent = [System.IO.Directory]::GetParent($PSScriptRoot).FullName
@@ -67,6 +120,92 @@ if ([string]::IsNullOrWhiteSpace($TrainerDirectory)) {
     }
 }
 $TrainerDirectory = [System.IO.Path]::GetFullPath($TrainerDirectory)
+
+function Stop-StudyVoiceService {
+    param(
+        [int]$CheckProgress = 40,
+        [int]$StopProgress = 60,
+        [int]$DoneProgress = 100,
+        [switch]$QuietWhenMissing
+    )
+    $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+    $listeningPids = @($listeners |
+        Select-Object -ExpandProperty OwningProcess -Unique |
+        Where-Object { $_ -gt 0 })
+    if ($listeningPids.Count -eq 0) {
+        if (-not $QuietWhenMissing) {
+            Write-TrainerStage $DoneProgress '零样本语音服务当前没有运行。'
+        }
+        return
+    }
+
+    Write-TrainerStage $CheckProgress "正在核对监听 $Port 端口的服务进程…"
+    $runtimeCandidates = @(
+        (Join-Path $TrainerDirectory 'runtime/python.exe'),
+        (Join-Path $TrainerDirectory 'python.exe'),
+        (Join-Path $TrainerDirectory 'venv/Scripts/python.exe')
+    ) | ForEach-Object { [System.IO.Path]::GetFullPath($_) }
+    $ownedPids = @()
+    $foreignPids = @()
+    foreach ($servicePid in $listeningPids) {
+        $service = Get-CimInstance Win32_Process -Filter "ProcessId = $servicePid" -ErrorAction SilentlyContinue
+        $owned = $false
+        if ($null -ne $service -and -not [string]::IsNullOrWhiteSpace($service.ExecutablePath)) {
+            $serviceExecutable = [System.IO.Path]::GetFullPath($service.ExecutablePath)
+            $isRuntime = $false
+            foreach ($candidate in $runtimeCandidates) {
+                if ([string]::Equals($serviceExecutable, $candidate,
+                        [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $isRuntime = $true
+                    break
+                }
+            }
+            $isApi = $null -ne $service.CommandLine -and
+                $service.CommandLine.IndexOf('api_v2.py', [System.StringComparison]::OrdinalIgnoreCase) -ge 0
+            $owned = $isRuntime -and $isApi
+        }
+        if ($owned) {
+            $ownedPids += $servicePid
+        } else {
+            $foreignPids += $servicePid
+        }
+    }
+    if ($foreignPids.Count -gt 0) {
+        throw "端口 $Port 被其他程序占用（进程 $($foreignPids -join '、')），它不是桌宠启动的 GPT-SoVITS 服务，未执行终止。"
+    }
+    if ($ownedPids.Count -eq 0) {
+        if (-not $QuietWhenMissing) {
+            Write-TrainerStage $DoneProgress '零样本语音服务当前没有运行。'
+        }
+        return
+    }
+
+    Write-TrainerStage $StopProgress '正在停止零样本语音服务并释放显存…'
+    foreach ($ownedPid in $ownedPids) {
+        Stop-Process -Id $ownedPid -Force -ErrorAction Stop
+    }
+    $deadline = (Get-Date).AddSeconds(15)
+    while ((Get-Date) -lt $deadline) {
+        $alive = @($ownedPids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+        $stillListening = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
+            Where-Object { $ownedPids -contains $_.OwningProcess })
+        if ($alive.Count -eq 0 -and $stillListening.Count -eq 0) {
+            break
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    $remaining = @($ownedPids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+    if ($remaining.Count -gt 0) {
+        throw "零样本语音服务进程没有退出：$($remaining -join '、')。"
+    }
+    Write-TrainerStage $DoneProgress '零样本语音服务已停止，显存已释放。'
+}
+
+if ($Mode -eq 'StopService') {
+    Stop-StudyVoiceService
+    exit 0
+}
+
 $trainerParent = Split-Path -Parent $TrainerDirectory
 $legacyTrainer = Join-Path $ApplicationDirectory 'gpt-sovits'
 if (-not (Test-Path -LiteralPath $TrainerDirectory) -and
@@ -243,6 +382,94 @@ if (-not (Test-Path -LiteralPath $webuiScript -PathType Leaf)) {
     }
 }
 
+if ($Mode -ne 'Training') {
+    $studioPython = @(
+        (Join-Path $TrainerDirectory 'runtime/python.exe'),
+        (Join-Path $TrainerDirectory 'python.exe'),
+        (Join-Path $TrainerDirectory 'venv/Scripts/python.exe')
+    ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    $studioScript = Join-Path $ApplicationDirectory 'voice-tools/gpt_sovits_training_studio.py'
+    if ($null -eq $studioPython) {
+        throw 'GPT-SoVITS 整合包缺少可运行训练工作室的 Python 环境。'
+    }
+    if (-not (Test-Path -LiteralPath $studioScript -PathType Leaf)) {
+        throw '应用缺少 GPT-SoVITS 训练工作室脚本，请重新安装完整版本。'
+    }
+    $env:PYTHONIOENCODING = 'utf-8'
+    & $studioPython $studioScript --trainer-dir $TrainerDirectory --character $CharacterId `
+        --action ensure-inference
+    if ($LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+    }
+
+    $studioActions = @{
+        'PrepareData' = 'prepare'
+        'FormatDataset' = 'format'
+        'TrainSoVITS' = 'sovits'
+        'TrainGPT' = 'gpt'
+        'TrainAll' = 'all'
+    }
+    if ($studioActions.ContainsKey($Mode)) {
+        if ($Mode -ne 'PrepareData') {
+            Stop-StudyVoiceService -CheckProgress 3 -StopProgress 4 -DoneProgress 6 `
+                -QuietWhenMissing
+        }
+        $studioArguments = @(
+            '--trainer-dir', $TrainerDirectory,
+            '--character', $CharacterId,
+            '--action', $studioActions[$Mode],
+            '--batch-size', "$SovitsBatch",
+            '--epochs', "$SovitsEpochs",
+            '--lora-rank', "$LoraRank",
+            '--save-every', "$SaveEvery",
+            '--gpt-batch-size', "$GptBatch",
+            '--gpt-epochs', "$GptEpochs",
+            '--gpt-save-every', "$GptSaveEvery"
+        )
+        if ($GradientCheckpoint) {
+            $studioArguments += '--grad-checkpoint'
+        }
+        if ($LowVram) {
+            $studioArguments += '--low-vram'
+        }
+        & $studioPython $studioScript @studioArguments
+        if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+        }
+        exit 0
+    }
+
+    if ($Mode -eq 'ApplyWeights' -or $Mode -eq 'RestoreZeroShot') {
+        Stop-StudyVoiceService -CheckProgress 10 -StopProgress 20 -DoneProgress 30 `
+            -QuietWhenMissing
+        $weightArguments = @(
+            '--trainer-dir', $TrainerDirectory,
+            '--character', $CharacterId,
+            '--action', 'apply-weights'
+        )
+        if ($Mode -eq 'ApplyWeights') {
+            if ([string]::IsNullOrWhiteSpace($GptWeight) -or
+                [string]::IsNullOrWhiteSpace($SovitsWeight)) {
+                throw '请同时选择 GPT 与 SoVITS 权重。'
+            }
+            $weightArguments += @(
+                '--weight-mode', 'v3',
+                '--gpt-weight', $GptWeight,
+                '--sovits-weight', $SovitsWeight
+            )
+        } else {
+            $weightArguments += @('--weight-mode', 'zero-shot')
+        }
+        & $studioPython $studioScript @weightArguments
+        if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+        }
+        if (-not (Test-LocalTcpPort $Port)) {
+            Write-TrainerStage 70 '权重配置已写入，正在重启本机语音服务…'
+        }
+    }
+}
+
 if ($Mode -eq 'Training') {
     $datasetDirectory = Join-Path $trainerDirectory "GPT_SoVITS/dataset/StudyCompanion/$CharacterId"
     Write-TrainerStage 72 "正在准备 $CharacterId 的本机训练数据…"
@@ -292,31 +519,6 @@ if ($Mode -eq 'Training') {
     return
 }
 
-function Test-LocalTcpPort([int]$Port) {
-    $client = [System.Net.Sockets.TcpClient]::new()
-    try {
-        $pending = $client.BeginConnect('127.0.0.1', $Port, $null, $null)
-        if (-not $pending.AsyncWaitHandle.WaitOne(350)) {
-            return $false
-        }
-        $client.EndConnect($pending)
-        return $true
-    } catch {
-        return $false
-    } finally {
-        $client.Dispose()
-    }
-}
-
-function Test-GptSoVitsApi([int]$Port) {
-    try {
-        $response = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 `
-            -Uri "http://127.0.0.1:$Port/openapi.json"
-        return $response.StatusCode -eq 200 -and $response.Content -match '"/tts"'
-    } catch {
-        return $false
-    }
-}
 
 if (Test-LocalTcpPort $Port) {
     if (Test-GptSoVitsApi $Port) {

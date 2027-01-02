@@ -1,0 +1,30 @@
+Third-party source notice
+========================
+
+Directory: tools/gpt_sovits_v3_compat
+
+These files are copied from the open-source project RVC-Boss/GPT-SoVITS
+(https://github.com/RVC-Boss/GPT-SoVITS), commit
+7394dc7b0c9e5012b614f8d7b48404a1d6c5ad38, and are distributed under the
+same license as that upstream project (MIT License; see the upstream
+repository's LICENSE file).
+
+Files included:
+  api_v2.py
+  GPT_SoVITS/TTS_infer_pack/TTS.py
+  GPT_SoVITS/TTS_infer_pack/TextPreprocessor.py
+  GPT_SoVITS/BigVGAN/bigvgan.py
+  GPT_SoVITS/BigVGAN/meldataset.py
+  GPT_SoVITS/BigVGAN/utils0.py
+  GPT_SoVITS/BigVGAN/alias_free_activation/torch/act.py
+  GPT_SoVITS/BigVGAN/alias_free_activation/torch/resample.py
+  tools/audio_sr.py
+
+Local modification:
+  GPT_SoVITS/TTS_infer_pack/TTS.py reads the model version from the
+  "custom" section of tts_infer.yaml before falling back to the top-level
+  key, so the v3 weights written by Study Companion are loaded as v3.
+
+These files are only installed into the GPT-SoVITS runtime directory that
+the user's own copy of the integrated package provides. Study Companion
+does not redistribute the GPT-SoVITS models or runtime.

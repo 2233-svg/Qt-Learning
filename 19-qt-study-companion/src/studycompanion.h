@@ -160,6 +160,12 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString voiceTrainerHardware READ voiceTrainerHardware NOTIFY voiceTrainerChanged)
     Q_PROPERTY(bool voiceTrainerFailed READ voiceTrainerFailed NOTIFY voiceTrainerChanged)
     Q_PROPERTY(bool voiceSetupService READ voiceSetupService NOTIFY voiceTrainerChanged)
+    Q_PROPERTY(bool voiceServiceStopping READ voiceServiceStopping NOTIFY voiceTrainerChanged)
+    Q_PROPERTY(QString voiceTrainerMode READ voiceTrainerMode NOTIFY voiceTrainerChanged)
+    Q_PROPERTY(QString voiceTrainerLog READ voiceTrainerLog NOTIFY voiceTrainerChanged)
+    Q_PROPERTY(QStringList voiceGptWeights READ voiceGptWeights NOTIFY voiceTrainerChanged)
+    Q_PROPERTY(QStringList voiceSovitsWeights READ voiceSovitsWeights NOTIFY voiceTrainerChanged)
+    Q_PROPERTY(QString voiceActiveWeights READ voiceActiveWeights NOTIFY voiceTrainerChanged)
     Q_PROPERTY(bool agentBusy READ agentBusy NOTIFY agentChanged)
     Q_PROPERTY(QString agentStatus READ agentStatus NOTIFY agentChanged)
     Q_PROPERTY(QVariantList agentEvents READ agentEvents NOTIFY agentChanged)
@@ -311,6 +317,12 @@ public:
     QString voiceTrainerHardware() const { return m_voiceTrainerHardware; }
     bool voiceTrainerFailed() const { return m_voiceTrainerFailed; }
     bool voiceSetupService() const;
+    bool voiceServiceStopping() const { return m_voiceServiceStopping; }
+    QString voiceTrainerMode() const { return m_voiceSetupMode; }
+    QString voiceTrainerLog() const { return m_voiceTrainerLog; }
+    QStringList voiceGptWeights() const { return m_voiceGptWeights; }
+    QStringList voiceSovitsWeights() const { return m_voiceSovitsWeights; }
+    QString voiceActiveWeights() const { return m_voiceActiveWeights; }
     bool agentBusy() const;
     QString agentStatus() const;
     QVariantList agentEvents() const;
@@ -573,8 +585,17 @@ public:
     Q_INVOKABLE void prepareZeroShotVoice();
     Q_INVOKABLE void replaceZeroShotVoice();
     Q_INVOKABLE bool startZeroShotService();
+    Q_INVOKABLE bool stopZeroShotService();
     Q_INVOKABLE void prepareCharacterVoiceTraining();
     Q_INVOKABLE bool launchVoiceTrainer();
+    Q_INVOKABLE bool startVoiceTraining(const QString &action, int sovitsBatch,
+                                        int sovitsEpochs, int loraRank, int saveEvery,
+                                        int gptBatch, int gptEpochs, int gptSaveEvery,
+                                        bool gradientCheckpoint, bool lowVram);
+    Q_INVOKABLE bool cancelVoiceTraining();
+    Q_INVOKABLE bool applyVoiceWeights(const QString &gptWeight, const QString &sovitsWeight);
+    Q_INVOKABLE bool restoreZeroShotService();
+    Q_INVOKABLE void reloadVoiceWeights();
     Q_INVOKABLE void cancelAgentTask();
     Q_INVOKABLE void decideAgentApproval(bool approved);
     Q_INVOKABLE void startFocus(const QString &goal, int minutes);
@@ -772,7 +793,9 @@ private:
     QString officialVoiceModelPath() const;
     void refreshOfficialVoice();
     void startZeroShotVoicePreparation(bool replaceExisting, bool announceInChat);
-    bool launchVoiceSetup(bool serviceMode);
+    bool launchVoiceSetup(bool serviceMode, bool stopService = false);
+    bool beginVoiceTrainerProcess(const QString &mode, const QStringList &extraArguments);
+    void updateVoiceWeightOptions();
 
     QSettings m_settings;
     KnowledgeStore m_knowledge;
@@ -979,11 +1002,18 @@ private:
     bool m_voiceStopping = false;
     QString m_voiceTrainerStatus;
     QString m_voiceTrainerHardware;
+    QString m_voiceTrainerLog;
+    QString m_voiceTrainerDiagnostic;
     QString m_voiceSetupMode;
+    QStringList m_voiceGptWeights;
+    QStringList m_voiceSovitsWeights;
+    QString m_voiceActiveWeights;
     QByteArray m_voiceTrainerBuffer;
     QString m_voiceTrainerError;
     int m_voiceTrainerProgress = 0;
     bool m_voiceTrainerFailed = false;
+    bool m_voiceServiceStopping = false;
+    bool m_voiceTrainingCanceled = false;
     QString m_zeroShotVoiceStatus;
     QString m_zeroShotVoiceState = QStringLiteral("neutral");
     QString m_zeroShotVoiceCharacterId;

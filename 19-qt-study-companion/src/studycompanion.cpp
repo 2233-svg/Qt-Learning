@@ -402,6 +402,7 @@ StudyCompanion::StudyCompanion(QObject *parent, StartupStageCallback startupStag
             m_customAvatarRig = QUrl::fromLocalFile(legacyRig);
     }
     m_characterId = selectedCharacter();
+    updateVoiceWeightOptions();
     reportStartupStage(79, tr("正在初始化本机工具"));
     connect(&m_avatarImporter, &AvatarImporter::busyChanged, this, &StudyCompanion::importingAvatarChanged);
     connect(&m_avatarImporter, &AvatarImporter::failed, this, &StudyCompanion::avatarImportFailed);
@@ -581,27 +582,65 @@ StudyCompanion::StudyCompanion(QObject *parent, StartupStageCallback startupStag
     connect(&m_voiceTrainerProcess, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus status) {
         handleVoiceTrainerOutput();
         const QString tail = sanitizeForDisplay(QString::fromUtf8(m_voiceTrainerProcess.readAllStandardError()));
-        if (!tail.isEmpty())
+        if (!tail.isEmpty()) {
             m_voiceTrainerError += u'\n' + tail;
-        m_voiceTrainerFailed = exitCode != 0 || status != QProcess::NormalExit;
-        if (!m_voiceTrainerFailed) {
+            m_voiceTrainerLog = (m_voiceTrainerLog + u'\n' + tail).right(20000);
+        }
+        const bool stoppingService = m_voiceServiceStopping;
+        const bool canceled = m_voiceTrainingCanceled;
+        m_voiceServiceStopping = false;
+        m_voiceTrainingCanceled = false;
+        m_voiceTrainerFailed = !canceled && (exitCode != 0 || status != QProcess::NormalExit);
+        if (canceled) {
+            m_voiceTrainerStatus = tr("已取消当前训练，已生成的检查点和权重会保留。");
+        } else if (!m_voiceTrainerFailed) {
             m_voiceTrainerProgress = 100;
-            m_voiceTrainerStatus = m_voiceSetupMode == QStringLiteral("service")
-                ? tr("本机零样本服务已启动，现在可让桌宠用角色音色朗读新句子。")
-                : tr("训练器已启动。模型格式化与训练进度可在 GPT-SoVITS WebUI 查看。");
+            if (stoppingService) {
+                m_voiceTrainerStatus = m_voiceTrainerStatus.contains(QStringLiteral("没有运行"))
+                    ? m_voiceTrainerStatus
+                    : tr("零样本语音服务已停止，显存已释放。");
+            } else if (m_voiceSetupMode == QStringLiteral("prepare")) {
+                m_voiceTrainerStatus = tr("训练用 WAV 与 dataset.list 已准备完成。");
+            } else if (m_voiceSetupMode == QStringLiteral("format")) {
+                m_voiceTrainerStatus = tr("训练集格式化完成：文本、HuBERT 与语义 Token 已就绪。");
+            } else if (m_voiceSetupMode == QStringLiteral("sovits")) {
+                m_voiceTrainerStatus = tr("SoVITS v3 LoRA 训练完成，可在下方选择新权重并切换试听。");
+            } else if (m_voiceSetupMode == QStringLiteral("gpt")) {
+                m_voiceTrainerStatus = tr("GPT 训练完成，可在下方选择新权重并切换试听。");
+            } else if (m_voiceSetupMode == QStringLiteral("all")) {
+                m_voiceTrainerStatus = tr("GPT-SoVITS v3 全流程完成：数据集、SoVITS LoRA 与 GPT 权重均已生成。");
+            } else if (m_voiceSetupMode == QStringLiteral("weights")) {
+                m_voiceTrainerStatus = tr("已切换到所选 v3 训练权重并重启语音服务，可点击试听。");
+            } else if (m_voiceSetupMode == QStringLiteral("restore")) {
+                m_voiceTrainerStatus = tr("已切回零样本底模并重启语音服务，可点击试听。");
+            } else {
+                m_voiceTrainerStatus = m_voiceSetupMode == QStringLiteral("service")
+                    ? tr("本机零样本服务已启动，现在可让桌宠用角色音色朗读新句子。")
+                    : tr("训练器已启动。模型格式化与训练进度可在 GPT-SoVITS WebUI 查看。");
+            }
         } else {
             const auto error = m_voiceTrainerError.trimmed().section(u'\n', 0, 1).left(260);
-            const auto action = m_voiceSetupMode == QStringLiteral("service")
-                ? tr("零样本服务准备失败") : tr("GPT-SoVITS 准备失败");
+            const auto action = stoppingService
+                ? tr("零样本服务停止失败")
+                : m_voiceSetupMode == QStringLiteral("service") || m_voiceSetupMode == QStringLiteral("weights")
+                        || m_voiceSetupMode == QStringLiteral("restore")
+                    ? tr("语音服务准备失败") : tr("GPT-SoVITS 训练失败");
+            const QString detail = !error.isEmpty() ? error
+                : !m_voiceTrainerDiagnostic.isEmpty() ? m_voiceTrainerDiagnostic.left(320)
+                                                      : m_voiceTrainerStatus;
             m_voiceTrainerStatus = error.isEmpty()
-                ? tr("%1，退出码 %2。").arg(action).arg(exitCode)
-                : tr("%1：%2").arg(action, error);
+                ? (detail.isEmpty() ? tr("%1，退出码 %2。").arg(action).arg(exitCode)
+                                    : tr("%1：%2").arg(action, detail))
+                : tr("%1：%2").arg(action, detail);
         }
+        updateVoiceWeightOptions();
         emit voiceTrainerChanged();
     });
     connect(&m_voiceTrainerProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart)
             return;
+        m_voiceServiceStopping = false;
+        m_voiceTrainingCanceled = false;
         m_voiceTrainerFailed = true;
         m_voiceTrainerStatus =
             tr("无法启动本机 GPT-SoVITS 准备流程：%1").arg(m_voiceTrainerProcess.errorString());
@@ -770,12 +809,14 @@ void StudyCompanion::updateCharacter()
     setError({});
     setReplyFeedback(NoReply);
     refreshOfficialVoice();
+    updateVoiceWeightOptions();
     emit characterChanged();
     emit chatPinsChanged();
     emit chatBranchesChanged();
     emit settingsChanged();
     emit memoriesChanged();
     emit voiceChanged();
+    emit voiceTrainerChanged();
     if (!restoreConversation(next))
         greet();
 }
@@ -1429,11 +1470,27 @@ void StudyCompanion::handleVoiceTrainerOutput()
         if (!line.startsWith("STUDY_VOICE "))
             continue;
         const auto event = QJsonDocument::fromJson(line.sliced(12)).object();
+        const auto kind = event.value(QStringLiteral("kind")).toString();
+        if (kind == QStringLiteral("log")) {
+            const auto detail = sanitizeForDisplay(
+                event.value(QStringLiteral("message")).toString()).left(700);
+            if (!detail.isEmpty())
+                m_voiceTrainerLog = (m_voiceTrainerLog + detail + u'\n').right(20000);
+            continue;
+        }
+        if (kind == QStringLiteral("error")) {
+            m_voiceTrainerDiagnostic = sanitizeForDisplay(
+                event.value(QStringLiteral("message")).toString()).left(500);
+            continue;
+        }
         const auto text = sanitizeForDisplay(event.value(QStringLiteral("message")).toString()).left(240);
-        if (event.value(QStringLiteral("kind")).toString() == QStringLiteral("hardware")) {
+        if (kind == QStringLiteral("hardware")) {
             m_voiceTrainerHardware = text;
         } else if (event.contains(QStringLiteral("progress"))) {
-            m_voiceTrainerProgress = qBound(m_voiceTrainerProgress, event.value(QStringLiteral("progress")).toInt(), 100);
+            const int progress = event.value(QStringLiteral("progress")).toInt();
+            m_voiceTrainerProgress = event.value(QStringLiteral("reset")).toBool()
+                ? qBound(0, progress, 100)
+                : qBound(m_voiceTrainerProgress, progress, 100);
             m_voiceTrainerStatus = text;
         }
     }
@@ -2257,18 +2314,126 @@ bool StudyCompanion::startZeroShotService()
     return launchVoiceSetup(true);
 }
 
-bool StudyCompanion::launchVoiceSetup(bool serviceMode)
+bool StudyCompanion::stopZeroShotService()
+{
+    return launchVoiceSetup(true, true);
+}
+
+bool StudyCompanion::launchVoiceSetup(bool serviceMode, bool stopService)
+{
+    QStringList extraArguments;
+    if (serviceMode) {
+        extraArguments << QStringLiteral("-Mode")
+                       << (stopService ? QStringLiteral("StopService") : QStringLiteral("Service"));
+    } else {
+        extraArguments << QStringLiteral("-Mode") << QStringLiteral("Training")
+                       << QStringLiteral("-VoiceIndex") << officialVoiceIndexPath();
+    }
+    const QString mode = serviceMode ? QStringLiteral("service") : QStringLiteral("training");
+    return beginVoiceTrainerProcess(mode, extraArguments);
+}
+
+bool StudyCompanion::startVoiceTraining(const QString &action, int sovitsBatch,
+                                        int sovitsEpochs, int loraRank, int saveEvery,
+                                        int gptBatch, int gptEpochs, int gptSaveEvery,
+                                        bool gradientCheckpoint, bool lowVram)
+{
+    static const QHash<QString, QString> modes{
+        {QStringLiteral("prepare"), QStringLiteral("PrepareData")},
+        {QStringLiteral("format"), QStringLiteral("FormatDataset")},
+        {QStringLiteral("sovits"), QStringLiteral("TrainSoVITS")},
+        {QStringLiteral("gpt"), QStringLiteral("TrainGPT")},
+        {QStringLiteral("all"), QStringLiteral("TrainAll")}};
+    if (!modes.contains(action))
+        return false;
+    if (sovitsBatch < 1 || sovitsBatch > 8 || sovitsEpochs < 1 || sovitsEpochs > 50
+        || !QList<int>{16, 32, 64, 128}.contains(loraRank)
+        || saveEvery < 1 || saveEvery > 50 || gptBatch < 1 || gptBatch > 8
+        || gptEpochs < 1 || gptEpochs > 50 || gptSaveEvery < 1 || gptSaveEvery > 50) {
+        m_voiceTrainerFailed = true;
+        m_voiceTrainerStatus = tr("训练参数超出允许范围，请检查 batch、轮数、保存频率和 LoRA 秩。");
+        emit voiceTrainerChanged();
+        return false;
+    }
+    QStringList extraArguments{
+        QStringLiteral("-Mode"), modes.value(action),
+        QStringLiteral("-SovitsBatch"), QString::number(sovitsBatch),
+        QStringLiteral("-SovitsEpochs"), QString::number(sovitsEpochs),
+        QStringLiteral("-LoraRank"), QString::number(loraRank),
+        QStringLiteral("-SaveEvery"), QString::number(saveEvery),
+        QStringLiteral("-GptBatch"), QString::number(gptBatch),
+        QStringLiteral("-GptEpochs"), QString::number(gptEpochs),
+        QStringLiteral("-GptSaveEvery"), QString::number(gptSaveEvery)};
+    if (gradientCheckpoint)
+        extraArguments << QStringLiteral("-GradientCheckpoint");
+    if (lowVram)
+        extraArguments << QStringLiteral("-LowVram");
+    return beginVoiceTrainerProcess(action, extraArguments);
+}
+
+bool StudyCompanion::applyVoiceWeights(const QString &gptWeight, const QString &sovitsWeight)
+{
+    if (gptWeight.trimmed().isEmpty() || sovitsWeight.trimmed().isEmpty()
+        || gptWeight.contains(u'/') || gptWeight.contains(u'\\')
+        || sovitsWeight.contains(u'/') || sovitsWeight.contains(u'\\')) {
+        m_voiceTrainerFailed = true;
+        m_voiceTrainerStatus = tr("请选择有效的 GPT 与 SoVITS 权重文件。");
+        emit voiceTrainerChanged();
+        return false;
+    }
+    return beginVoiceTrainerProcess(
+        QStringLiteral("weights"),
+        {QStringLiteral("-Mode"), QStringLiteral("ApplyWeights"),
+         QStringLiteral("-GptWeight"), gptWeight.trimmed(),
+         QStringLiteral("-SovitsWeight"), sovitsWeight.trimmed()});
+}
+
+bool StudyCompanion::restoreZeroShotService()
+{
+    return beginVoiceTrainerProcess(
+        QStringLiteral("restore"),
+        {QStringLiteral("-Mode"), QStringLiteral("RestoreZeroShot")});
+}
+
+bool StudyCompanion::cancelVoiceTraining()
+{
+    if (!voiceTrainerBusy())
+        return false;
+    m_voiceTrainingCanceled = true;
+    m_voiceTrainerStatus = tr("正在取消当前训练并保留已有检查点…");
+    emit voiceTrainerChanged();
+    const qint64 processId = m_voiceTrainerProcess.processId();
+    if (processId > 0) {
+        QProcess::execute(QStringLiteral("taskkill.exe"),
+                          {QStringLiteral("/PID"), QString::number(processId),
+                           QStringLiteral("/T"), QStringLiteral("/F")});
+    }
+    if (m_voiceTrainerProcess.state() != QProcess::NotRunning) {
+        m_voiceTrainerProcess.terminate();
+        if (!m_voiceTrainerProcess.waitForFinished(1200))
+            m_voiceTrainerProcess.kill();
+    }
+    return true;
+}
+
+bool StudyCompanion::beginVoiceTrainerProcess(const QString &mode,
+                                              const QStringList &extraArguments)
 {
     if (voiceTrainerBusy())
         return false;
-    m_voiceSetupMode = serviceMode ? QStringLiteral("service") : QStringLiteral("training");
+    m_voiceSetupMode = mode;
+    m_voiceServiceStopping = false;
+    m_voiceTrainingCanceled = false;
     m_voiceTrainerProgress = 0;
     m_voiceTrainerFailed = false;
     m_voiceTrainerHardware.clear();
+    m_voiceTrainerLog.clear();
     m_voiceTrainerBuffer.clear();
     m_voiceTrainerError.clear();
+    m_voiceTrainerDiagnostic.clear();
     const QDir appDirectory(QCoreApplication::applicationDirPath());
     const QString script = appDirectory.filePath(QStringLiteral("voice-tools/setup_gpt_sovits_training.ps1"));
+    const QString studioScript = appDirectory.filePath(QStringLiteral("voice-tools/gpt_sovits_training_studio.py"));
     const QString powershell = QStandardPaths::findExecutable(QStringLiteral("powershell.exe"));
     const QString index = officialVoiceIndexPath();
     const QString dataDirectory = persistentDataDirectory();
@@ -2278,19 +2443,24 @@ bool StudyCompanion::launchVoiceSetup(bool serviceMode)
         emit voiceTrainerChanged();
         return false;
     }
-    if (!QFileInfo(script).isFile() || powershell.isEmpty()
-        || (!serviceMode && !QFileInfo(index).isFile())) {
+    if (!QFileInfo(script).isFile() || !QFileInfo(studioScript).isFile() || powershell.isEmpty()
+        || (mode == QStringLiteral("training") && !QFileInfo(index).isFile())) {
         m_voiceTrainerFailed = true;
-        m_voiceTrainerStatus = serviceMode
-            ? tr("GPT-SoVITS 准备脚本或 Windows PowerShell 不可用。")
-            : tr("训练脚本、角色语音索引或 Windows PowerShell 不可用。");
+        m_voiceTrainerStatus = tr("GPT-SoVITS 训练工作室脚本、语音索引或 Windows PowerShell 不可用。");
         emit voiceTrainerChanged();
         return false;
     }
     const QString trainerDirectory = QDir(dataDirectory).filePath(QStringLiteral("gpt-sovits"));
-    m_voiceTrainerStatus = serviceMode
-        ? tr("正在检查本机零样本语音服务环境…")
-        : tr("正在检查项目训练环境…");
+    if (mode == QStringLiteral("service"))
+        m_voiceTrainerStatus = tr("正在检查本机 GPT-SoVITS 语音服务环境…");
+    else if (mode == QStringLiteral("weights"))
+        m_voiceTrainerStatus = tr("正在备份配置、切换训练权重并重启语音服务…");
+    else if (mode == QStringLiteral("restore"))
+        m_voiceTrainerStatus = tr("正在恢复零样本底模并重启语音服务…");
+    else if (mode == QStringLiteral("training"))
+        m_voiceTrainerStatus = tr("正在检查项目训练环境…");
+    else
+        m_voiceTrainerStatus = tr("正在准备 GPT-SoVITS v3 训练环境…");
     m_voiceTrainerProcess.setWorkingDirectory(appDirectory.absolutePath());
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     environment.insert(QStringLiteral("PYTHONIOENCODING"), QStringLiteral("utf-8"));
@@ -2302,13 +2472,55 @@ bool StudyCompanion::launchVoiceSetup(bool serviceMode)
                           QStringLiteral("-ApplicationDirectory"), appDirectory.absolutePath(),
                           QStringLiteral("-TrainerDirectory"), trainerDirectory,
                           QStringLiteral("-CharacterId"), m_characterId};
-    if (serviceMode)
-        arguments << QStringLiteral("-Mode") << QStringLiteral("Service");
-    else
-        arguments << QStringLiteral("-VoiceIndex") << index;
+    arguments << extraArguments;
     m_voiceTrainerProcess.start(powershell, arguments);
     emit voiceTrainerChanged();
     return true;
+}
+
+void StudyCompanion::updateVoiceWeightOptions()
+{
+    m_voiceGptWeights.clear();
+    m_voiceSovitsWeights.clear();
+    const QString dataDirectory = persistentDataDirectory();
+    if (dataDirectory.isEmpty()) {
+        m_voiceActiveWeights = tr("尚未切换语音权重");
+        return;
+    }
+    const QDir trainer(QDir(dataDirectory).filePath(QStringLiteral("gpt-sovits")));
+    const QString prefix = QStringLiteral("StudyCompanion_%1").arg(m_characterId);
+    const auto collect = [&](const QString &directory, const QString &suffix,
+                             QStringList &target) {
+        const auto entries = QDir(trainer.filePath(directory)).entryInfoList(
+            {QStringLiteral("*") + suffix}, QDir::Files, QDir::Time);
+        for (const auto &entry : entries) {
+            if (entry.fileName().startsWith(prefix + u'-') || entry.fileName().startsWith(prefix + u'_'))
+                target.append(entry.fileName());
+        }
+    };
+    collect(QStringLiteral("GPT_weights_v3"), QStringLiteral(".ckpt"), m_voiceGptWeights);
+    collect(QStringLiteral("SoVITS_weights_v3"), QStringLiteral(".pth"), m_voiceSovitsWeights);
+    m_voiceActiveWeights = tr("当前使用零样本底模；选择训练权重并应用后会重启语音服务。");
+    QFile state(trainer.filePath(QStringLiteral("studycompanion-active-weights.json")));
+    if (state.open(QIODevice::ReadOnly)) {
+        const auto object = QJsonDocument::fromJson(state.readAll()).object();
+        const auto mode = object.value(QStringLiteral("mode")).toString();
+        if (mode == QStringLiteral("trained-v3")) {
+            m_voiceActiveWeights = tr("当前使用 v3 训练权重：%1 + %2")
+                .arg(object.value(QStringLiteral("gpt")).toString(),
+                     object.value(QStringLiteral("sovits")).toString());
+        } else if (mode == QStringLiteral("v3-base")) {
+            m_voiceActiveWeights = tr("当前使用 GPT-SoVITS v3 底模。");
+        } else if (mode == QStringLiteral("zero-shot")) {
+            m_voiceActiveWeights = tr("当前使用零样本底模（v2）。");
+        }
+    }
+}
+
+void StudyCompanion::reloadVoiceWeights()
+{
+    updateVoiceWeightOptions();
+    emit voiceTrainerChanged();
 }
 
 void StudyCompanion::cancelAgentTask()
