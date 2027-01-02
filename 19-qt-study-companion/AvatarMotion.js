@@ -8,7 +8,8 @@ const idle = {
     palm: -7, wrist: -2, wristPitch: 3, rightWrist: 1, rightWristPitch: 2, rightPalm: 7,
     fingerCurl: 0.25, rightFingerCurl: 0.28, peace: 0, smile: 0.055, laugh: 0, squint: 0, happy: 0,
     eyeX: 0, eyeY: 0, fingerRipple: 0, rightFingerRipple: 0, point: 0, rightPoint: 0,
-    cheekLeft: 0, cheekRight: 0, clap: 0, clapGap: 1, heart: 0, pray: 0
+    cheekLeft: 0, cheekRight: 0, clap: 0, clapGap: 1, heart: 0, pray: 0,
+    coverMouth: 0, coverChest: 0
 }
 
 const actionLengths = {
@@ -392,10 +393,12 @@ function performRichReaction(goal, state, name, t, variant, strength = 1) {
         goal.dip += 0.36 * envelope(t, 0, 0.11, 0.45)
         break
     case "surprise":
-        gesture({ leftArm: -14, rightArm: 14, leftElbow: 42, rightElbow: -38,
-            leftReach: -15, rightReach: -15, leftBend: -25, rightBend: -21,
-            palm: -43, rightPalm: 43, fingerCurl: -0.20, rightFingerCurl: -0.20 },
+        gesture({ leftArm: -8, rightArm: 18, leftElbow: 47, rightElbow: -48,
+            leftReach: -20, rightReach: -18, leftBend: -23, rightBend: -39,
+            palm: -34, rightPalm: 21, fingerCurl: 0.26, rightFingerCurl: 0.10 },
             0.03, 0.32, 0.91, 2.22, paths.acknowledge)
+        goal.coverMouth = heldGesture(t, 0.02, 0.34, 1.03, 2.10) * strength
+        goal.coverChest = heldGesture(t, 0.08, 0.46, 1.05, 2.08) * strength
         goal.lean -= 0.43 * pulse
         goal.shift -= 0.38 * pulse
         goal.headPitch += 5.5 * pulse

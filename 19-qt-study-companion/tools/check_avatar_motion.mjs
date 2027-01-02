@@ -63,6 +63,11 @@ for (const style of [profiles.forCharacter("dracaena"), profiles.forCharacter("p
     assert.ok(sequence(style, "ponder", 60).some(frame => frame.cheekRight > 0.9), "Ponder misses its contact phase")
     assert.ok(sequence(style, "heart", 60).some(frame => frame.heart > 0.9), "Heart misses its contact phase")
     assert.ok(sequence(style, "pray", 60).some(frame => frame.pray > 0.9), "Prayer misses its contact phase")
+    const surprise = sequence(style, "surprise", 60)
+    assert.ok(surprise.some(frame => frame.coverMouth > 0.9 && frame.coverChest > 0.9),
+        "Surprise must cover the mouth while resting the other hand on the chest")
+    assert.ok(surprise[surprise.length - 1].coverMouth < 0.05
+        && surprise[surprise.length - 1].coverChest < 0.05, "Surprise must lower both hands after holding the pose")
 
     const speechTones = ["neutral", "correct", "partial", "incorrect", "clarify"]
     const replyPoses = speechTones.map(speechTone => {

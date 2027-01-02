@@ -191,6 +191,21 @@ function reachCheek(arm, head, weight) {
           rotation.times(Qt.vector3d(-arm.sign, 0, -0.25)), clampWeight(weight))
 }
 
+function reachMouth(arm, head, weight) {
+    if (!arm || !head || weight <= 0.0001)
+        return
+    const span = arm.upper + arm.lower
+    const rotation = head.node.sceneRotation.times(head.inverseRest)
+    // Lay the palm across the mouth with the fingers slightly inward instead
+    // of pointing straight up. The forward offset clears the nose, hair and
+    // broad wrist cuff while the arm passes in front of the chest.
+    const fingers = rotation.times(Qt.vector3d(-arm.sign * 0.85, 0.55, 0).normalized())
+    const mouth = head.node.scenePosition.plus(rotation.times(
+        Qt.vector3d(-arm.sign * 0.02, 0.015, 0.40).times(span)))
+    solve(arm, mouth.minus(fingers.times(0.84 * arm.hand)), fingers,
+          rotation.times(Qt.vector3d(-arm.sign * 0.08, 0, -1)), clampWeight(weight))
+}
+
 function reachTogether(arm, center, span, rotation, angles, weight) {
     const clap = angles.clap / weight
     const heart = angles.heart / weight
@@ -203,18 +218,37 @@ function reachTogether(arm, center, span, rotation, angles, weight) {
     solve(arm, contact.minus(direction.times(0.62 * arm.hand)), direction, palm, clampWeight(weight))
 }
 
+function reachChest(arm, center, span, rotation, weight) {
+    if (!arm || weight <= 0.0001)
+        return
+    const fingers = rotation.times(Qt.vector3d(-arm.sign * 0.66, 1, 0).normalized())
+    const contact = center.plus(rotation.times(
+        Qt.vector3d(arm.sign * 0.096, -0.24, 0.48).times(span)))
+    const palm = rotation.times(Qt.vector3d(-arm.sign * 0.12, 0, 1))
+    solve(arm, contact.minus(fingers.times(0.62 * arm.hand)), fingers, palm, clampWeight(weight))
+}
+
 function move(arms, angles) {
     const left = arms.left
     const right = arms.right
     const together = angles.clap + angles.heart + angles.pray
-    if (left && right && together > 0.0001) {
+    const chestWeight = angles.coverChest || 0
+    if (left && right && (together > 0.0001 || chestWeight > 0.0001)) {
         const center = left.shoulder.scenePosition.plus(right.shoulder.scenePosition).times(0.5)
         const span = (left.upper + left.lower + right.upper + right.lower) / 2
         const chest = arms.chest
         const rotation = chest ? chest.node.sceneRotation.times(chest.inverseRest) : Qt.quaternion(1, 0, 0, 0)
-        reachTogether(left, center, span, rotation, angles, together)
-        reachTogether(right, center, span, rotation, angles, together)
+        if (together > 0.0001) {
+            reachTogether(left, center, span, rotation, angles, together)
+            reachTogether(right, center, span, rotation, angles, together)
+        }
+        if (chestWeight > 0.0001)
+            reachChest(left, center, span, rotation, chestWeight)
     }
     reachCheek(left, arms.head, angles.cheekLeft)
     reachCheek(right, arms.head, angles.cheekRight)
+    if (right)
+        reachMouth(right, arms.head, angles.coverMouth)
+    else
+        reachMouth(left, arms.head, angles.coverMouth)
 }
