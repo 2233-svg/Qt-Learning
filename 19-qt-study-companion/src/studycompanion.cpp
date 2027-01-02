@@ -2330,7 +2330,12 @@ bool StudyCompanion::launchVoiceSetup(bool serviceMode, bool stopService)
                        << QStringLiteral("-VoiceIndex") << officialVoiceIndexPath();
     }
     const QString mode = serviceMode ? QStringLiteral("service") : QStringLiteral("training");
-    return beginVoiceTrainerProcess(mode, extraArguments);
+    const bool started = beginVoiceTrainerProcess(mode, extraArguments);
+    if (started && stopService) {
+        m_voiceServiceStopping = true;
+        emit voiceTrainerChanged();
+    }
+    return started;
 }
 
 bool StudyCompanion::startVoiceTraining(const QString &action, int sovitsBatch,
