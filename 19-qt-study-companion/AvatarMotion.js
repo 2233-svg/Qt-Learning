@@ -208,15 +208,14 @@ function idleActionName(kind) {
     return ["yawn", "stretch", "peek", "scratch", "shrug", "ponder"][Math.max(0, kind) % 6]
 }
 
-// Learning states have deliberate, readable silhouettes. The right hand
-// supports or explains, while the left hand stays at the waist so the outline
-// never collapses into the same open-palm pose for several different tones.
+// Learning states have deliberate, readable silhouettes. Thinking folds the
+// free arm across the waist; praise, correction and questioning leave it down.
 function performLearningState(goal, pose, t, input, vitality = 1, pace = 1) {
     if (pose === "thinking") {
         const enter = smooth(t / 0.42)
         const ponder = enter * (0.96 + 0.04 * Math.sin(t * 2.1))
         goal.thinkRight = ponder
-        goal.hipLeft = 0.92 * enter
+        goal.foldLeft = 0.88 * enter
         goal.rightFingerCurl += 0.50 * enter
         goal.fingerCurl -= 0.12 * enter
         goal.headRoll += 13.0 * enter + 1.1 * enter * Math.sin(t * 1.3)
@@ -263,7 +262,6 @@ function performLearningState(goal, pose, t, input, vitality = 1, pace = 1) {
         const nod = envelope(t, 0.08, 0.26, 0.62) * vitality
         const secondNod = envelope(t, 0.58, 0.75, 1.04) * vitality
         goal.praiseLeft = show
-        goal.hipRight = 0.94 * show
         goal.fingerCurl -= 0.16 * show
         goal.rightFingerCurl -= 0.20 * show
         goal.headPitch += 9.0 * nod + 5.0 * secondNod
@@ -303,7 +301,6 @@ function performLearningState(goal, pose, t, input, vitality = 1, pace = 1) {
         const pause = phrase * heldGesture(t, 0.05, 0.40, 1.74, 2.42)
         const shake = heldGesture(t, 0.10, 0.28, 1.36, 1.88)
         goal.stopRight = pause
-        goal.hipLeft = 0.94 * pause
         goal.rightFingerCurl -= 0.22 * pause
         goal.headYaw += 9.5 * shake * Math.sin((t - 0.14) * 11.5)
         goal.headRoll += 4.0 * pause
@@ -319,7 +316,6 @@ function performLearningState(goal, pose, t, input, vitality = 1, pace = 1) {
     if (tone === "clarify") {
         const ask = phrase * heldGesture(t, 0.06, 0.44, 1.76, 2.44)
         goal.askRight = ask
-        goal.hipLeft = 0.92 * ask
         goal.rightPoint = 0.88 * ask
         goal.rightFingerCurl += 0.34 * ask
         goal.headRoll -= 12.0 * ask
@@ -550,10 +546,8 @@ function performRichReaction(goal, state, name, t, variant, strength = 1) {
         const face = holdExpression(0.05, 0.32, 1.48, 2.26)
         if (flip) {
             goal.waveRight = hold
-            goal.hipLeft = hold
         } else {
             goal.waveLeft = hold
-            goal.hipRight = hold
         }
         goal.waveSwing = Math.sin((t - 0.44) * 15)
             * heldGesture(t, 0.44, 0.56, 1.36, 1.58) * strength
@@ -702,10 +696,8 @@ function performRichReaction(goal, state, name, t, variant, strength = 1) {
         const beat = Math.sin((t - 0.54) * 19)
         if (flip) {
             goal.scratchLeft = hold
-            goal.hipRight = hold
         } else {
             goal.scratchRight = hold
-            goal.hipLeft = hold
         }
         goal.scratchStroke = beat * heldGesture(t, 0.54, 0.70, 1.22, 1.44) * strength
         goal.headRoll += side * 10.0 * face
@@ -769,12 +761,10 @@ function performRichReaction(goal, state, name, t, variant, strength = 1) {
             goal.pointLeft = hold
             goal.point += 0.96 * hold
             goal.fingerCurl += 0.30 * hold
-            goal.hipRight = hold
         } else {
             goal.pointRight = hold
             goal.rightPoint = 0.98 * hold
             goal.rightFingerCurl += 0.34 * hold
-            goal.hipLeft = hold
         }
         goal.headYaw -= side * 15.0 * face
         goal.headRoll += side * 4.5 * face

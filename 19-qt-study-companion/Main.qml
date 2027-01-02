@@ -61,7 +61,7 @@ Window {
     objectName: "petWindow"
     title: companion.avatarName + " · 桌宠"
     width: Math.max(bodyWidth, Math.min(Math.ceil(modelHeight * modelAspect), Math.max(0, screenWorkArea.width - 224)))
-    height: 38 + modelHeight
+    height: screenWorkArea.height > 0 ? Math.min(38 + modelHeight, screenWorkArea.height) : 38 + modelHeight
     visible: true
     color: "transparent"
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint

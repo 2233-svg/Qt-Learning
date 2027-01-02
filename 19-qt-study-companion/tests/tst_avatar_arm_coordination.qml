@@ -412,29 +412,59 @@ TestCase {
                 }
             }
         }
-        clearOfOutfit("Thinking", { thinkRight: 1, hipLeft: 1, rightFingerCurl: 0.78 },
+        clearOfOutfit("Thinking", { thinkRight: 1, foldLeft: 0.88, rightFingerCurl: 0.78 },
                       { r: 0.10, l: 0.23 })
         clearOfOutfit("Cheer", { cheerArms: 1, cheerBounce: 1, calmRight: 0.90,
                                  fingerCurl: 0.05, rightFingerCurl: 0.08 },
                       { l: 0.10, r: 0.23 })
         clearOfOutfit("Neutral speech", { talkRight: 1, fingerCurl: 0.07 }, { r: 0.24 })
-        clearOfOutfit("Correct praise", { praiseLeft: 1, hipRight: 1, fingerCurl: 0.05,
+        clearOfOutfit("Correct praise", { praiseLeft: 1, fingerCurl: 0.05,
                                           rightFingerCurl: 0.08 },
-                      { l: 0.15, r: 0.23 })
+                      { l: 0.15 })
         clearOfOutfit("Partial weighing", { weighLeft: 1, weighRight: 1, weighSwing: 0.7,
                                             fingerCurl: 0.05, rightFingerCurl: 0.08 },
                       { l: 0.20, r: 0.20 })
         verify(scenePoint(avatar.arms.left.wrist).x > scenePoint(avatar.arms.right.wrist).x + 0.10,
                "Weighing hands crossed through each other")
-        clearOfOutfit("Incorrect pause", { stopRight: 1, hipLeft: 1, rightFingerCurl: 0.06 },
-                      { r: 0.24, l: 0.23 })
-        clearOfOutfit("Clarifying question", { askRight: 1, hipLeft: 1, rightPoint: 0.88,
-                                               rightFingerCurl: 0.62 }, { r: 0.15, l: 0.23 })
+        clearOfOutfit("Incorrect pause", { stopRight: 1, rightFingerCurl: 0.06 },
+                      { r: 0.24 })
+        clearOfOutfit("Clarifying question", { askRight: 1, rightPoint: 0.88,
+                                               rightFingerCurl: 0.62 }, { r: 0.15 })
         clearOfOutfit("Focusing work hold", { workHands: 1, fingerCurl: 0.25, rightFingerCurl: 0.29 },
                       { l: 0.30, r: 0.30 })
         verify(scenePoint(avatar.arms.left.wrist).x > scenePoint(avatar.arms.right.wrist).x + 0.08,
                "Focusing hands crossed through each other")
         clearOfOutfit("Focus complete", { calmRight: 1, rightFingerCurl: 0.08 }, { r: 0.23 })
+    }
+
+    function test_stretchAuxiliaryArmLeavesTheHip() {
+        tryVerify(() => avatar.ready)
+        const base = neutralAngles()
+        avatar.applyArms(Object.assign({}, base, {
+            handsOnHips: 1, fingerCurl: 0.05, rightFingerCurl: 0.08
+        }))
+        const hipWrist = scenePoint(avatar.arms.left.wrist)
+        const hipFinger = scenePoint(avatar.actor.rig_middle_tip_l)
+
+        avatar.applyArms(Object.assign({}, base, {
+            stretchArms: 1, shoulderRaise: 4.5, fingerCurl: 0.20, rightFingerCurl: 0.08
+        }))
+        const supportWrist = scenePoint(avatar.arms.left.wrist)
+        const supportFinger = scenePoint(avatar.actor.rig_middle_tip_l)
+        const raisedWrist = scenePoint(avatar.arms.right.wrist)
+        verify(supportWrist.minus(hipWrist).length() > 0.24,
+               "The stretch left its auxiliary wrist on the hip")
+        verify(supportWrist.x > hipWrist.x + 0.18,
+               "The auxiliary wrist did not move outward past the waist")
+        verify(supportFinger.x > hipFinger.x + 0.28,
+               "The auxiliary fingers remained tucked behind the dress flowers")
+        verify(supportWrist.y < hipWrist.y - 0.06,
+               "The auxiliary wrist did not relax below waist height")
+        verify(supportWrist.z > 0.05 && supportFinger.z > 0.05,
+               "The hanging auxiliary hand sank into the dress")
+        verify(raisedWrist.y > supportWrist.y + 0.80
+               && raisedWrist.x < supportWrist.x - 0.70,
+               "The stretch did not raise one arm high on the opposite side")
     }
 
     function test_everyPreviewGestureMovesAndReturnsSmoothly_data() {
@@ -447,16 +477,16 @@ TestCase {
             { tag: "angry", leftReach: 0.50, rightReach: 0.50 },
             { tag: "shy", leftReach: 0.60, rightReach: 0.60 },
             { tag: "ponder", leftReach: 0.25, rightReach: 0.50 },
-            { tag: "wave", leftReach: 0.45, rightReach: 0.25 },
+            { tag: "wave", leftReach: 0.45, rightReach: 0 },
             { tag: "cheer", leftReach: 0.60, rightReach: 0.60 },
             { tag: "fear", leftReach: 0.50, rightReach: 0.50 },
             { tag: "yawn", leftReach: 0.22, rightReach: 0.60 },
             { tag: "shrug", leftReach: 0.40, rightReach: 0.40 },
             { tag: "peek", leftReach: 0.45, rightReach: 0.35 },
-            { tag: "scratch", leftReach: 0.22, rightReach: 0.55 },
+            { tag: "scratch", leftReach: 0, rightReach: 0.55 },
             { tag: "clap", leftReach: 0.40, rightReach: 0.40 },
             { tag: "heart", leftReach: 0.40, rightReach: 0.40 },
-            { tag: "point", leftReach: 0.22, rightReach: 0.50 },
+            { tag: "point", leftReach: 0, rightReach: 0.50 },
             { tag: "pray", leftReach: 0.40, rightReach: 0.40 },
             { tag: "focusDone", leftReach: 0, rightReach: 0.40 }
         ]

@@ -91,7 +91,8 @@ ScrollView {
             PaperChoice {
                 id: sizeChoice
                 Accessible.name: "角色大小"
-                model: [70, 85, 100, 125, 150, 175]
+                model: [70, 85, 100, 125, 150, 175, 200, 225, 250, 275,
+                        root.companion.avatarSizeMaximum]
                 currentIndex: model.indexOf(root.companion.avatarSize)
                 displayText: root.companion.avatarSize + "%"
                 optionSuffix: "%"

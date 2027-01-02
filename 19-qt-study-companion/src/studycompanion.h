@@ -128,6 +128,7 @@ class StudyCompanion : public QObject
     Q_PROPERTY(bool alwaysOnTop READ alwaysOnTop WRITE setAlwaysOnTop NOTIFY alwaysOnTopChanged)
     Q_PROPERTY(bool gameCompanionMode READ gameCompanionMode WRITE setGameCompanionMode NOTIFY gameCompanionModeChanged)
     Q_PROPERTY(int avatarSize READ avatarSize WRITE setAvatarSize NOTIFY avatarSizeChanged)
+    Q_PROPERTY(int avatarSizeMaximum READ avatarSizeMaximum CONSTANT)
     Q_PROPERTY(bool focusPaused READ focusPaused NOTIFY focusChanged)
     Q_PROPERTY(bool focusing READ focusing NOTIFY focusChanged)
     Q_PROPERTY(bool reviewPending READ reviewPending NOTIFY focusChanged)
@@ -205,6 +206,9 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QVariantMap keywordExtraction READ keywordExtraction NOTIFY keywordExtractionChanged)
 
 public:
+    static constexpr int MinimumAvatarSize = 70;
+    static constexpr int MaximumAvatarSize = 300;
+
     enum ReplyStage { NoReply, Thinking, Writing, Answered, Failed, Canceled };
     Q_ENUM(ReplyStage)
 
@@ -272,6 +276,7 @@ public:
     void setGameCompanionMode(bool enabled);
     int avatarSize() const;
     void setAvatarSize(int percent);
+    int avatarSizeMaximum() const { return MaximumAvatarSize; }
     bool focusing() const;
     bool focusPaused() const;
     bool reviewPending() const;

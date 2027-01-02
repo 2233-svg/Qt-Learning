@@ -121,13 +121,23 @@ Node {
     }
     OfficialRampMaterial {
         id: part_0_material
+        objectName: "look-skin"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _0_texture
         rampTexture: skinRamp
-        grade: Qt.vector3d(0.95, 0.98, 1.0)
-        shadowFloor: 0.76
+        grade: Qt.vector3d(0.995, 0.954, 0.922)
+        shadowFloor: 0.785
         specularAmount: 0.018
-        rimAmount: 0.012
+        rimAmount: 0.023
+        colorContrast: 1.022
+        colorSaturation: 1.032
+        brightnessLift: 0.006
+        emissiveFloor: 0.066
+        rimPower: 2.350
+        rimColor: Qt.vector3d(1.000, 0.670, 0.340)
+        specularPower: 22.000
+        specularColor: Qt.vector3d(1.000, 0.960, 0.921)
+        roughnessValue: 0.560
     }
     MorphTarget {
         id: blink_morphtarget
@@ -179,63 +189,123 @@ Node {
     }
     OfficialRampMaterial {
         id: part_1_material
+        objectName: "look-cloth"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _1_texture
         rampTexture: clothRamp
-        grade: Qt.vector3d(1, 1, 1)
-        shadowFloor: 0.67
-        specularAmount: 0.055
-        rimAmount: 0.032
+        grade: Qt.vector3d(1.045, 1.035, 1.020)
+        shadowFloor: 0.739
+        specularAmount: 0.058
+        rimAmount: 0.049
+        colorContrast: 1.075
+        colorSaturation: 1.095
+        brightnessLift: 0.003
+        emissiveFloor: 0.057
+        rimPower: 2.750
+        rimColor: Qt.vector3d(1.000, 0.670, 0.340)
+        specularPower: 30.000
+        specularColor: Qt.vector3d(1.000, 0.977, 0.954)
+        roughnessValue: 0.600
     }
     OfficialRampMaterial {
         id: part_2_material
+        objectName: "look-skin"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _1_texture
         rampTexture: skinRamp
-        grade: Qt.vector3d(0.95, 0.98, 1.0)
-        shadowFloor: 0.76
+        grade: Qt.vector3d(0.995, 0.954, 0.922)
+        shadowFloor: 0.785
         specularAmount: 0.018
-        rimAmount: 0.012
+        rimAmount: 0.023
+        colorContrast: 1.022
+        colorSaturation: 1.032
+        brightnessLift: 0.006
+        emissiveFloor: 0.066
+        rimPower: 2.350
+        rimColor: Qt.vector3d(1.000, 0.670, 0.340)
+        specularPower: 22.000
+        specularColor: Qt.vector3d(1.000, 0.960, 0.921)
+        roughnessValue: 0.560
     }
     OfficialRampMaterial {
         id: part_3_material
+        objectName: "look-cloth"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _1_texture
         rampTexture: clothRamp
-        grade: Qt.vector3d(1, 1, 1)
-        shadowFloor: 0.67
-        specularAmount: 0.055
-        rimAmount: 0.032
+        grade: Qt.vector3d(1.045, 1.035, 1.020)
+        shadowFloor: 0.739
+        specularAmount: 0.058
+        rimAmount: 0.049
+        colorContrast: 1.075
+        colorSaturation: 1.095
+        brightnessLift: 0.003
+        emissiveFloor: 0.057
+        rimPower: 2.750
+        rimColor: Qt.vector3d(1.000, 0.670, 0.340)
+        specularPower: 30.000
+        specularColor: Qt.vector3d(1.000, 0.977, 0.954)
+        roughnessValue: 0.600
     }
     OfficialRampMaterial {
         id: part_4_material
+        objectName: "look-hair"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _2_texture
         rampTexture: hairRamp
-        grade: Qt.vector3d(1.08, 1.08, 1.08)
-        shadowFloor: 0.75
-        specularAmount: 0.085
-        rimAmount: 0.062
+        grade: Qt.vector3d(1.125, 1.100, 1.045)
+        shadowFloor: 0.792
+        specularAmount: 0.097
+        rimAmount: 0.067
+        colorContrast: 1.087
+        colorSaturation: 1.115
+        brightnessLift: 0.002
+        emissiveFloor: 0.060
+        rimPower: 2.550
+        rimColor: Qt.vector3d(1.000, 0.670, 0.340)
+        specularPower: 38.000
+        specularColor: Qt.vector3d(1.000, 0.941, 0.881)
+        roughnessValue: 0.420
     }
     OfficialRampMaterial {
         id: part_5_material
+        objectName: "look-cloth"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _2_texture
         rampTexture: clothRamp
-        grade: Qt.vector3d(1, 1, 1)
-        shadowFloor: 0.67
-        specularAmount: 0.055
-        rimAmount: 0.032
+        grade: Qt.vector3d(1.045, 1.035, 1.020)
+        shadowFloor: 0.739
+        specularAmount: 0.058
+        rimAmount: 0.049
+        colorContrast: 1.075
+        colorSaturation: 1.095
+        brightnessLift: 0.003
+        emissiveFloor: 0.057
+        rimPower: 2.750
+        rimColor: Qt.vector3d(1.000, 0.670, 0.340)
+        specularPower: 30.000
+        specularColor: Qt.vector3d(1.000, 0.977, 0.954)
+        roughnessValue: 0.600
     }
     OfficialRampMaterial {
         id: part_6_material
+        objectName: "look-hair"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _2_texture
         rampTexture: hairRamp
-        grade: Qt.vector3d(1.08, 1.08, 1.08)
-        shadowFloor: 0.75
-        specularAmount: 0.085
-        rimAmount: 0.062
+        grade: Qt.vector3d(1.125, 1.100, 1.045)
+        shadowFloor: 0.792
+        specularAmount: 0.097
+        rimAmount: 0.067
+        colorContrast: 1.087
+        colorSaturation: 1.115
+        brightnessLift: 0.002
+        emissiveFloor: 0.060
+        rimPower: 2.550
+        rimColor: Qt.vector3d(1.000, 0.670, 0.340)
+        specularPower: 38.000
+        specularColor: Qt.vector3d(1.000, 0.941, 0.881)
+        roughnessValue: 0.420
     }
     PrincipledMaterial {
         id: cutout_8_material
@@ -390,13 +460,23 @@ Node {
     }
     OfficialRampMaterial {
         id: part_14_material
+        objectName: "look-cloth"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _0_texture
         rampTexture: clothRamp
-        grade: Qt.vector3d(1, 1, 1)
-        shadowFloor: 0.67
-        specularAmount: 0.055
-        rimAmount: 0.032
+        grade: Qt.vector3d(1.045, 1.035, 1.020)
+        shadowFloor: 0.739
+        specularAmount: 0.058
+        rimAmount: 0.049
+        colorContrast: 1.075
+        colorSaturation: 1.095
+        brightnessLift: 0.003
+        emissiveFloor: 0.057
+        rimPower: 2.750
+        rimColor: Qt.vector3d(1.000, 0.670, 0.340)
+        specularPower: 30.000
+        specularColor: Qt.vector3d(1.000, 0.977, 0.954)
+        roughnessValue: 0.600
     }
     MorphTarget {
         id: blink_morphtarget950
@@ -448,13 +528,23 @@ Node {
     }
     OfficialRampMaterial {
         id: part_15_material
+        objectName: "look-cloth"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _0_texture
         rampTexture: clothRamp
-        grade: Qt.vector3d(1, 1, 1)
-        shadowFloor: 0.67
-        specularAmount: 0.055
-        rimAmount: 0.032
+        grade: Qt.vector3d(1.045, 1.035, 1.020)
+        shadowFloor: 0.739
+        specularAmount: 0.058
+        rimAmount: 0.049
+        colorContrast: 1.075
+        colorSaturation: 1.095
+        brightnessLift: 0.003
+        emissiveFloor: 0.057
+        rimPower: 2.750
+        rimColor: Qt.vector3d(1.000, 0.670, 0.340)
+        specularPower: 30.000
+        specularColor: Qt.vector3d(1.000, 0.977, 0.954)
+        roughnessValue: 0.600
     }
     MorphTarget {
         id: blink_morphtarget962
@@ -506,13 +596,23 @@ Node {
     }
     OfficialRampMaterial {
         id: part_16_material
+        objectName: "look-cloth"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _0_texture
         rampTexture: clothRamp
-        grade: Qt.vector3d(1, 1, 1)
-        shadowFloor: 0.67
-        specularAmount: 0.055
-        rimAmount: 0.032
+        grade: Qt.vector3d(1.045, 1.035, 1.020)
+        shadowFloor: 0.739
+        specularAmount: 0.058
+        rimAmount: 0.049
+        colorContrast: 1.075
+        colorSaturation: 1.095
+        brightnessLift: 0.003
+        emissiveFloor: 0.057
+        rimPower: 2.750
+        rimColor: Qt.vector3d(1.000, 0.670, 0.340)
+        specularPower: 30.000
+        specularColor: Qt.vector3d(1.000, 0.977, 0.954)
+        roughnessValue: 0.600
     }
     MorphTarget {
         id: blink_morphtarget974
@@ -564,13 +664,23 @@ Node {
     }
     OfficialRampMaterial {
         id: part_17_material
+        objectName: "look-cloth"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _0_texture
         rampTexture: clothRamp
-        grade: Qt.vector3d(1, 1, 1)
-        shadowFloor: 0.67
-        specularAmount: 0.055
-        rimAmount: 0.032
+        grade: Qt.vector3d(1.045, 1.035, 1.020)
+        shadowFloor: 0.739
+        specularAmount: 0.058
+        rimAmount: 0.049
+        colorContrast: 1.075
+        colorSaturation: 1.095
+        brightnessLift: 0.003
+        emissiveFloor: 0.057
+        rimPower: 2.750
+        rimColor: Qt.vector3d(1.000, 0.670, 0.340)
+        specularPower: 30.000
+        specularColor: Qt.vector3d(1.000, 0.977, 0.954)
+        roughnessValue: 0.600
     }
     MorphTarget {
         id: blink_morphtarget986
@@ -679,53 +789,103 @@ Node {
     }
     OfficialRampMaterial {
         id: part_19_material
+        objectName: "look-cloth"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _2_texture
         rampTexture: clothRamp
-        grade: Qt.vector3d(1, 1, 1)
-        shadowFloor: 0.67
-        specularAmount: 0.055
-        rimAmount: 0.032
+        grade: Qt.vector3d(1.045, 1.035, 1.020)
+        shadowFloor: 0.739
+        specularAmount: 0.058
+        rimAmount: 0.049
+        colorContrast: 1.075
+        colorSaturation: 1.095
+        brightnessLift: 0.003
+        emissiveFloor: 0.057
+        rimPower: 2.750
+        rimColor: Qt.vector3d(1.000, 0.670, 0.340)
+        specularPower: 30.000
+        specularColor: Qt.vector3d(1.000, 0.977, 0.954)
+        roughnessValue: 0.600
     }
     OfficialRampMaterial {
         id: part_20_material
+        objectName: "look-cloth"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _2_texture
         rampTexture: clothRamp
-        grade: Qt.vector3d(1, 1, 1)
-        shadowFloor: 0.67
-        specularAmount: 0.055
-        rimAmount: 0.032
+        grade: Qt.vector3d(1.045, 1.035, 1.020)
+        shadowFloor: 0.739
+        specularAmount: 0.058
+        rimAmount: 0.049
+        colorContrast: 1.075
+        colorSaturation: 1.095
+        brightnessLift: 0.003
+        emissiveFloor: 0.057
+        rimPower: 2.750
+        rimColor: Qt.vector3d(1.000, 0.670, 0.340)
+        specularPower: 30.000
+        specularColor: Qt.vector3d(1.000, 0.977, 0.954)
+        roughnessValue: 0.600
     }
     OfficialRampMaterial {
         id: part_21_material
+        objectName: "look-cloth"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _1_texture
         rampTexture: clothRamp
-        grade: Qt.vector3d(1, 1, 1)
-        shadowFloor: 0.67
-        specularAmount: 0.055
-        rimAmount: 0.032
+        grade: Qt.vector3d(1.045, 1.035, 1.020)
+        shadowFloor: 0.739
+        specularAmount: 0.058
+        rimAmount: 0.049
+        colorContrast: 1.075
+        colorSaturation: 1.095
+        brightnessLift: 0.003
+        emissiveFloor: 0.057
+        rimPower: 2.750
+        rimColor: Qt.vector3d(1.000, 0.670, 0.340)
+        specularPower: 30.000
+        specularColor: Qt.vector3d(1.000, 0.977, 0.954)
+        roughnessValue: 0.600
     }
     OfficialRampMaterial {
         id: part_22_material
+        objectName: "look-cloth"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _1_texture
         rampTexture: clothRamp
-        grade: Qt.vector3d(1, 1, 1)
-        shadowFloor: 0.67
-        specularAmount: 0.055
-        rimAmount: 0.032
+        grade: Qt.vector3d(1.045, 1.035, 1.020)
+        shadowFloor: 0.739
+        specularAmount: 0.058
+        rimAmount: 0.049
+        colorContrast: 1.075
+        colorSaturation: 1.095
+        brightnessLift: 0.003
+        emissiveFloor: 0.057
+        rimPower: 2.750
+        rimColor: Qt.vector3d(1.000, 0.670, 0.340)
+        specularPower: 30.000
+        specularColor: Qt.vector3d(1.000, 0.977, 0.954)
+        roughnessValue: 0.600
     }
     OfficialRampMaterial {
         id: part_23_material
+        objectName: "look-cloth"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _1_texture
         rampTexture: clothRamp
-        grade: Qt.vector3d(1, 1, 1)
-        shadowFloor: 0.67
-        specularAmount: 0.055
-        rimAmount: 0.032
+        grade: Qt.vector3d(1.045, 1.035, 1.020)
+        shadowFloor: 0.739
+        specularAmount: 0.058
+        rimAmount: 0.049
+        colorContrast: 1.075
+        colorSaturation: 1.095
+        brightnessLift: 0.003
+        emissiveFloor: 0.057
+        rimPower: 2.750
+        rimColor: Qt.vector3d(1.000, 0.670, 0.340)
+        specularPower: 30.000
+        specularColor: Qt.vector3d(1.000, 0.977, 0.954)
+        roughnessValue: 0.600
     }
     PrincipledMaterial {
         id: blend_25_material
@@ -737,13 +897,23 @@ Node {
     }
     OfficialRampMaterial {
         id: part_26_material
+        objectName: "look-cloth"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _1_texture
         rampTexture: clothRamp
-        grade: Qt.vector3d(1, 1, 1)
-        shadowFloor: 0.67
-        specularAmount: 0.055
-        rimAmount: 0.032
+        grade: Qt.vector3d(1.045, 1.035, 1.020)
+        shadowFloor: 0.739
+        specularAmount: 0.058
+        rimAmount: 0.049
+        colorContrast: 1.075
+        colorSaturation: 1.095
+        brightnessLift: 0.003
+        emissiveFloor: 0.057
+        rimPower: 2.750
+        rimColor: Qt.vector3d(1.000, 0.670, 0.340)
+        specularPower: 30.000
+        specularColor: Qt.vector3d(1.000, 0.977, 0.954)
+        roughnessValue: 0.600
     }
     PrincipledMaterial {
         id: blend_28_material

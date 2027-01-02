@@ -404,7 +404,7 @@ function reachCheer(arm, chest, weight, bounce) {
     const rotation = frameRotation(chest)
     const shoulder = arm.shoulder.scenePosition
     // One open hand punches straight up above the head while the other hand
-    // stays on the waist. A narrow vertical salute keeps the energy of a
+    // rests over the heart. A narrow vertical salute keeps the energy of a
     // cheer without opening both arms into a wide V silhouette.
     const wrist = shoulder.plus(rotation.times(
         Qt.vector3d(arm.sign * 0.185, 0.655 + 0.030 * bounce, 0.250).times(span)))
@@ -414,20 +414,27 @@ function reachCheer(arm, chest, weight, bounce) {
           clampWeight(weight), Qt.vector3d(arm.sign * 0.84, -0.24, 0.04))
 }
 
-function reachStretch(arm, chest, waist, weight) {
-    if (!arm || !chest || !waist || weight <= 0.0001)
+function reachStretch(arm, chest, weight) {
+    if (!arm || !chest || weight <= 0.0001)
         return
-    // A side stretch uses one arm. The right arm draws a long diagonal
-    // overhead while the left hand rests on the waist and the torso bends
-    // away from the raised side. This avoids the two-hands-by-the-ears
-    // silhouette shared by cheering and the earlier yawn.
-    if (arm.sign > 0) {
-        reachHips(arm, waist, weight)
-        return
-    }
     const span = armSpan(arm)
     const rotation = frameRotation(chest)
     const shoulder = arm.shoulder.scenePosition
+    if (arm.sign > 0) {
+        // The supporting arm relaxes diagonally down and away from the body.
+        // The dress flowers flare well past the hip line, so keep the wrist
+        // outside their silhouette instead of bending it back toward the waist.
+        const wrist = shoulder.plus(rotation.times(
+            Qt.vector3d(arm.sign * 0.56, -0.72, 0.16).times(span)))
+        const fingers = rotation.times(
+            Qt.vector3d(arm.sign * 0.10, -0.985, 0.12).normalized())
+        solve(arm, wrist, fingers, rotation.times(Qt.vector3d(-arm.sign, 0, 0.18)),
+              clampWeight(weight), Qt.vector3d(arm.sign * 0.28, -1, -0.04))
+        return
+    }
+    // A side stretch uses one arm. The right arm draws a long diagonal
+    // overhead while the left arm hangs loosely beside the body and follows
+    // the torso bend. Only the proud reaction uses hip-level hand placement.
     const wrist = shoulder.plus(rotation.times(
         Qt.vector3d(arm.sign * 0.450, 0.810, 0.100).times(span)))
     const fingers = rotation.times(Qt.vector3d(arm.sign * 0.48, 0.88, 0.04).normalized())
@@ -521,7 +528,7 @@ function reachPraise(arm, chest, weight) {
     const rotation = frameRotation(chest)
     const shoulder = arm.shoulder.scenePosition
     // An open palm rises diagonally outward to acknowledge a correct answer.
-    // The other hand stays on the waist so this reads as praise rather than
+    // The other arm relaxes at the side so this reads as praise rather than
     // a two-handed cheer.
     const wrist = shoulder.plus(rotation.times(
         Qt.vector3d(arm.sign * 0.580, 0.200, 0.280).times(span)))
@@ -537,7 +544,7 @@ function reachStop(arm, chest, weight) {
     const rotation = frameRotation(chest)
     const shoulder = arm.shoulder.scenePosition
     // One upright palm faces forward to pause the explanation. Unlike fear,
-    // only one hand is raised and the other remains relaxed on the waist.
+    // only one hand is raised and the other arm relaxes at the side.
     const wrist = shoulder.plus(rotation.times(
         Qt.vector3d(arm.sign * 0.120, 0.100, 0.450).times(span)))
     const fingers = rotation.times(Qt.vector3d(arm.sign * 0.12, 0.98, 0.05).normalized())
@@ -634,12 +641,6 @@ function move(arms, angles) {
         reachHips(left, arms.waist, hips)
         reachHips(right, arms.waist, hips)
     }
-    const hipLeft = angles.hipLeft || 0
-    const hipRight = angles.hipRight || 0
-    if (hipLeft > 0.0001)
-        reachHips(left, arms.waist, hipLeft)
-    if (hipRight > 0.0001)
-        reachHips(right, arms.waist, hipRight)
     const crossed = angles.crossArms || 0
     if (crossed > 0.0001) {
         reachCrossed(left, arms.chest, crossed)
@@ -723,8 +724,8 @@ function move(arms, angles) {
     }
     const stretch = angles.stretchArms || 0
     if (stretch > 0.0001) {
-        reachStretch(left, arms.chest, arms.waist, stretch)
-        reachStretch(right, arms.chest, arms.waist, stretch)
+        reachStretch(left, arms.chest, stretch)
+        reachStretch(right, arms.chest, stretch)
     }
     // Yawn keeps the covering hand authoritative while its weight fades into
     // the overhead stretch.

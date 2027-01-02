@@ -250,7 +250,9 @@ StudyCompanion::StudyCompanion(QObject *parent)
       m_gameCompanionMode(m_settings.value(QStringLiteral("pet/gameCompanionMode"), false).toBool()),
       m_autoSpeak(m_settings.value(QStringLiteral("voice/autoSpeak"), true).toBool()),
       m_voiceVolume(qBound(0, m_settings.value(QStringLiteral("voice/volume"), 80).toInt(), 100)),
-      m_avatarSize(qBound(70, m_settings.value(QStringLiteral("pet/sizePercent"), 100).toInt(), 175)),
+      m_avatarSize(qBound(MinimumAvatarSize,
+                          m_settings.value(QStringLiteral("pet/sizePercent"), 100).toInt(),
+                          MaximumAvatarSize)),
       m_agentThreadId(m_settings.value(QStringLiteral("agent/threadId")).toString().trimmed()),
       m_agentWorkspace(m_settings.value(QStringLiteral("agent/workspace")).toString().trimmed()),
       m_agentSandboxMode(normalizedAgentSandbox(
@@ -1962,7 +1964,7 @@ void StudyCompanion::setGameCompanionMode(bool enabled)
 
 void StudyCompanion::setAvatarSize(int percent)
 {
-    const int size = qBound(70, percent, 175);
+    const int size = qBound(MinimumAvatarSize, percent, MaximumAvatarSize);
     if (m_avatarSize == size)
         return;
     m_avatarSize = size;
