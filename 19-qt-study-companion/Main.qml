@@ -333,6 +333,12 @@ Window {
             if (pet.companion.mayInterrupt())
                 character.react("focusDone")
         }
+        function onDailyReminderChanged() {
+            const reminder = pet.companion.dailyReminder
+            if (reminder && reminder.title !== undefined && reminder.title !== ""
+                    && pet.companion.mayInterrupt())
+                character.react("reminder")
+        }
         function onAvatarImportFailed(message) { chat.showAvatarError(message) }
     }
 
@@ -399,6 +405,9 @@ Window {
         onFeedbackSerialChanged: pet.alphaRefreshNeeded = true
         paused: pointer.dragging
         reducedMotion: pet.reducedMotion
+        ambientMode: pet.companion.doNotDisturb ? "quiet" : "normal"
+        panelOpen: chat.visible
+        waitingConfirmation: pet.companion.agentApproval.length > 0
         trackingCursor: cursorTracker.running && !pet.reducedMotion && !pet.companion.doNotDisturb
         lookTarget: cursorTracker.direction
         pressed: pointer.leftDown && !pointer.dragging

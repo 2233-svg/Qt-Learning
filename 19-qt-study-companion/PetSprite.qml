@@ -12,6 +12,10 @@ Item {
     signal rigFinished(url source, bool ready)
     property bool paused: false
     property bool reducedMotion: false
+    property string ambientMode: "normal"
+    property bool panelOpen: false
+    property bool waitingConfirmation: false
+    property int animationSeed: Math.floor(Math.random() * 2147483647)
     property int restingPose: PetSprite.Idle
     property int reaction: -1
     property int reactionSerial: 0
@@ -126,6 +130,10 @@ Item {
             pose: sprite.pose
             moving: sprite.moving
             reducedMotion: sprite.reducedMotion
+            ambientMode: sprite.ambientMode
+            panelOpen: sprite.panelOpen
+            waitingConfirmation: sprite.waitingConfirmation
+            animationSeed: sprite.animationSeed
             reactionSerial: sprite.reactionSerial
             speechText: sprite.speechText
             speechDuration: sprite.speechDuration

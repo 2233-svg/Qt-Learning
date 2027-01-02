@@ -27,7 +27,58 @@ const actionLengths = {
     stretch: 2.62, shrug: 2.25, peek: 2.20, scratch: 2.40, clap: 2.25, heart: 2.38,
     point: 2.20, pray: 2.30, listen: 1.12, inspect: 1.55, missed: 1.26,
     cancel: 1.12, focusStart: 1.12, focusDone: 2.16, taskStart: 1.36, taskDone: 1.30,
-    lift: 0.55, settle: 0.50
+    lift: 0.55, settle: 0.50, reminder: 1.75
+}
+
+// Feedback is scheduled as an event layer. Higher priorities interrupt lower
+// ones immediately. Lower-priority events wait in a single slot and are played
+// after the current action has finished its release, unless they go stale.
+// Recovery blocks automatic idle actions while the springs settle.
+const defaultPolicy = { priority: 50, recover: 0.24, cooldown: 0.12 }
+const actionPolicies = {
+    lift: { priority: 100, recover: 0.46, cooldown: 0.10 },
+    settle: { priority: 92, recover: 0.40, cooldown: 0.08 },
+    cheer: { priority: 84, recover: 0.34, cooldown: 0.30 },
+    ponder: { priority: 82, recover: 0.32, cooldown: 0.30 },
+    headPat: { priority: 80, recover: 0.28, cooldown: 0.25 },
+    nod: { priority: 78, recover: 0.22, cooldown: 0.16 },
+    surprise: { priority: 78, recover: 0.30, cooldown: 0.20 },
+    fear: { priority: 78, recover: 0.32, cooldown: 0.20 },
+    focusDone: { priority: 74, recover: 0.38, cooldown: 0.36 },
+    focusStart: { priority: 70, recover: 0.28, cooldown: 0.20 },
+    missed: { priority: 66, recover: 0.24, cooldown: 0.22 },
+    cancel: { priority: 64, recover: 0.20, cooldown: 0.18 },
+    reminder: { priority: 60, recover: 0.28, cooldown: 0.80 },
+    taskDone: { priority: 58, recover: 0.22, cooldown: 0.22 },
+    taskStart: { priority: 46, recover: 0.20, cooldown: 0.18 },
+    inspect: { priority: 44, recover: 0.18, cooldown: 0.30 },
+    listen: { priority: 36, recover: 0.16, cooldown: 0.16 }
+}
+
+const ambientProfiles = {
+    normal: { energy: 1, cadence: 1, idleActions: true },
+    quiet: { energy: 0.42, cadence: 0.55, idleActions: false }
+}
+
+function policyFor(name) {
+    return actionPolicies[name] || defaultPolicy
+}
+
+function ambientFor(input) {
+    return ambientProfiles[input.ambient] || ambientProfiles.normal
+}
+
+function randomUnit(state) {
+    let value = state.randomState | 0
+    value ^= value << 13
+    value ^= value >>> 17
+    value ^= value << 5
+    state.randomState = value | 0
+    return (state.randomState >>> 0) / 4294967296
+}
+
+function randomRange(state, low, high) {
+    return low + randomUnit(state) * (high - low)
 }
 
 function previewDuration(name) {
@@ -64,21 +115,32 @@ const jointSpeeds = {
     waveSwing: 26, scratchStroke: 30, cheerBounce: 22, shoulderRaise: 12
 }
 
-function create(performance = null, feedbackSerial = -1) {
+function create(performance = null, feedbackSerial = -1, seed = 0x5a17c0de) {
     const values = Object.assign({}, idle)
     if (performance) {
         Object.assign(values, characterRest)
         addPose(values, performance.idle, 1)
     }
-    return { time: 0, phase: 0, pose: "", reaction: -1, blinkAt: 2.4,
+    const state = { time: 0, phase: 0, pose: "", reaction: -1, blinkAt: 2.4,
         action: "", feedbackSerial: feedbackSerial, feedbackAt: 0, hold: 0, lift: 0,
         feedbackCounts: {}, transitionFrom: null, transitionAt: 0,
         fidgetAt: 3.5, fidgetSide: 1, stillFor: 0, lookX: 0, lookY: 0,
         gazeX: 0, gazeY: 0, open: 0, wide: 0, round: 0, speech: null,
         actionOpen: 0, actionWide: 0, actionRound: 0, actionBlink: 0,
         actionOpenTarget: 0, actionWideTarget: 0, actionRoundTarget: 0, actionBlinkTarget: 0,
-        variant: 0, idleActionAt: 9 + Math.random() * 6, idleActionStarted: -100,
-        idleActionKind: -1, values: values, targetHistory: [], springs: {}, neck: null }
+        variant: 0, idleActionAt: 0, idleActionStarted: -100,
+        idleActionKind: -1, idleStrength: 0.62, pendingAction: null, actionSeenAt: {},
+        recoveryUntil: 0, presence: 0, waiting: 0, doubleBlink: false,
+        saccadeAt: 2, saccadeX: 0, saccadeY: 0, saccadeReturning: false,
+        randomState: (Number(seed) | 0) || 0x5a17c0de,
+        values: values, targetHistory: [], springs: {}, neck: null }
+    state.idleActionAt = randomRange(state, 9, 15)
+    state.fidgetAt = randomRange(state, 3.0, 4.8)
+    state.blinkAt = randomRange(state, 1.8, 3.2)
+    state.saccadeAt = randomRange(state, 1.4, 3.6)
+    state.rhythmOffset = randomRange(state, 0, 14)
+    state.weightCycle = randomRange(state, 12.4, 15.8)
+    return state
 }
 
 function smooth(t) {
@@ -181,27 +243,28 @@ function performGesture(goal, pose, t, start, arrive, release, end, amount = 1, 
     goal.rightFingerCurl += 0.48 * hand * (pose.rightPoint || 0)
 }
 
-function performIdle(goal, state, style, allowAction) {
+function performIdle(goal, state, style, allowAction, energy = 1, cadence = 1) {
     const t = (state.time - state.fidgetAt) * style.tempo
     if (t > 2.5) {
-        state.fidgetAt = state.time + (3.9 + Math.random() * 3.1) / style.tempo
+        state.fidgetAt = state.time + (3.9 + randomUnit(state) * 3.1) / (style.tempo * cadence)
         state.fidgetSide *= -1
     }
     if (allowAction && state.time >= state.idleActionAt) {
-        state.idleActionKind = (state.idleActionKind + 1 + Math.floor(Math.random() * 5)) % 6
+        state.idleActionKind = (state.idleActionKind + 1 + Math.floor(randomUnit(state) * 5)) % 6
+        state.idleStrength = randomRange(state, 0.54, 0.68)
         state.idleActionStarted = state.time
-        state.idleActionAt = state.time + 8 + Math.random() * 7
+        state.idleActionAt = state.time + 8 + randomUnit(state) * 7
     }
     const idleTime = (state.time - state.idleActionStarted) * style.tempo
     if (allowAction && idleTime >= 0 && idleTime < 2.65) {
         performRichReaction(goal, state, idleActionName(state.idleActionKind), idleTime,
-                            state.idleActionKind, 0.62)
+                            state.idleActionKind, state.idleStrength)
         return 0
     }
     if (!allowAction || t < 0 || t > 2.5)
         return 0
-    performGesture(goal, style.fidget, t, 0, 0.61, 1.05, 2.16)
-    return envelope(t, 0, 0.53, 1.91)
+    performGesture(goal, style.fidget, t, 0, 0.61, 1.05, 2.16, energy)
+    return envelope(t, 0, 0.53, 1.91) * energy
 }
 
 function idleActionName(kind) {
@@ -854,6 +917,18 @@ function performRichReaction(goal, state, name, t, variant, strength = 1) {
         goal.dip += 0.16 * settle
         goal.smile += 0.08 * settle
         break
+    case "reminder": {
+        const attentive = holdExpression(0.04, 0.34, 1.18, 1.72)
+        const nod = envelope(t, 0.16, 0.38, 0.74) * strength
+        goal.headPitch += 5.8 * nod - 1.2 * attentive
+        goal.headRoll += side * 4.0 * attentive
+        goal.chestRoll += side * 1.3 * attentive
+        goal.shift += side * 0.08 * attentive
+        goal.eyeY -= 0.06 * envelope(t, 0.12, 0.32, 0.68) * strength
+        goal.smile += 0.22 * attentive
+        goal.happy += 0.10 * attentive
+        break
+    }
     case "taskDone":
         goal.headPitch += (variant === 1 ? 8 : 6) * pulse
         goal.headRoll += side * 3 * settle
@@ -1014,23 +1089,24 @@ function applyLimbDynamics(state, goal, time, dt) {
     }
 }
 
-function weightTransfer(time) {
-    const phase = time % 14
-    if (phase < 2.4)
-        return -0.74 * smooth(phase / 2.4)
-    if (phase < 4.4)
+function weightTransfer(time, cycle = 14) {
+    const phase = time % cycle
+    const scale = cycle / 14
+    if (phase < 2.4 * scale)
+        return -0.74 * smooth(phase / (2.4 * scale))
+    if (phase < 4.4 * scale)
         return -0.74
-    if (phase < 7.8)
-        return -0.74 + 1.56 * smooth((phase - 4.4) / 3.4)
-    if (phase < 10.4)
+    if (phase < 7.8 * scale)
+        return -0.74 + 1.56 * smooth((phase - 4.4 * scale) / (3.4 * scale))
+    if (phase < 10.4 * scale)
         return 0.82
-    return 0.82 * (1 - smooth((phase - 10.4) / 3.6))
+    return 0.82 * (1 - smooth((phase - 10.4 * scale) / (3.6 * scale)))
 }
 
 function applyIdleDetail(goal, state, weight, time) {
     const start = time - state.fidgetAt
     if (start > 1.5) {
-        state.fidgetAt = time + 3.8 + Math.random() * 2.6
+        state.fidgetAt = time + 3.8 + randomUnit(state) * 2.6
         state.fidgetSide *= -1
     }
     const release = weight * envelope(start, 0.06, 0.51, 1.46)
@@ -1088,23 +1164,68 @@ function speechAt(track, elapsed, duration) {
     return result
 }
 
+function beginAction(state, command, style) {
+    const kind = command.kind
+    state.action = kind
+    state.feedbackAt = state.time
+    const previous = state.feedbackCounts[kind] || 0
+    state.variant = command.previewing ? 0 : previous % 5
+    if (command.leftArm === false && command.rightArm && kind === "wave")
+        state.variant |= 1
+    if (command.rightArm === false && command.leftArm && (kind === "ponder" || kind === "point"))
+        state.variant |= 1
+    if (kind && !command.previewing)
+        state.feedbackCounts[kind] = previous + 1
+    state.actionTempo = command.previewing || !style ? 1 : style.tempo
+    state.actionSeenAt[kind] = state.time
+    state.recoveryUntil = state.time + (actionLengths[kind] || 0) / (state.actionTempo || 1)
+        + policyFor(kind).recover
+    state.idleActionStarted = -100
+}
+
 function selectAction(state, input, style) {
     if (input.feedbackSerial === state.feedbackSerial)
         return
     state.feedbackSerial = input.feedbackSerial
-    state.feedbackAt = state.time
-    const kind = input.feedback
-    state.action = kind === "click" ? "nod" : kind === "head" ? "headPat" : kind
-    const previous = state.feedbackCounts[kind] || 0
-    state.variant = input.previewing ? 0 : previous % 5
-    if (input.leftArm === false && input.rightArm && kind === "wave")
-        state.variant |= 1
-    if (input.rightArm === false && input.leftArm && (kind === "ponder" || kind === "point"))
-        state.variant |= 1
-    if (kind && !input.previewing)
-        state.feedbackCounts[kind] = previous + 1
-    state.actionTempo = input.previewing || !style ? 1 : style.tempo
-    state.idleActionStarted = -100
+    const rawKind = input.feedback
+    if (!rawKind) {
+        state.action = ""
+        state.pendingAction = null
+        return
+    }
+    const kind = rawKind === "click" ? "nod" : rawKind === "head" ? "headPat" : rawKind
+    const command = { kind: kind, previewing: !!input.previewing,
+        leftArm: input.leftArm, rightArm: input.rightArm }
+    const elapsed = (state.time - state.feedbackAt) * (state.actionTempo || 1)
+    const active = !!state.action && elapsed < (actionLengths[state.action] || 0)
+    if (active && !input.previewing) {
+        const currentPolicy = policyFor(state.action)
+        const nextPolicy = policyFor(kind)
+        if (nextPolicy.priority < currentPolicy.priority) {
+            const pending = state.pendingAction
+            if (!pending || nextPolicy.priority >= policyFor(pending.kind).priority)
+                state.pendingAction = Object.assign({ at: state.time }, command)
+            return
+        }
+    }
+    state.pendingAction = null
+    const previousAt = state.actionSeenAt[kind]
+    if (!input.previewing && previousAt !== undefined
+            && state.time - previousAt < policyFor(kind).cooldown)
+        return
+    beginAction(state, command, style)
+}
+
+function activatePending(state, style) {
+    const pending = state.pendingAction
+    if (!pending)
+        return
+    const elapsed = (state.time - state.feedbackAt) * (state.actionTempo || 1)
+    if (state.action && elapsed < (actionLengths[state.action] || 0))
+        return
+    state.pendingAction = null
+    if (state.time - pending.at <= 4.0)
+        beginAction(state, pending, style)
 }
 
 function applyInteraction(goal, state, input, dt, actionTime) {
@@ -1170,10 +1291,15 @@ function step(state, pose, reaction, dt, input, style = null) {
         state.transitionAt = state.time
     }
     selectAction(state, input, style)
+    activatePending(state, style)
     if (poseChanged) {
         state.pose = pose
         state.reaction = reaction
         state.phase = 0
+        state.saccadeX = 0
+        state.saccadeY = 0
+        state.saccadeReturning = false
+        state.saccadeAt = state.time + randomRange(state, 0.9, 2.1)
         if (pose === "talking")
             state.speech = speechCues(input.speechText)
         if (pose === "greet" || pose === "concern")
@@ -1184,7 +1310,9 @@ function step(state, pose, reaction, dt, input, style = null) {
     const time = state.time
     const actionTime = (time - state.feedbackAt) * (state.actionTempo || 1)
     const actionPlaying = actionTime < (actionLengths[state.action] || 0)
+    const ambient = ambientFor(input)
     const allowIdleAction = !input.previewing && !actionPlaying && !input.pressed && !input.dragging
+        && time >= state.recoveryUntil && ambient.idleActions
     const goal = Object.assign({}, idle, style ? characterRest : clips[pose] || {})
     state.actionOpenTarget = 0
     state.actionWideTarget = 0
@@ -1196,22 +1324,30 @@ function step(state, pose, reaction, dt, input, style = null) {
     }
 
     const pace = style ? style.tempo : 1
-    const pulse = time * pace
+    const rhythm = time * ambient.cadence
+    const pulse = rhythm * pace
     const vitality = style ? style.vitality : 1
-    const breath = Math.sin(pulse * 1.64) * 0.72 + Math.sin(pulse * 0.74) * 0.28
-    const sway = vitality * (Math.sin(pulse * 0.58 - 0.6) * 0.72 + Math.sin(pulse * 0.91 + 0.3) * 0.28)
+    const breath = (Math.sin(pulse * 1.64) * 0.72 + Math.sin(pulse * 0.74) * 0.28) * ambient.energy
+    const sway = vitality * ambient.energy
+        * (Math.sin(pulse * 0.58 - 0.6) * 0.72 + Math.sin(pulse * 0.91 + 0.3) * 0.28)
     const quiet = vitality * (actionPlaying ? 0.28 : pose === "idle" ? 1 : pose === "focusing" ? 0.38 : 0.55)
-    const leftSwing = Math.sin(time * 1.63 - 1.0) * quiet
-    const rightSwing = Math.sin(time * 1.41 + 1.3) * quiet
-    goal.shift += (weightTransfer(pulse + 0.38) + sway * 0.16) * quiet
+        * ambient.energy
+    const leftSwing = Math.sin(rhythm * 1.63 - 1.0) * quiet
+    const rightSwing = Math.sin(rhythm * 1.41 + 1.3) * quiet
+    // Character previews stay repeatable so each preset can be compared
+    // against the same rest pose. Live performances keep the seeded offsets.
+    const pulseOffset = input.previewing ? 0.38 : 0.38 + state.rhythmOffset
+    const weightCycle = input.previewing ? 14 : state.weightCycle
+    goal.shift += (weightTransfer(pulse + pulseOffset, weightCycle) + sway * 0.16) * quiet
     goal.dip += quiet * (0.13 + 0.18 * Math.abs(sway))
     goal.lean += breath * quiet * 0.16
     const looking = input.trackingCursor && !input.dragging
     const attention = pose === "focusing" || pose === "celebrate" ? 0.45
         : pose === "thinking" || pose === "preparing" ? 0.42
         : pose === "talking" ? 0.32 + 0.48 * smooth(t / 1.5) : 1
-    const curious = envelope((time + 3) % 11, 3.1, 4.15, 5.4)
-    const detail = pose === "idle" && style ? performIdle(goal, state, style, allowIdleAction)
+    const curious = envelope((rhythm + 3) % 11, 3.1, 4.15, 5.4)
+    const detail = pose === "idle" && style
+        ? performIdle(goal, state, style, allowIdleAction, ambient.energy, ambient.cadence)
         : !style && allowIdleAction && pose === "idle" ? applyIdleDetail(goal, state, 1, time) : 0
     const cursorMoved = Math.hypot(input.x - state.lookX, input.y - state.lookY) > 0.018
     state.stillFor = cursorMoved ? 0 : state.stillFor + dt
@@ -1219,38 +1355,83 @@ function step(state, pose, reaction, dt, input, style = null) {
     state.lookY = input.y
     const glance = state.stillFor > 1.5 && looking ? detail * state.fidgetSide : 0
     const gaze = style ? style.gaze : 1
+    const idleSaccade = pose === "idle" && !looking && !actionPlaying && !input.previewing
+    if (idleSaccade && time >= state.saccadeAt) {
+        if (state.saccadeReturning) {
+            state.saccadeX = 0
+            state.saccadeY = 0
+            state.saccadeReturning = false
+            state.saccadeAt = time + randomRange(state, 1.3, 3.4) / ambient.cadence
+        } else {
+            let horizontal = randomRange(state, -0.25, 0.25)
+            if (Math.abs(horizontal) < 0.07)
+                horizontal = horizontal < 0 ? -0.07 : 0.07
+            state.saccadeX = horizontal
+            state.saccadeY = randomRange(state, -0.09, 0.11)
+            state.saccadeReturning = true
+            state.saccadeAt = time + randomRange(state, 0.85, 1.75) / ambient.cadence
+        }
+    }
+    const idleAttention = idleSaccade ? ambient.energy : 0
     state.gazeX = ease(state.gazeX, looking ? input.x * attention * gaze + 0.10 * glance
-        : Math.sin(time * 0.53) * 0.17 + (pose === "idle" ? 0.18 * curious : 0), 19, dt)
-    state.gazeY = ease(state.gazeY, looking ? input.y * attention * gaze + 0.06 * Math.abs(glance) : 0, 18, dt)
+        : (Math.sin(rhythm * 0.53) * 0.17 + (pose === "idle" ? 0.18 * curious : 0)) * ambient.energy
+            + state.saccadeX * idleAttention, 19, dt)
+    state.gazeY = ease(state.gazeY, looking ? input.y * attention * gaze + 0.06 * Math.abs(glance)
+        : state.saccadeY * idleAttention, 18, dt)
     goal.chestRoll += sway * 1.1
     goal.headRoll += sway * -0.57
     goal.headYaw = (looking ? goal.headYaw * 0.4 : goal.headYaw) + state.gazeX * 12
     goal.headPitch += state.gazeY * 8 + breath * 0.75
     if (pose === "idle" && !looking)
-        goal.headRoll += curious * 1.8
+        goal.headRoll += curious * 1.8 * ambient.energy
     goal.leftArm += sway * 1.9 + leftSwing * 1.4
     goal.rightArm += sway * 1.4 - rightSwing * 1.5
     goal.leftElbow += 1.9 * leftSwing
     goal.rightElbow -= 1.6 * rightSwing
     goal.leftBend -= 2.0 * leftSwing
     goal.rightBend -= 1.8 * rightSwing
-    goal.wrist += 2.8 * Math.sin(time * 1.63 - 1.48) * quiet
-    goal.rightWrist -= 2.6 * Math.sin(time * 1.41 + 0.84) * quiet
-    goal.wristPitch += 2.7 * Math.sin(time * 1.63 - 1.63) * quiet
-    goal.rightWristPitch += 2.5 * Math.sin(time * 1.41 + 0.65) * quiet
-    goal.fingerCurl += 0.048 * Math.sin(time * 1.63 - 1.92) * quiet
-    goal.rightFingerCurl += 0.044 * Math.sin(time * 1.41 + 0.37) * quiet
+    goal.wrist += 2.8 * Math.sin(rhythm * 1.63 - 1.48) * quiet
+    goal.rightWrist -= 2.6 * Math.sin(rhythm * 1.41 + 0.84) * quiet
+    goal.wristPitch += 2.7 * Math.sin(rhythm * 1.63 - 1.63) * quiet
+    goal.rightWristPitch += 2.5 * Math.sin(rhythm * 1.41 + 0.65) * quiet
+    goal.fingerCurl += 0.048 * Math.sin(rhythm * 1.63 - 1.92) * quiet
+    goal.rightFingerCurl += 0.044 * Math.sin(rhythm * 1.41 + 0.37) * quiet
     goal.fingerRipple += (0.12 + 0.05 * Math.sin(pulse * 1.17)) * quiet
     goal.rightFingerRipple += (0.12 + 0.05 * Math.sin(pulse * 1.06 + 2)) * quiet
 
     if (!style)
         performImportedAvatar(goal, pose, t, input)
+    state.presence = ease(state.presence,
+        input.panelOpen && pose === "idle" && !actionPlaying ? 1 : 0, 5.2, dt)
+    state.waiting = ease(state.waiting,
+        input.waitingConfirmation && !actionPlaying ? 1 : 0, 4.8, dt)
+    if (state.presence > 0.001) {
+        goal.chestYaw -= 1.2 * state.presence
+        goal.headYaw += 1.5 * state.presence
+        goal.headPitch -= 0.8 * state.presence
+        goal.smile += 0.035 * state.presence
+    }
+    if (state.waiting > 0.001) {
+        const expectant = Math.sin(rhythm * 0.86) * state.waiting * ambient.energy
+        goal.headRoll += 1.7 * state.waiting + 0.42 * expectant
+        goal.headPitch -= 1.0 * state.waiting
+        goal.chestRoll += 0.55 * state.waiting
+        goal.smile += 0.025 * state.waiting
+        goal.eyeX += 0.055 * expectant
+    }
 
     let blink = 0
     if (time >= state.blinkAt) {
         blink = envelope(time - state.blinkAt, 0, 0.065, 0.185)
-        if (time - state.blinkAt > 0.185)
-            state.blinkAt = time + (2.65 + Math.random() * 2.3) / pace
+        if (time - state.blinkAt > 0.185) {
+            if (state.doubleBlink) {
+                state.doubleBlink = false
+                state.blinkAt = time + 0.235
+            } else {
+                state.blinkAt = time + randomRange(state, 2.65, 4.95) / (pace * ambient.cadence)
+                state.doubleBlink = randomUnit(state) < 0.14
+            }
+        }
     }
     applyInteraction(goal, state, input, dt, actionTime)
     state.actionOpen = ease(state.actionOpen, state.actionOpenTarget, 25, dt)

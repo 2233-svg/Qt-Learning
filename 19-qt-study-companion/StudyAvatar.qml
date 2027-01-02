@@ -15,6 +15,10 @@ View3D {
     required property int pose
     required property bool moving
     property bool reducedMotion: false
+    property string ambientMode: "normal"
+    property bool panelOpen: false
+    property bool waitingConfirmation: false
+    property int animationSeed: 0x5a17c0de
     required property int reactionSerial
     required property string speechText
     required property real speechDuration
@@ -75,7 +79,7 @@ View3D {
         source: view.rigSource
         onLoaded: {
             view.joints = {}
-            view.motion = Motion.create(view.performance, view.feedbackSerial)
+            view.motion = Motion.create(view.performance, view.feedbackSerial, view.animationSeed)
             const compatible = view.ready
             view.body = compatible ? Legs.bind(view.actor) : null
             view.hands = compatible ? Hands.bind(view.actor) : null
@@ -110,13 +114,25 @@ View3D {
         onTriggered: {
             if (view.hair && frameTime > 0.10)
                 Hair.reset(view.hair)
-            view.advance(Math.min(frameTime, 1 / 20))
+            const elapsed = Math.min(frameTime, 1 / 20)
+            if (view.ambientMode === "quiet") {
+                view.quietAccumulator += elapsed
+                if (view.quietAccumulator < 1 / 30)
+                    return
+                const reducedStep = Math.min(view.quietAccumulator, 1 / 20)
+                view.quietAccumulator = 0
+                view.advance(reducedStep)
+            } else {
+                view.quietAccumulator = 0
+                view.advance(elapsed)
+            }
         }
     }
 
     readonly property var performance: Performances.forCharacter(characterId)
-    property var motion: Motion.create()
-    onPerformanceChanged: motion = Motion.create(performance, feedbackSerial)
+    property var motion: Motion.create(null, -1, animationSeed)
+    onPerformanceChanged: motion = Motion.create(performance, feedbackSerial, animationSeed)
+    onAnimationSeedChanged: motion = Motion.create(performance, feedbackSerial, animationSeed)
     property var joints: ({})
     property var body: null
     property var hands: null
@@ -133,6 +149,7 @@ View3D {
     property point armOffset: Qt.point(0, 0)
     property real headX: 0
     property real headY: 2.15
+    property real quietAccumulator: 0
     readonly property var actor: rig.item
     onMovingChanged: {
         if (!moving && ready && hair)
@@ -142,9 +159,14 @@ View3D {
         if (reducedMotion && ready) {
             if (hair)
                 Hair.reset(hair)
-            motion = Motion.create(performance, feedbackSerial)
+            motion = Motion.create(performance, feedbackSerial, animationSeed)
             advance(1 / 60)
         }
+    }
+    onAmbientModeChanged: {
+        quietAccumulator = 0
+        if (hair)
+            Hair.reset(hair)
     }
 
     function restArmOffset(side) {
@@ -249,7 +271,8 @@ View3D {
             feedback: feedback, feedbackSerial: feedbackSerial,
             previewing: previewing || reducedMotion,
             leftArm: motionCapabilities.leftArm, rightArm: motionCapabilities.rightArm,
-            speechText: speechText, speechDuration: speechDuration, speechTone: speechTone
+            speechText: speechText, speechDuration: speechDuration, speechTone: speechTone,
+            ambient: ambientMode, panelOpen: panelOpen, waitingConfirmation: waitingConfirmation
         }, performance)
         const a = frame.angles
         if (body) {
@@ -276,14 +299,17 @@ View3D {
 
         const blink = frame.blink
         const speaking = Math.min(1, frame.open + frame.wide + frame.round)
+        const hasSmile = actor.morph_smile !== undefined
+        const hasLaugh = actor.morph_laugh !== undefined
         const smile = a.smile * (1 - 0.83 * speaking)
+            + (!hasLaugh && hasSmile ? a.laugh * (1 - speaking) * 0.42 : 0)
         const hasHappyEyes = actor.morph_happy_eyes !== undefined
         const happy = hasHappyEyes ? a.happy : 0
         applyMorph("morph_blink", blink)
         applyMorph("morph_happy_eyes", (1 - blink) * happy)
         applyMorph("morph_focus_eyes", (1 - blink) * a.squint * (1 - 0.78 * happy))
         applyMorph("morph_smile", smile)
-        applyMorph("morph_laugh", a.laugh * (1 - speaking) + (actor.morph_smile === undefined ? smile * 0.58 : 0))
+        applyMorph("morph_laugh", a.laugh * (1 - speaking) + (!hasSmile ? smile * 0.58 : 0))
         applyMorph("morph_talk_open", frame.open
             + (actor.morph_talk_wide === undefined ? frame.wide * 0.35 : 0)
             + (actor.morph_talk_round === undefined ? frame.round * 0.7 : 0))

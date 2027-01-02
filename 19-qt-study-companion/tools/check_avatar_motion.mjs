@@ -7,7 +7,8 @@ function qmlLibrary(file, names) {
     return new Function(`${source}\nreturn {${names.join(",")}}`)()
 }
 
-const motion = qmlLibrary("../AvatarMotion.js", ["create", "step", "actionLengths", "previewDuration"])
+const motion = qmlLibrary("../AvatarMotion.js",
+    ["create", "step", "actionLengths", "previewDuration", "actionPolicies", "ambientProfiles"])
 const profiles = qmlLibrary("../AvatarPerformances.js", ["forCharacter"])
 const input = {
     x: 0, y: 0, trackingCursor: false, pressed: false, dragging: false,
@@ -34,12 +35,13 @@ const avatarPage = readFileSync(new URL("../AvatarPage.qml", import.meta.url), "
 const companionCpp = readFileSync(new URL("../src/studycompanion.cpp", import.meta.url), "utf8")
 const motionSource = readFileSync(new URL("../AvatarMotion.js", import.meta.url), "utf8")
 const armSource = readFileSync(new URL("../AvatarArms.js", import.meta.url), "utf8")
+const studyAvatarSource = readFileSync(new URL("../StudyAvatar.qml", import.meta.url), "utf8")
 const catalog = JSON.parse(readFileSync(
     new URL("../assets/local-model/presets/presets.json", import.meta.url), "utf8"))
 const characterProfiles = JSON.parse(readFileSync(
     new URL("../assets/character-profiles.json", import.meta.url), "utf8"))
 const previewNames = [...main.matchAll(/reaction: "([^"]+)"/g)].map(match => match[1])
-const eventNames = ["listen", "inspect", "taskStart", "taskDone", "missed", "cancel", "focusStart", "focusDone"]
+const eventNames = ["listen", "inspect", "taskStart", "taskDone", "missed", "cancel", "focusStart", "focusDone", "reminder"]
 assert.ok(previewNames.includes("nod") && previewNames.includes("headPat"))
 assert.ok(!previewNames.includes("click") && !previewNames.includes("head"))
 assert.equal(previewNames.length, 20, "Every named preview action needs an inspection")
@@ -72,6 +74,16 @@ const stretchArmSource = armSource.match(/function reachStretch[\s\S]*?\n\}/)
 assert.ok(stretchArmSource, "Missing the side-stretch arm implementation")
 assert.ok(!/reachHips|\bwaist\b|\bhips\b/.test(stretchArmSource[0].replace(/\/\/.*$|^\s*\*.*$/gm, "")),
     "The auxiliary arm during a stretch must hang freely instead of resting on the hip")
+assert.ok(!/Math\.random/.test(motionSource),
+    "Animation timing must use the seeded generator so idle variation stays reproducible")
+assert.match(studyAvatarSource, /ambientMode === "quiet"[\s\S]*?1 \/ 30/,
+    "Quiet mode must throttle procedural animation updates")
+assert.match(studyAvatarSource, /ambient: ambientMode, panelOpen: panelOpen, waitingConfirmation: waitingConfirmation/,
+    "Ambient and sustained context layers must reach the animation controller")
+assert.match(main, /ambientMode: pet\.companion\.doNotDisturb \? "quiet" : "normal"/,
+    "Do-not-disturb mode must lower desktop pet animation energy")
+assert.match(main, /onDailyReminderChanged\(\)[\s\S]*?character\.react\("reminder"\)/,
+    "Proactive reminders must trigger a lightweight desktop pet acknowledgement")
 
 const facialKeys = ["smile", "happy", "laugh", "squint", "eyeX", "eyeY", "open", "wide", "round"]
 const actionContracts = {
@@ -276,6 +288,170 @@ for (const style of [profiles.forCharacter("dracaena"), profiles.forCharacter("p
             assert.ok(Math.abs(state.values[key]) < 0.06,
                 `${pose}/${speechTone}: ${key} did not settle after leaving the state`)
     }
+
+    if (!style)
+        continue
+    const liveInput = { ...input, previewing: false }
+    const replyTrack = sequence(style, "reminder", 60)
+    assert.ok(replyTrack.some(frame => frame.headPitch > 2.5 && frame.smile > 0.14 && frame.happy > 0.05),
+        "Reminder must answer with a quiet nod and a small smile")
+    assert.ok(absolutePeak(replyTrack, "learned") === 0 && absolutePeak(replyTrack, "hipLeft") < 0.05,
+        "Reminder must stay lighter than the expressive preview actions")
+
+    // Seeded variation is reproducible, and successive idle actions change
+    // both their choice and their amplitude without repeating back to back.
+    const firstSeed = motion.create(style, 0, 0x1234)
+    const sameSeed = motion.create(style, 0, 0x1234)
+    const otherSeed = motion.create(style, 0, 0x9876)
+    assert.equal(firstSeed.weightCycle, sameSeed.weightCycle, "Seeded rhythm is not reproducible")
+    assert.equal(firstSeed.idleActionAt, sameSeed.idleActionAt, "Seeded idle schedule is not reproducible")
+    assert.notEqual(firstSeed.weightCycle, otherSeed.weightCycle, "Different sessions share one identical rhythm")
+    assert.notEqual(firstSeed.saccadeAt, otherSeed.saccadeAt, "Different sessions share one gaze schedule")
+
+    const idleState = motion.create(style, 0, 0x2468)
+    const idleHistory = []
+    let previousIdleStart = idleState.idleActionStarted
+    for (let frame = 0; frame < 50 * 60; ++frame) {
+        motion.step(idleState, "idle", 0, 1 / 60, liveInput, style)
+        if (idleState.idleActionStarted !== previousIdleStart) {
+            idleHistory.push({ time: idleState.idleActionStarted, kind: idleState.idleActionKind,
+                strength: idleState.idleStrength })
+            previousIdleStart = idleState.idleActionStarted
+        }
+    }
+    assert.ok(idleHistory.length >= 3, "Long idle did not produce enough varied small actions")
+    for (let index = 1; index < idleHistory.length; ++index) {
+        assert.notEqual(idleHistory[index].kind, idleHistory[index - 1].kind,
+            "The same idle action repeated back to back")
+        assert.ok(idleHistory[index].time - idleHistory[index - 1].time >= 8,
+            "Idle actions ignored their cooldown")
+    }
+    assert.ok(new Set(idleHistory.map(entry => entry.strength)).size > 1,
+        "Idle actions never vary their amplitude")
+
+    // Quiet mode lowers the cadence and amplitude of the living layer, keeps
+    // breathing and saccades alive, and suppresses larger automatic actions.
+    function ambientRange(ambient) {
+        const state = motion.create(style, 0, 0x13579)
+        const low = {}
+        const high = {}
+        let previous = null
+        let largestStep = 0
+        for (let frame = 0; frame < 8 * 60; ++frame) {
+            const result = motion.step(state, "idle", 0, 1 / 60, { ...liveInput, ambient }, style)
+            for (const key of ["headRoll", "shift", "wrist", "rightWrist"]) {
+                const value = result.angles[key]
+                low[key] = Math.min(low[key] ?? value, value)
+                high[key] = Math.max(high[key] ?? value, value)
+            }
+            if (previous) {
+                for (const key in result.angles)
+                    largestStep = Math.max(largestStep, Math.abs(result.angles[key] - previous[key]))
+            }
+            previous = { ...result.angles }
+        }
+        return { range: Object.fromEntries(Object.keys(low).map(key => [key, high[key] - low[key]])),
+            idleStarted: state.idleActionStarted, largestStep }
+    }
+    const normalAmbient = ambientRange("normal")
+    const quietAmbient = ambientRange("quiet")
+    assert.ok(quietAmbient.range.shift < normalAmbient.range.shift * 0.65
+        && quietAmbient.range.headRoll < normalAmbient.range.headRoll * 0.65,
+        "Quiet mode did not soften the breathing and weight-shift layers")
+    assert.ok(quietAmbient.range.wrist < normalAmbient.range.wrist * 0.65
+        || quietAmbient.range.rightWrist < normalAmbient.range.rightWrist * 0.65,
+        "Quiet mode left the wrist follow-through at full strength")
+    assert.ok(quietAmbient.idleStarted < 0, "Quiet mode started a large automatic idle action")
+    assert.ok(quietAmbient.largestStep < 1.5, "Quiet mode introduced a discontinuity")
+
+    // Event priorities interrupt upward immediately and queue softer feedback.
+    const priorityState = motion.create(style, 0, 77)
+    motion.step(priorityState, "idle", 0, 1 / 60,
+        { ...liveInput, feedback: "focusDone", feedbackSerial: 1 }, style)
+    assert.equal(priorityState.action, "focusDone")
+    assert.ok(priorityState.recoveryUntil > priorityState.feedbackAt + motion.actionLengths.focusDone,
+        "A high-priority action did not reserve recovery time")
+    motion.step(priorityState, "idle", 0, 1 / 60,
+        { ...liveInput, feedback: "listen", feedbackSerial: 2 }, style)
+    assert.equal(priorityState.action, "focusDone", "Soft feedback interrupted a settled high-priority action")
+    assert.equal(priorityState.pendingAction?.kind, "listen", "Soft feedback was dropped instead of queued")
+    let pendingActivated = false
+    let priorityJump = 0
+    let priorityPrevious = { ...priorityState.values }
+    for (let frame = 0; frame < Math.ceil(motion.actionLengths.focusDone * 60) + 8; ++frame) {
+        const result = motion.step(priorityState, "idle", 0, 1 / 60,
+            { ...liveInput, feedback: "listen", feedbackSerial: 2 }, style)
+        for (const key in result.angles)
+            priorityJump = Math.max(priorityJump, Math.abs(result.angles[key] - priorityPrevious[key]))
+        priorityPrevious = { ...result.angles }
+        if (priorityState.action === "listen") {
+            pendingActivated = true
+            break
+        }
+    }
+    assert.ok(pendingActivated && priorityState.pendingAction === null,
+        "Queued feedback never ran after the high-priority release")
+    assert.ok(priorityJump < 1.5, "Priority hand-off jumped instead of blending")
+
+    const preemptState = motion.create(style, 0, 78)
+    motion.step(preemptState, "idle", 0, 1 / 60,
+        { ...liveInput, feedback: "inspect", feedbackSerial: 1 }, style)
+    motion.step(preemptState, "idle", 0, 1 / 60,
+        { ...liveInput, feedback: "lift", feedbackSerial: 2 }, style)
+    assert.equal(preemptState.action, "lift", "Direct manipulation failed to preempt background feedback")
+    assert.equal(preemptState.pendingAction, null, "Interruption left stale queued feedback")
+
+    const cooldownState = motion.create(style, 0, 79)
+    motion.step(cooldownState, "idle", 0, 1 / 60,
+        { ...liveInput, feedback: "inspect", feedbackSerial: 1 }, style)
+    const firstInspectAt = cooldownState.feedbackAt
+    for (let frame = 0; frame < 6; ++frame)
+        motion.step(cooldownState, "idle", 0, 1 / 60,
+            { ...liveInput, feedback: "inspect", feedbackSerial: 2 }, style)
+    assert.equal(cooldownState.feedbackAt, firstInspectAt, "Repeated low-priority feedback bypassed its cooldown")
+    for (let frame = 0; frame < 24; ++frame)
+        motion.step(cooldownState, "idle", 0, 1 / 60,
+            { ...liveInput, feedback: "inspect", feedbackSerial: 2 }, style)
+    motion.step(cooldownState, "idle", 0, 1 / 60,
+        { ...liveInput, feedback: "inspect", feedbackSerial: 3 }, style)
+    assert.ok(cooldownState.feedbackAt > firstInspectAt, "Feedback did not return after its cooldown")
+
+    // Sustained context is a posture layer rather than another feedback clip.
+    const postureState = motion.create(style, 0, 0x55aa)
+    let postureJump = 0
+    let posturePrevious = null
+    for (let frame = 0; frame < 120; ++frame) {
+        const result = motion.step(postureState, "idle", 0, 1 / 60, {
+            ...liveInput, panelOpen: frame >= 30, waitingConfirmation: frame >= 60
+        }, style)
+        if (posturePrevious) {
+            for (const key in result.angles)
+                postureJump = Math.max(postureJump, Math.abs(result.angles[key] - posturePrevious[key]))
+        }
+        posturePrevious = { ...result.angles }
+    }
+    assert.ok(postureState.presence > 0.85 && postureState.waiting > 0.85,
+        "Panel and confirmation posture layers did not blend in")
+    assert.ok(postureJump < 1.5, `Sustained posture layers caused a hard switch: ${postureJump}`)
+
+    // Lip shapes are driven only by speech, mix three visemes, pause on
+    // punctuation and return to silence after the duration expires.
+    const speechState = motion.create(style, 0, 80)
+    let maxOpen = 0
+    let maxWide = 0
+    let maxRound = 0
+    for (let frame = 0; frame < 170; ++frame) {
+        const result = motion.step(speechState, "talking", 1, 1 / 60, {
+            ...liveInput, speechText: "你好，请说明 a i u。", speechDuration: 2, speechTone: "neutral"
+        }, style)
+        maxOpen = Math.max(maxOpen, result.open)
+        maxWide = Math.max(maxWide, result.wide)
+        maxRound = Math.max(maxRound, result.round)
+    }
+    assert.ok(maxOpen > 0.05 && maxWide > 0.04 && maxRound > 0.05,
+        "Speech did not mix open, wide and round mouth shapes")
+    assert.ok(speechState.open < 0.03 && speechState.wide < 0.03 && speechState.round < 0.03,
+        "Mouth shapes stayed open after speech ended")
 }
 
-console.log(`Verified ${previewNames.length} named previews, ${eventNames.length} feedback events and five reply tones on both profiles.`)
+console.log(`Verified ${previewNames.length} named previews and five reply tones on the character and generic profiles; verified ${eventNames.length} feedback events, priority recovery, quiet mode, controlled idle variation and lip sync on the dracaena profile.`)
