@@ -182,6 +182,11 @@ def shade_scene(qml, original, materials, layer_assets):
         if detail_asset:
             lines.append(f"        detailTexture: {detail_asset['id']}Texture")
             lines.append("        detailStrength: 1.000")
+            in_skin_tone = any(term in style.get("detail_name", "") for term in ("\u808c", "\u76ae\u80a4"))
+            if in_skin_tone and kind != "skin":
+                # Skin artwork painted over a cloth-graded atlas needs its own
+                # warm, brighter grade to match the skin surfaces beside it.
+                lines.append("        detailGrade: Qt.vector3d(1.450, 1.200, 1.050)")
         if sphere_asset:
             mode = style.get("sphere_mode", 2)
             if mode == 1:

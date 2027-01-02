@@ -395,4 +395,24 @@ qt_generate_deploy_qml_app_script(
     NO_UNSUPPORTED_PLATFORM_ERROR
     ${deployOptions}
 )
-install(SCRIPT ${deployScript})
+# Qt's generated deployment script derives the qt.conf path from
+# ${DESTDIR}${CMAKE_INSTALL_PREFIX} and aborts when that prefix is relative,
+# which `cmake --install --prefix out/install` passes straight through. Normalize
+# the prefix to an absolute path before handing control to the Qt script.
+set(deployWrapperScript
+    "${CMAKE_CURRENT_BINARY_DIR}/deploy_qml_app_StudyCompanion_prefix_wrapper-$<CONFIG>.cmake")
+set(deployWrapperContent [==[
+if(NOT IS_ABSOLUTE "${CMAKE_INSTALL_PREFIX}")
+    get_filename_component(CMAKE_INSTALL_PREFIX "${CMAKE_INSTALL_PREFIX}" ABSOLUTE)
+endif()
+set(_studyDeployPrefix "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}")
+if(NOT IS_ABSOLUTE "${_studyDeployPrefix}")
+    get_filename_component(_studyDeployPrefix "${_studyDeployPrefix}" ABSOLUTE)
+endif()
+set(QT_DEPLOY_PREFIX "${_studyDeployPrefix}")
+include("@STUDY_COMPANION_DEPLOY_SCRIPT@")
+]==])
+string(REPLACE "@STUDY_COMPANION_DEPLOY_SCRIPT@" "${deployScript}"
+    deployWrapperContent "${deployWrapperContent}")
+file(GENERATE OUTPUT "${deployWrapperScript}" CONTENT "${deployWrapperContent}")
+install(SCRIPT "${deployWrapperScript}")

@@ -18,7 +18,7 @@ void MAIN()
     if (detailStrength > 0.0001) {
         vec4 detail = texture(detailMap, UV0);
         detailAlpha = clamp(detail.a * detailStrength, 0.0, 1.0);
-        graded = mix(graded, linearize(detail.rgb) * grade, detailAlpha);
+        graded = mix(graded, linearize(detail.rgb) * grade * detailGrade, detailAlpha);
     }
 
     // PMX sphere maps are view-space matcaps. Multiply maps shape the base

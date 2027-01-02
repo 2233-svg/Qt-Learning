@@ -11,6 +11,7 @@ Node {
     Texture { id: toon_01Ramp; source: "ramps/toon_01.png"; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
     Texture { id: toon_03Ramp; source: "ramps/toon_03.png"; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
     Texture { id: toon_02Ramp; source: "ramps/toon_02.png"; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
+    Texture { id: detail0Texture; source: "layers/detail_00.png"; generateMipmaps: true; mipFilter: Texture.Linear; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
 
     property alias rig_chest: chest
     property alias rig_neck: neck
@@ -87,9 +88,8 @@ Node {
     // Resources
     property url textureData: "maps/textureData.png"
     property url textureData1122: "maps/textureData1122.png"
-    property url textureData1136: "maps/textureData1136.png"
-    property url textureData1170: "maps/textureData1170.png"
-    property url textureData1188: "maps/textureData1188.png"
+    property url textureData1164: "maps/textureData1164.png"
+    property url textureData1182: "maps/textureData1182.png"
     Texture {
         id: _0_texture
         generateMipmaps: true
@@ -106,19 +106,25 @@ Node {
         id: _2_texture
         generateMipmaps: true
         mipFilter: Texture.Linear
-        source: node.textureData1136
+        source: node.textureData1164
     }
     Texture {
         id: _3_texture
         generateMipmaps: true
         mipFilter: Texture.Linear
-        source: node.textureData1170
+        source: node.textureData1182
     }
-    Texture {
-        id: _4_texture
-        generateMipmaps: true
-        mipFilter: Texture.Linear
-        source: node.textureData1188
+    MorphTarget {
+        id: talk_open_morphtarget
+        objectName: "talk_open"
+        weight: node.morph_talk_open
+        attributes: MorphTarget.Position
+    }
+    MorphTarget {
+        id: smile_morphtarget
+        objectName: "smile"
+        weight: node.morph_smile
+        attributes: MorphTarget.Position
     }
     MorphTarget {
         id: talk_wide_morphtarget
@@ -267,13 +273,13 @@ Node {
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_open_morphtarget
+        id: talk_open_morphtarget1043
         objectName: "talk_open"
         weight: node.morph_talk_open
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: smile_morphtarget
+        id: smile_morphtarget1044
         objectName: "smile"
         weight: node.morph_smile
         attributes: MorphTarget.Position
@@ -669,6 +675,8 @@ Node {
         cullMode: CustomMaterial.NoCulling
         colorTexture: _1_texture
         rampTexture: toon_01Ramp
+        detailTexture: detail0Texture
+        detailStrength: 1.000
         grade: Qt.vector3d(0.992, 0.958, 0.932)
         shadowFloor: 0.790
         specularAmount: 0.019
@@ -683,42 +691,8 @@ Node {
         specularColor: Qt.vector3d(0.932, 0.993, 0.974)
         roughnessValue: 0.560
     }
-    PrincipledMaterial {
-        id: blend_16_material
-        objectName: "blend_16"
-        baseColorMap: _2_texture
-        roughness: 0.7300000190734863
-        cullMode: PrincipledMaterial.NoCulling
-        alphaMode: PrincipledMaterial.Blend
-    }
-    MorphTarget {
-        id: blink_morphtarget1007
-        objectName: "blink"
-        weight: node.morph_blink
-        attributes: MorphTarget.Position
-    }
     OfficialRampMaterial {
         id: part_17_material
-        objectName: "look-cloth"
-        cullMode: CustomMaterial.NoCulling
-        colorTexture: _1_texture
-        rampTexture: toon_02Ramp
-        grade: Qt.vector3d(1.045, 1.050, 1.045)
-        shadowFloor: 0.716
-        specularAmount: 0.059
-        rimAmount: 0.043
-        colorContrast: 1.075
-        colorSaturation: 1.090
-        brightnessLift: 0.003
-        emissiveFloor: 0.057
-        rimPower: 2.750
-        rimColor: Qt.vector3d(0.430, 0.940, 0.780)
-        specularPower: 30.000
-        specularColor: Qt.vector3d(0.960, 0.996, 0.985)
-        roughnessValue: 0.600
-    }
-    OfficialRampMaterial {
-        id: part_18_material
         objectName: "look-cloth"
         cullMode: CustomMaterial.NoCulling
         colorTexture: _1_texture
@@ -841,7 +815,27 @@ Node {
         id: part_24_material
         objectName: "look-cloth"
         cullMode: CustomMaterial.NoCulling
-        colorTexture: _3_texture
+        colorTexture: _2_texture
+        rampTexture: toon_02Ramp
+        grade: Qt.vector3d(1.045, 1.050, 1.045)
+        shadowFloor: 0.716
+        specularAmount: 0.059
+        rimAmount: 0.043
+        colorContrast: 1.075
+        colorSaturation: 1.090
+        brightnessLift: 0.003
+        emissiveFloor: 0.057
+        rimPower: 2.750
+        rimColor: Qt.vector3d(0.430, 0.940, 0.780)
+        specularPower: 30.000
+        specularColor: Qt.vector3d(0.960, 0.996, 0.985)
+        roughnessValue: 0.600
+    }
+    OfficialRampMaterial {
+        id: part_18_material
+        objectName: "look-cloth"
+        cullMode: CustomMaterial.NoCulling
+        colorTexture: _1_texture
         rampTexture: toon_02Ramp
         grade: Qt.vector3d(1.045, 1.050, 1.045)
         shadowFloor: 0.716
@@ -858,22 +852,16 @@ Node {
         roughnessValue: 0.600
     }
     MorphTarget {
-        id: happy_eyes_morphtarget1008
-        objectName: "happy_eyes"
-        weight: node.morph_happy_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: focus_eyes_morphtarget1009
-        objectName: "focus_eyes"
-        weight: node.morph_focus_eyes
+        id: blink_morphtarget1007
+        objectName: "blink"
+        weight: node.morph_blink
         attributes: MorphTarget.Position
     }
     OfficialRampMaterial {
         id: part_25_material
         objectName: "look-cloth"
         cullMode: CustomMaterial.NoCulling
-        colorTexture: _3_texture
+        colorTexture: _2_texture
         rampTexture: toon_03Ramp
         grade: Qt.vector3d(1.045, 1.050, 1.045)
         shadowFloor: 0.716
@@ -893,7 +881,7 @@ Node {
         id: part_26_material
         objectName: "look-hair"
         cullMode: CustomMaterial.NoCulling
-        colorTexture: _3_texture
+        colorTexture: _2_texture
         rampTexture: toon_03Ramp
         grade: Qt.vector3d(1.105, 1.105, 1.080)
         shadowFloor: 0.780
@@ -913,7 +901,7 @@ Node {
         id: part_27_material
         objectName: "look-hair"
         cullMode: CustomMaterial.NoCulling
-        colorTexture: _3_texture
+        colorTexture: _2_texture
         rampTexture: toon_03Ramp
         grade: Qt.vector3d(1.105, 1.105, 1.080)
         shadowFloor: 0.780
@@ -932,22 +920,22 @@ Node {
     PrincipledMaterial {
         id: blend_28_material
         objectName: "blend_28"
-        baseColorMap: _4_texture
+        baseColorMap: _3_texture
         lighting: PrincipledMaterial.NoLighting
         roughness: 0.7300000190734863
         cullMode: PrincipledMaterial.NoCulling
         alphaMode: PrincipledMaterial.Blend
     }
     MorphTarget {
-        id: talk_open_morphtarget1010
-        objectName: "talk_open"
-        weight: node.morph_talk_open
+        id: happy_eyes_morphtarget1008
+        objectName: "happy_eyes"
+        weight: node.morph_happy_eyes
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: smile_morphtarget1011
-        objectName: "smile"
-        weight: node.morph_smile
+        id: focus_eyes_morphtarget1009
+        objectName: "focus_eyes"
+        weight: node.morph_focus_eyes
         attributes: MorphTarget.Position
     }
     OfficialRampMaterial {
@@ -971,7 +959,7 @@ Node {
         roughnessValue: 0.600
     }
     Skin {
-        id: skin1193
+        id: skin1187
         joints: [
             joint_000,
             joint_001,
@@ -7968,7 +7956,7 @@ Node {
             id: part_0
             objectName: "part_0"
             source: "meshes/part_0_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_0_material
             ]
@@ -7976,8 +7964,8 @@ Node {
                 blink_morphtarget1007,
                 happy_eyes_morphtarget1008,
                 focus_eyes_morphtarget1009,
-                talk_open_morphtarget1010,
-                smile_morphtarget1011,
+                talk_open_morphtarget,
+                smile_morphtarget,
                 talk_wide_morphtarget,
                 talk_round_morphtarget
             ]
@@ -7986,7 +7974,7 @@ Node {
             id: part_1
             objectName: "part_1"
             source: "meshes/part_1_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_1_material
             ]
@@ -8004,7 +7992,7 @@ Node {
             id: part_2
             objectName: "part_2"
             source: "meshes/part_2_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_2_material
             ]
@@ -8022,7 +8010,7 @@ Node {
             id: part_3
             objectName: "part_3"
             source: "meshes/part_3_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_3_material
             ]
@@ -8030,8 +8018,8 @@ Node {
                 blink_morphtarget,
                 happy_eyes_morphtarget,
                 focus_eyes_morphtarget,
-                talk_open_morphtarget,
-                smile_morphtarget,
+                talk_open_morphtarget1043,
+                smile_morphtarget1044,
                 talk_wide_morphtarget1045,
                 talk_round_morphtarget1046
             ]
@@ -8040,7 +8028,7 @@ Node {
             id: part_4
             objectName: "part_4"
             source: "meshes/part_4_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_4_material
             ]
@@ -8058,7 +8046,7 @@ Node {
             id: part_5
             objectName: "part_5"
             source: "meshes/part_5_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_5_material
             ]
@@ -8076,7 +8064,7 @@ Node {
             id: part_6
             objectName: "part_6"
             source: "meshes/part_6_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_6_material
             ]
@@ -8085,7 +8073,7 @@ Node {
             id: blend_7
             objectName: "blend_7"
             source: "meshes/blend_7_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 blend_7_material
             ]
@@ -8094,7 +8082,7 @@ Node {
             id: blend_8
             objectName: "blend_8"
             source: "meshes/blend_8_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 blend_8_material
             ]
@@ -8112,7 +8100,7 @@ Node {
             id: cutout_9
             objectName: "cutout_9"
             source: "meshes/cutout_9_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 cutout_9_material
             ]
@@ -8130,7 +8118,7 @@ Node {
             id: cutout_10
             objectName: "cutout_10"
             source: "meshes/cutout_10_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 cutout_10_material
             ]
@@ -8148,7 +8136,7 @@ Node {
             id: cutout_11
             objectName: "cutout_11"
             source: "meshes/cutout_11_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 cutout_11_material
             ]
@@ -8157,7 +8145,7 @@ Node {
             id: part_12
             objectName: "part_12"
             source: "meshes/part_12_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_12_material
             ]
@@ -8166,7 +8154,7 @@ Node {
             id: part_13
             objectName: "part_13"
             source: "meshes/part_13_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_13_material
             ]
@@ -8175,7 +8163,7 @@ Node {
             id: part_14
             objectName: "part_14"
             source: "meshes/part_14_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_14_material
             ]
@@ -8184,25 +8172,16 @@ Node {
             id: part_15
             objectName: "part_15"
             source: "meshes/part_15_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_15_material
-            ]
-        }
-        Model {
-            id: blend_16
-            objectName: "blend_16"
-            source: "meshes/blend_16_mesh.mesh"
-            skin: skin1193
-            materials: [
-                blend_16_material
             ]
         }
         Model {
             id: part_17
             objectName: "part_17"
             source: "meshes/part_17_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_17_material
             ]
@@ -8211,7 +8190,7 @@ Node {
             id: part_18
             objectName: "part_18"
             source: "meshes/part_18_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_18_material
             ]
@@ -8220,7 +8199,7 @@ Node {
             id: part_19
             objectName: "part_19"
             source: "meshes/part_19_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_19_material
             ]
@@ -8229,7 +8208,7 @@ Node {
             id: part_20
             objectName: "part_20"
             source: "meshes/part_20_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_20_material
             ]
@@ -8238,7 +8217,7 @@ Node {
             id: part_21
             objectName: "part_21"
             source: "meshes/part_21_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_21_material
             ]
@@ -8247,7 +8226,7 @@ Node {
             id: part_22
             objectName: "part_22"
             source: "meshes/part_22_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_22_material
             ]
@@ -8256,7 +8235,7 @@ Node {
             id: part_23
             objectName: "part_23"
             source: "meshes/part_23_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_23_material
             ]
@@ -8265,7 +8244,7 @@ Node {
             id: part_24
             objectName: "part_24"
             source: "meshes/part_24_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_24_material
             ]
@@ -8274,7 +8253,7 @@ Node {
             id: part_25
             objectName: "part_25"
             source: "meshes/part_25_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_25_material
             ]
@@ -8283,7 +8262,7 @@ Node {
             id: part_26
             objectName: "part_26"
             source: "meshes/part_26_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_26_material
             ]
@@ -8292,7 +8271,7 @@ Node {
             id: part_27
             objectName: "part_27"
             source: "meshes/part_27_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_27_material
             ]
@@ -8301,7 +8280,7 @@ Node {
             id: blend_28
             objectName: "blend_28"
             source: "meshes/blend_28_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 blend_28_material
             ]
@@ -8310,7 +8289,7 @@ Node {
             id: part_29
             objectName: "part_29"
             source: "meshes/part_29_mesh.mesh"
-            skin: skin1193
+            skin: skin1187
             materials: [
                 part_29_material
             ]

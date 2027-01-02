@@ -15,6 +15,7 @@ Node {
     Texture { id: detail1Texture; source: "layers/detail_01.png"; generateMipmaps: true; mipFilter: Texture.Linear; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
     Texture { id: detail2Texture; source: "layers/detail_02.png"; generateMipmaps: true; mipFilter: Texture.Linear; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
     Texture { id: detail3Texture; source: "layers/detail_03.png"; generateMipmaps: true; mipFilter: Texture.Linear; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
+    Texture { id: detail4Texture; source: "layers/detail_04.png"; generateMipmaps: true; mipFilter: Texture.Linear; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
 
     readonly property var rigHairChains: [[joint_167, joint_169], [joint_187, joint_189]]
     property alias rig_chest: chest
@@ -928,6 +929,9 @@ Node {
         cullMode: CustomMaterial.NoCulling
         colorTexture: _1_texture
         rampTexture: clothRamp
+        detailTexture: detail4Texture
+        detailStrength: 1.000
+        detailGrade: Qt.vector3d(1.450, 1.200, 1.050)
         grade: Qt.vector3d(1.050, 1.025, 1.025)
         shadowFloor: 0.716
         specularAmount: 0.061

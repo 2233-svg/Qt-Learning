@@ -108,10 +108,15 @@ for (const entry of catalog) {
     for (const [, body] of materials) {
         if (/^\s+detailTexture: /m.test(body)) {
             layeredMaterials += 1
-            assert.match(body, /^\s+sphereTexture: /m, `${entry.id}: merged highlight without a sphere map`)
+            assert.match(body, /^\s+detailStrength: 1\.000/m, `${entry.id}: detail layer without strength`)
+            if (/^\s+detailGrade: /m.test(body))
+                assert.match(body, /^\s+detailGrade: Qt\.vector3d\([0-9.]+, [0-9.]+, [0-9.]+\)/m,
+                    `${entry.id}: malformed detail grade`)
         }
-        if (/^\s+sphereTexture: /m.test(body))
+        if (/^\s+sphereTexture: /m.test(body)) {
             sphereMaterials += 1
+            assert.match(body, /^\s+sphereMode: [12]\.0/m, `${entry.id}: sphere map without a PMX blend mode`)
+        }
         const ramp = body.match(/^\s+rampTexture: (\w+)/m)
         if (ramp) {
             const file = new URL(`ramps/${ramp[1].replace(/Ramp$/, "")}.png`, directory)

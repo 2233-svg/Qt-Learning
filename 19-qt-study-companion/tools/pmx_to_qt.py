@@ -108,11 +108,12 @@ class Gltf:
 
 def material_name(index, name):
     label = normalized(name)
-    if label.endswith("+") or "weapon" in label or label.startswith("武器") or label == "mat_remielle_sticker":
+    if (label.endswith("+") or label.startswith("皮肤__") or "weapon" in label
+            or label.startswith("武器") or label == "mat_remielle_sticker"):
         return None
     if label in {"眉", "睫", "二重", "口线", "眼睫毛", "眉毛", "目线"}:
         return f"cutout_{index}"
-    if (label.startswith(("目光", "目影", "皮肤__")) or "alpha" in label
+    if (label.startswith(("目光", "目影")) or "alpha" in label
             or label in {"面纱", "头发高光", "发光", "hair_highlight"}):
         return f"blend_{index}"
     return f"part_{index}"
@@ -156,6 +157,10 @@ def material_layers(model, material_map, material_names):
     sphere map adds the view-dependent gloss. The Qt renderer draws the base
     mesh once, so the overlay's texture and sphere map are folded into the
     matching base material instead of exporting coincident geometry.
+
+    Overlays named ``+`` and the ``皮肤__`` layers used by Norma can also carry
+    skin artwork without any sphere map. Those texture-only overlays follow
+    the same fingerprint match so their corrected skin tone is not dropped.
     """
     layers = {material_names[index]: {} for index in material_map}
     ranges = []
@@ -174,10 +179,20 @@ def material_layers(model, material_map, material_names):
     for index, material in enumerate(model.materials):
         if index in material_map or material["face_count"] <= 0:
             continue
-        if not normalized(material["name"]).endswith("+"):
+        label = normalized(material["name"])
+        if not (label.endswith("+") or label.startswith("皮肤__")):
             continue
         sphere, mode = active_sphere(model, material)
-        if not sphere:
+        detail = ""
+        texture_index = material["texture"]
+        if 0 <= texture_index < len(model.textures):
+            relative = model.textures[texture_index].replace("\\", "/")
+            try:
+                if texture_path(model.path.parent, relative).is_file():
+                    detail = relative
+            except PmxInputError:
+                detail = ""
+        if not sphere and not detail:
             continue
         start, count = ranges[index]
         overlay_faces = face_fingerprints(model, start, count)
@@ -194,22 +209,16 @@ def material_layers(model, material_map, material_names):
                 targets.append((overlap, base_index))
         if not targets:
             continue
-        detail = ""
-        texture_index = material["texture"]
-        if 0 <= texture_index < len(model.textures):
-            relative = model.textures[texture_index].replace("\\", "/")
-            try:
-                if texture_path(model.path.parent, relative).is_file():
-                    detail = relative
-            except PmxInputError:
-                detail = ""
         for overlap, base_index in targets:
             layer = layers[material_names[base_index]]
             score = overlap / max(1, len(base_faces[base_index]))
-            if score >= layer.get("_score", 0.0):
-                layer.update(detail=detail, sphere=sphere, sphere_mode=mode, _score=score)
+            if detail and score >= layer.get("_detail_score", 0.0):
+                layer.update(detail=detail, detail_name=label, _detail_score=score)
+            if sphere and score >= layer.get("_sphere_score", 0.0):
+                layer.update(sphere=sphere, sphere_mode=mode, _sphere_score=score)
     for layer in layers.values():
-        layer.pop("_score", None)
+        layer.pop("_detail_score", None)
+        layer.pop("_sphere_score", None)
     return layers
 
 
@@ -463,6 +472,7 @@ def convert(pmx, glb):
         layers_for_material = layers.get(key, {})
         styles[key] = dict(name=material["name"], toon=toon,
                            detail=layers_for_material.get("detail", ""),
+                           detail_name=layers_for_material.get("detail_name", ""),
                            sphere=layers_for_material.get("sphere", ""),
                            sphere_mode=layers_for_material.get("sphere_mode", 0))
     return original, set(rig.values()), set(morph_names), lower, upper, width, styles, hair_chains(model, rig)

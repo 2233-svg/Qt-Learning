@@ -11,6 +11,7 @@ CustomMaterial {
     property real sphereStrength: 0.0
     property real sphereMode: 2.0
     property vector3d grade: Qt.vector3d(1, 1, 1)
+    property vector3d detailGrade: Qt.vector3d(1, 1, 1)
     property real shadowFloor: 0.62
     property real specularAmount: 0.055
     property real rimAmount: 0.025

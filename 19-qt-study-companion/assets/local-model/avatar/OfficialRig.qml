@@ -10,6 +10,7 @@ Node {
     Texture { id: clothRamp; source: "ramps/cloth.png"; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
     Texture { id: sphere0Texture; source: "layers/sphere_00.png"; generateMipmaps: true; mipFilter: Texture.Linear; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
     Texture { id: detail0Texture; source: "layers/detail_00.png"; generateMipmaps: true; mipFilter: Texture.Linear; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
+    Texture { id: detail1Texture; source: "layers/detail_01.png"; generateMipmaps: true; mipFilter: Texture.Linear; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
 
     readonly property var rigHairChains: [[joint_301, joint_312], [joint_316, joint_327]]
     property alias rig_chest: chest
@@ -202,6 +203,8 @@ Node {
         cullMode: CustomMaterial.NoCulling
         colorTexture: _1_texture
         rampTexture: skinRamp
+        detailTexture: detail1Texture
+        detailStrength: 1.000
         grade: Qt.vector3d(0.990, 0.955, 0.932)
         shadowFloor: 0.790
         specularAmount: 0.018
@@ -248,7 +251,7 @@ Node {
         sphereMode: 2.0
         sphereStrength: 1.800
         grade: Qt.vector3d(1.105, 1.115, 1.105)
-        shadowFloor: 0.764
+        shadowFloor: 0.778
         specularAmount: 0.097
         rimAmount: 0.067
         colorContrast: 1.077
@@ -749,9 +752,9 @@ Node {
         colorTexture: _1_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.035, 1.040, 1.048)
-        shadowFloor: 0.583
-        specularAmount: 0.066
-        rimAmount: 0.029
+        shadowFloor: 0.606
+        specularAmount: 0.067
+        rimAmount: 0.033
         colorContrast: 1.065
         colorSaturation: 1.100
         brightnessLift: 0.003
@@ -769,9 +772,9 @@ Node {
         colorTexture: _1_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.035, 1.040, 1.048)
-        shadowFloor: 0.583
-        specularAmount: 0.066
-        rimAmount: 0.029
+        shadowFloor: 0.606
+        specularAmount: 0.067
+        rimAmount: 0.033
         colorContrast: 1.065
         colorSaturation: 1.100
         brightnessLift: 0.003
@@ -789,9 +792,9 @@ Node {
         colorTexture: _2_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.035, 1.040, 1.048)
-        shadowFloor: 0.583
-        specularAmount: 0.066
-        rimAmount: 0.029
+        shadowFloor: 0.606
+        specularAmount: 0.067
+        rimAmount: 0.033
         colorContrast: 1.065
         colorSaturation: 1.100
         brightnessLift: 0.003
