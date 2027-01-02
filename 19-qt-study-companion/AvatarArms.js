@@ -245,7 +245,15 @@ function reachTogether(arm, center, span, rotation, angles, weight) {
     const offset = clap * (0.075 + 0.14 * clampWeight(angles.clapGap)) + heart * 0.102 + pray * 0.082
     const direction = rotation.times(Qt.vector3d(
         -arm.sign * (clap * 0.10 + heart * 0.40 + pray * 0.09), 1, clap * 0.20).normalized())
-    const localContact = Qt.vector3d(arm.sign * offset, -0.24 + 0.12 * pray, 0.36 + 0.12 * heart)
+    // The three shared gestures occupy separate parts of the torso. Clapping
+    // sits slightly to one side at chest level so its repeated opening reads
+    // from the front. Heart hands stay higher and farther forward, while
+    // prayer settles lower over the sternum.
+    const localX = arm.sign * offset + clap * 0.100
+    const localY = clap * -0.155 + heart * -0.085 + pray * -0.310
+    const localZ = clap * (0.440 + 0.080 * clampWeight(angles.clapGap))
+        + heart * 0.470 + pray * 0.380
+    const localContact = Qt.vector3d(localX, localY, localZ)
     const contact = center.plus(rotation.times(localContact).times(span))
     const palm = rotation.times(Qt.vector3d(-arm.sign * (clap + pray + 0.12 * heart), 0, heart))
     solve(arm, contact.minus(direction.times(0.62 * arm.hand)), direction, palm, clampWeight(weight))
@@ -314,11 +322,15 @@ function reachShrug(arm, chest, weight) {
     const span = armSpan(arm)
     const rotation = frameRotation(chest)
     const shoulder = arm.shoulder.scenePosition
+    // Lift both elbows near the ribs, then let the forearms open almost
+    // horizontally to either side. The palms turn upward while the head
+    // tilts toward one raised shoulder.
     const wrist = shoulder.plus(rotation.times(
-        Qt.vector3d(arm.sign * 0.220, -0.205, 0.300).times(span)))
-    const fingers = rotation.times(Qt.vector3d(arm.sign * 0.68, 0.04, 0.73).normalized())
-    const palm = rotation.times(Qt.vector3d(arm.sign * 0.05, 0.85, 0.53))
-    solve(arm, wrist, fingers, palm, clampWeight(weight), Qt.vector3d(arm.sign * 0.64, -0.90, 0.02))
+        Qt.vector3d(arm.sign * 0.400, arm.sign < 0 ? 0.020 : -0.025, 0.270).times(span)))
+    const fingers = rotation.times(Qt.vector3d(arm.sign * 0.88, 0.05, 0.47).normalized())
+    const palm = rotation.times(Qt.vector3d(arm.sign * 0.05, 0.90, 0.43))
+    solve(arm, wrist, fingers, palm, clampWeight(weight),
+          Qt.vector3d(arm.sign * 0.72, -0.82, 0.02))
 }
 
 function reachWave(arm, chest, weight, swing) {
@@ -327,12 +339,15 @@ function reachWave(arm, chest, weight, swing) {
     const span = armSpan(arm)
     const rotation = frameRotation(chest)
     const shoulder = arm.shoulder.scenePosition
+    // Keep the whole waving hand above shoulder height and outside the
+    // silhouette of the hair. Only the wrist and fingers swing; the upper
+    // arm makes a broad, friendly arc.
     const wrist = shoulder.plus(rotation.times(
-        Qt.vector3d(arm.sign * 0.205, 0.125, 0.345).times(span)))
+        Qt.vector3d(arm.sign * 0.300, 0.250, 0.280).times(span)))
     const fingers = rotation.times(
         Qt.vector3d(arm.sign * 0.06 + swing * 0.48, 1, 0.07).normalized())
     solve(arm, wrist, fingers, rotation.times(Qt.vector3d(-arm.sign * 0.12, 0, 1)),
-          clampWeight(weight), Qt.vector3d(arm.sign * 0.72, -0.75, -0.08))
+          clampWeight(weight), Qt.vector3d(arm.sign * 0.82, -0.56, -0.02))
 }
 
 function reachScratch(arm, head, weight, stroke) {
@@ -340,12 +355,15 @@ function reachScratch(arm, head, weight, stroke) {
         return
     const span = armSpan(arm)
     const rotation = frameRotation(head)
-    const fingers = rotation.times(Qt.vector3d(-arm.sign * 0.22, 1, -0.02).normalized())
+    // Scratching sits against the side of the hair above the ear instead of
+    // hovering over the crown. The fingers angle inward while the elbow
+    // stays high and wide.
+    const fingers = rotation.times(Qt.vector3d(-arm.sign * 0.10, 1, 0.04).normalized())
     const contact = head.node.scenePosition.plus(rotation.times(
-        Qt.vector3d(arm.sign * 0.225 + stroke * 0.028, 0.305 + stroke * 0.010, 0.355).times(span)))
-    solve(arm, contact.minus(fingers.times(0.84 * arm.hand)), fingers,
-          rotation.times(Qt.vector3d(-arm.sign, 0, -0.12)), clampWeight(weight),
-          Qt.vector3d(arm.sign * 0.90, -0.48, 0.08))
+        Qt.vector3d(arm.sign * (0.255 + stroke * 0.014), 0.215 + stroke * 0.010, 0.350).times(span)))
+    solve(arm, contact.minus(fingers.times(0.82 * arm.hand)), fingers,
+          rotation.times(Qt.vector3d(-arm.sign * 0.82, 0, 0.57)), clampWeight(weight),
+          Qt.vector3d(arm.sign * 0.92, -0.34, 0.08))
 }
 
 function reachPoint(arm, chest, weight, point) {
@@ -353,10 +371,13 @@ function reachPoint(arm, chest, weight, point) {
         return
     const rotation = frameRotation(chest)
     const shoulder = arm.shoulder.scenePosition
-    const direction = rotation.times(Qt.vector3d(arm.sign * 0.52, -0.18, 0.84).normalized())
-    const wrist = shoulder.plus(direction.times(armSpan(arm) * (0.56 + 0.26 * point)))
-    const palm = rotation.times(Qt.vector3d(arm.sign * 0.25, -0.30, 0.92))
-    solve(arm, wrist, direction, palm, clampWeight(weight), Qt.vector3d(arm.sign * 0.66, -0.85, 0.02))
+    // Point across the frame instead of directly toward the camera. This
+    // makes the extended arm and index finger readable as a side silhouette.
+    const direction = rotation.times(Qt.vector3d(arm.sign * 0.86, -0.10, 0.50).normalized())
+    const wrist = shoulder.plus(direction.times(armSpan(arm) * (0.78 + 0.12 * point)))
+    const palm = rotation.times(Qt.vector3d(arm.sign * 0.12, -0.24, 0.96))
+    solve(arm, wrist, direction, palm, clampWeight(weight),
+          Qt.vector3d(arm.sign * 0.68, -0.72, 0.06))
 }
 
 function reachDefend(arm, chest, weight) {
@@ -364,14 +385,16 @@ function reachDefend(arm, chest, weight) {
         return
     const span = armSpan(arm)
     const rotation = frameRotation(chest)
-    const raised = arm.sign < 0 ? 0.420 : 0.385
-    const forward = arm.sign < 0 ? 0.385 : 0.405
-    const fingers = rotation.times(Qt.vector3d(-arm.sign * 0.22, 0.95, -0.05).normalized())
-    const contact = chest.node.scenePosition.plus(rotation.times(
-        Qt.vector3d(arm.sign * 0.130, raised, forward).times(span)))
-    solve(arm, contact.minus(fingers.times(0.84 * arm.hand)), fingers,
-          rotation.times(Qt.vector3d(-arm.sign * 0.10, 0.06, 1)), clampWeight(weight),
-          Qt.vector3d(arm.sign * 0.50, -0.90, -0.05))
+    const shoulder = arm.shoulder.scenePosition
+    // Both open palms block the space in front of the shoulders. The wrists
+    // stay wide enough that the cuffs frame the face instead of covering it,
+    // while the elbows tuck down as the shoulders rise.
+    const wrist = shoulder.plus(rotation.times(
+        Qt.vector3d(arm.sign * 0.160, 0.100, 0.390).times(span)))
+    const fingers = rotation.times(Qt.vector3d(arm.sign * 0.18, 0.98, 0.03).normalized())
+    solve(arm, wrist, fingers,
+          rotation.times(Qt.vector3d(arm.sign * 0.10, 0.05, 1)), clampWeight(weight),
+          Qt.vector3d(arm.sign * 0.70, -0.68, 0.04))
 }
 
 function reachCheer(arm, chest, weight, bounce) {
@@ -380,24 +403,174 @@ function reachCheer(arm, chest, weight, bounce) {
     const span = armSpan(arm)
     const rotation = frameRotation(chest)
     const shoulder = arm.shoulder.scenePosition
+    // One open hand punches straight up above the head while the other hand
+    // stays on the waist. A narrow vertical salute keeps the energy of a
+    // cheer without opening both arms into a wide V silhouette.
     const wrist = shoulder.plus(rotation.times(
-        Qt.vector3d(arm.sign * 0.165, 0.548 + 0.045 * bounce, 0.245).times(span)))
-    const fingers = rotation.times(Qt.vector3d(arm.sign * 0.30, 0.95, 0.05).normalized())
-    solve(arm, wrist, fingers, rotation.times(Qt.vector3d(-arm.sign * 0.05, 0, 1)),
-          clampWeight(weight), Qt.vector3d(arm.sign * 0.80, -0.42, 0.05))
+        Qt.vector3d(arm.sign * 0.185, 0.655 + 0.030 * bounce, 0.250).times(span)))
+    const fingers = rotation.times(
+        Qt.vector3d(arm.sign * 0.18, 0.97, 0.05).normalized())
+    solve(arm, wrist, fingers, rotation.times(Qt.vector3d(arm.sign * 0.05, 0.08, 0.99)),
+          clampWeight(weight), Qt.vector3d(arm.sign * 0.84, -0.24, 0.04))
 }
 
-function reachStretch(arm, chest, weight) {
+function reachStretch(arm, chest, waist, weight) {
+    if (!arm || !chest || !waist || weight <= 0.0001)
+        return
+    // A side stretch uses one arm. The right arm draws a long diagonal
+    // overhead while the left hand rests on the waist and the torso bends
+    // away from the raised side. This avoids the two-hands-by-the-ears
+    // silhouette shared by cheering and the earlier yawn.
+    if (arm.sign > 0) {
+        reachHips(arm, waist, weight)
+        return
+    }
+    const span = armSpan(arm)
+    const rotation = frameRotation(chest)
+    const shoulder = arm.shoulder.scenePosition
+    const wrist = shoulder.plus(rotation.times(
+        Qt.vector3d(arm.sign * 0.450, 0.810, 0.100).times(span)))
+    const fingers = rotation.times(Qt.vector3d(arm.sign * 0.48, 0.88, 0.04).normalized())
+    solve(arm, wrist, fingers, rotation.times(Qt.vector3d(-arm.sign * 0.08, 0, 1)),
+          clampWeight(weight), Qt.vector3d(arm.sign * 0.88, 0.16, 0.06))
+}
+
+function reachThinkChin(arm, head, weight) {
+    if (!arm || !head || weight <= 0.0001)
+        return
+    const span = armSpan(arm)
+    const rotation = frameRotation(head)
+    // The closed fingers sit under the chin with the knuckles raised toward
+    // the mouth. The wrist remains low enough that the broad cuff frames the
+    // sleeve below the face instead of covering the expression.
+    const fingers = rotation.times(Qt.vector3d(-arm.sign * 0.45, 0.89, 0.05).normalized())
+    const contact = head.node.scenePosition.plus(rotation.times(
+        Qt.vector3d(arm.sign * 0.055, -0.225, 0.355).times(span)))
+    solve(arm, contact.minus(fingers.times(0.80 * arm.hand)), fingers,
+          rotation.times(Qt.vector3d(-arm.sign * 0.10, 0.18, 1)), clampWeight(weight),
+          Qt.vector3d(arm.sign * 0.84, -0.54, 0.06))
+}
+
+function reachVisor(arm, head, weight) {
+    if (!arm || !head || weight <= 0.0001)
+        return
+    const span = armSpan(arm)
+    const rotation = frameRotation(head)
+    // A flat hand lies across the brow like a visor. The fingers reach toward
+    // the centre line from the outer temple while the palm turns downward.
+    const fingers = rotation.times(Qt.vector3d(-arm.sign * 0.94, 0.10, 0.28).normalized())
+    const contact = head.node.scenePosition.plus(rotation.times(
+        Qt.vector3d(arm.sign * 0.055, 0.145, 0.390).times(span)))
+    solve(arm, contact.minus(fingers.times(0.82 * arm.hand)), fingers,
+          rotation.times(Qt.vector3d(0, -1, 0.12)), clampWeight(weight),
+          Qt.vector3d(arm.sign * 0.88, -0.34, 0.08))
+}
+
+function reachBalance(arm, chest, weight) {
     if (!arm || !chest || weight <= 0.0001)
         return
     const span = armSpan(arm)
     const rotation = frameRotation(chest)
     const shoulder = arm.shoulder.scenePosition
+    // The free arm reaches low and wide for balance while the other hand
+    // shades the eyes. The palm faces down and the fingers stay relaxed.
     const wrist = shoulder.plus(rotation.times(
-        Qt.vector3d(arm.sign * 0.270, 0.640, 0.205).times(span)))
-    const fingers = rotation.times(Qt.vector3d(arm.sign * 0.28, 1, -0.02).normalized())
-    solve(arm, wrist, fingers, rotation.times(Qt.vector3d(-arm.sign * 0.05, 0, 1)),
-          clampWeight(weight), Qt.vector3d(arm.sign * 0.74, -0.52, 0.06))
+        Qt.vector3d(arm.sign * 0.660, -0.160, 0.105).times(span)))
+    const fingers = rotation.times(Qt.vector3d(arm.sign * 0.78, -0.58, 0.22).normalized())
+    solve(arm, wrist, fingers, rotation.times(Qt.vector3d(0, -0.72, 0.69)),
+          clampWeight(weight), Qt.vector3d(arm.sign * 0.80, -0.54, 0.04))
+}
+
+function reachTalk(arm, chest, weight) {
+    if (!arm || !chest || weight <= 0.0001)
+        return
+    const span = armSpan(arm)
+    const rotation = frameRotation(chest)
+    const shoulder = arm.shoulder.scenePosition
+    // A small open palm sits between the chest and waist. It supports the
+    // greeting and check-in speech without extending an arm across the frame.
+    const wrist = shoulder.plus(rotation.times(
+        Qt.vector3d(arm.sign * 0.100, -0.200, 0.360).times(span)))
+    const fingers = rotation.times(Qt.vector3d(arm.sign * 0.22, 0.78, 0.58).normalized())
+    solve(arm, wrist, fingers, rotation.times(Qt.vector3d(arm.sign * 0.10, 0.18, 0.98)),
+          clampWeight(weight), Qt.vector3d(arm.sign * 0.58, -0.82, 0.05))
+}
+
+function reachWeigh(arm, chest, weight, swing) {
+    if (!arm || !chest || weight <= 0.0001)
+        return
+    const span = armSpan(arm)
+    const rotation = frameRotation(chest)
+    const shoulder = arm.shoulder.scenePosition
+    // The two palms act like the pans of a balance scale. One sits higher and
+    // farther forward, and the small swing alternates their heights so a
+    // partially correct answer reads as checking the remaining step.
+    const high = arm.sign > 0 ? 1 : -1
+    const wrist = shoulder.plus(rotation.times(
+        Qt.vector3d(arm.sign * 0.285, -0.090 + high * 0.075 * swing, 0.420).times(span)))
+    const fingers = rotation.times(
+        Qt.vector3d(arm.sign * 0.70, 0.12 + 0.08 * high, 0.58).normalized())
+    solve(arm, wrist, fingers, rotation.times(Qt.vector3d(arm.sign * 0.10, 0.94, 0.27)),
+          clampWeight(weight), Qt.vector3d(arm.sign * 0.66, -0.82, 0.03))
+}
+
+function reachPraise(arm, chest, weight) {
+    if (!arm || !chest || weight <= 0.0001)
+        return
+    const span = armSpan(arm)
+    const rotation = frameRotation(chest)
+    const shoulder = arm.shoulder.scenePosition
+    // An open palm rises diagonally outward to acknowledge a correct answer.
+    // The other hand stays on the waist so this reads as praise rather than
+    // a two-handed cheer.
+    const wrist = shoulder.plus(rotation.times(
+        Qt.vector3d(arm.sign * 0.580, 0.200, 0.280).times(span)))
+    const fingers = rotation.times(Qt.vector3d(arm.sign * 0.58, 0.76, 0.28).normalized())
+    solve(arm, wrist, fingers, rotation.times(Qt.vector3d(arm.sign * 0.10, 0.62, 0.78)),
+          clampWeight(weight), Qt.vector3d(arm.sign * 0.82, -0.44, 0.05))
+}
+
+function reachStop(arm, chest, weight) {
+    if (!arm || !chest || weight <= 0.0001)
+        return
+    const span = armSpan(arm)
+    const rotation = frameRotation(chest)
+    const shoulder = arm.shoulder.scenePosition
+    // One upright palm faces forward to pause the explanation. Unlike fear,
+    // only one hand is raised and the other remains relaxed on the waist.
+    const wrist = shoulder.plus(rotation.times(
+        Qt.vector3d(arm.sign * 0.120, 0.100, 0.450).times(span)))
+    const fingers = rotation.times(Qt.vector3d(arm.sign * 0.12, 0.98, 0.05).normalized())
+    solve(arm, wrist, fingers, rotation.times(Qt.vector3d(arm.sign * 0.05, 0.05, 1)),
+          clampWeight(weight), Qt.vector3d(arm.sign * 0.68, -0.68, 0.05))
+}
+
+function reachAsk(arm, chest, weight) {
+    if (!arm || !chest || weight <= 0.0001)
+        return
+    const span = armSpan(arm)
+    const rotation = frameRotation(chest)
+    const shoulder = arm.shoulder.scenePosition
+    // Lift the pointing hand beside the shoulder. With the index finger
+    // extended it becomes a readable question gesture distinct from the
+    // closed thinking hand under the chin.
+    const wrist = shoulder.plus(rotation.times(
+        Qt.vector3d(arm.sign * 0.250, 0.120, 0.300).times(span)))
+    const fingers = rotation.times(Qt.vector3d(arm.sign * 0.08, 0.98, 0.12).normalized())
+    solve(arm, wrist, fingers, rotation.times(Qt.vector3d(arm.sign * 0.12, 0.05, 1)),
+          clampWeight(weight), Qt.vector3d(arm.sign * 0.74, -0.62, 0.05))
+}
+
+function reachWork(arm, chest, weight) {
+    if (!arm || !chest || weight <= 0.0001)
+        return
+    const span = armSpan(arm)
+    const rotation = frameRotation(chest)
+    const offset = Qt.vector3d(arm.sign * 0.190, -0.260, 0.440).times(span)
+    const wrist = chest.node.scenePosition.plus(rotation.times(offset))
+    const fingers = rotation.times(Qt.vector3d(-arm.sign * 0.28, 0.32, 0.90).normalized())
+    solve(arm, wrist, fingers, rotation.times(Qt.vector3d(-arm.sign * 0.85, 0.05, 0.52)),
+          clampWeight(weight), Qt.vector3d(arm.sign * 0.68, -0.76, 0.02))
 }
 
 function move(arms, angles) {
@@ -422,17 +595,62 @@ function move(arms, angles) {
         // is unavailable and it is not already covering the mouth.
         reachChest(right, right.shoulder.scenePosition, armSpan(right), frameRotation(arms.chest), chestWeight)
     }
+    const calm = angles.calmRight || 0
+    if (calm > 0.0001 && right) {
+        const center = left ? left.shoulder.scenePosition.plus(right.shoulder.scenePosition).times(0.5)
+                            : right.shoulder.scenePosition
+        const span = left ? (left.upper + left.lower + right.upper + right.lower) / 2
+                          : armSpan(right)
+        reachChest(right, center, span, frameRotation(arms.chest), calm)
+    }
+    const talk = angles.talkRight || 0
+    if (talk > 0.0001 && right)
+        reachTalk(right, arms.chest, talk)
+    const praise = angles.praiseLeft || 0
+    if (praise > 0.0001 && left)
+        reachPraise(left, arms.chest, praise)
+    const stop = angles.stopRight || 0
+    if (stop > 0.0001 && right)
+        reachStop(right, arms.chest, stop)
+    const ask = angles.askRight || 0
+    if (ask > 0.0001 && right)
+        reachAsk(right, arms.chest, ask)
+    const work = angles.workHands || 0
+    if (work > 0.0001) {
+        reachWork(left, arms.chest, work)
+        reachWork(right, arms.chest, work)
+    }
+    const weigh = Math.max(angles.weighLeft || 0, angles.weighRight || 0)
+    if (weigh > 0.0001) {
+        const swing = angles.weighSwing || 0
+        if ((angles.weighLeft || 0) > 0.0001)
+            reachWeigh(left, arms.chest, angles.weighLeft, swing)
+        if ((angles.weighRight || 0) > 0.0001)
+            reachWeigh(right, arms.chest, angles.weighRight, swing)
+    }
 
     const hips = angles.handsOnHips || 0
     if (hips > 0.0001) {
         reachHips(left, arms.waist, hips)
         reachHips(right, arms.waist, hips)
     }
+    const hipLeft = angles.hipLeft || 0
+    const hipRight = angles.hipRight || 0
+    if (hipLeft > 0.0001)
+        reachHips(left, arms.waist, hipLeft)
+    if (hipRight > 0.0001)
+        reachHips(right, arms.waist, hipRight)
     const crossed = angles.crossArms || 0
     if (crossed > 0.0001) {
         reachCrossed(left, arms.chest, crossed)
         reachCrossed(right, arms.chest, crossed)
     }
+    const foldLeft = angles.foldLeft || 0
+    const foldRight = angles.foldRight || 0
+    if (foldLeft > 0.0001)
+        reachCrossed(left, arms.chest, foldLeft)
+    if (foldRight > 0.0001)
+        reachCrossed(right, arms.chest, foldRight)
     const shy = angles.shyFace || 0
     if (shy > 0.0001) {
         reachShyFace(left, arms.head, shy)
@@ -440,6 +658,24 @@ function move(arms, angles) {
     }
     reachCheek(left, arms.head, angles.cheekLeft)
     reachCheek(right, arms.head, angles.cheekRight)
+    const thinkLeft = angles.thinkLeft || 0
+    const thinkRight = angles.thinkRight || 0
+    if (thinkLeft > 0.0001)
+        reachThinkChin(left, arms.head, thinkLeft)
+    if (thinkRight > 0.0001)
+        reachThinkChin(right, arms.head, thinkRight)
+    const visorLeft = angles.visorLeft || 0
+    const visorRight = angles.visorRight || 0
+    if (visorLeft > 0.0001)
+        reachVisor(left, arms.head, visorLeft)
+    if (visorRight > 0.0001)
+        reachVisor(right, arms.head, visorRight)
+    const balanceLeft = angles.balanceLeft || 0
+    const balanceRight = angles.balanceRight || 0
+    if (balanceLeft > 0.0001)
+        reachBalance(left, arms.chest, balanceLeft)
+    if (balanceRight > 0.0001)
+        reachBalance(right, arms.chest, balanceRight)
 
     const questionLeft = angles.questionLeft || 0
     const questionRight = angles.questionRight || 0
@@ -481,15 +717,15 @@ function move(arms, angles) {
     }
     const cheer = angles.cheerArms || 0
     if (cheer > 0.0001) {
-        for (const arm of both)
-            reachCheer(arm, arms.chest, cheer, angles.cheerBounce || 0)
+        const raised = left || right
+        if (raised)
+            reachCheer(raised, arms.chest, cheer, angles.cheerBounce || 0)
     }
     const stretch = angles.stretchArms || 0
     if (stretch > 0.0001) {
-        reachStretch(left, arms.chest, stretch)
-        reachStretch(right, arms.chest, stretch)
+        reachStretch(left, arms.chest, arms.waist, stretch)
+        reachStretch(right, arms.chest, arms.waist, stretch)
     }
-
     // Yawn keeps the covering hand authoritative while its weight fades into
     // the overhead stretch.
     if (right)

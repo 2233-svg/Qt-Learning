@@ -44,7 +44,10 @@ TestCase {
         const channels = ["clap", "heart", "pray", "cheekLeft", "cheekRight", "coverMouth", "coverChest",
             "handsOnHips", "crossArms", "shyFace", "questionLeft", "questionRight", "waveLeft",
             "waveRight", "scratchLeft", "scratchRight", "shrugLeft", "shrugRight", "defendArms",
-            "cheerArms", "stretchArms"]
+            "cheerArms", "stretchArms", "thinkLeft", "thinkRight", "foldLeft", "foldRight",
+            "hipLeft", "hipRight", "visorLeft", "visorRight", "balanceLeft", "balanceRight",
+            "talkRight", "praiseLeft", "stopRight", "askRight", "workHands", "calmRight",
+            "weighLeft", "weighRight", "weighSwing"]
         for (const channel of channels)
             angles[channel] = 0
         angles.clapGap = 1
@@ -394,6 +397,44 @@ TestCase {
         }))
         const closedGap = scenePoint(actor.rig_middle_tip_l).x - scenePoint(actor.rig_middle_tip_r).x
         verify(openGap > closedGap + 0.08, "Clap does not open between contacts")
+
+        function clearOfOutfit(tag, overrides, minimum) {
+            avatar.applyArms(Object.assign({}, base, overrides))
+            for (const side of ["l", "r"]) {
+                const minimumDepth = minimum[side]
+                if (minimumDepth === undefined)
+                    continue
+                for (const finger of fingerTips) {
+                    const depth = scenePoint(actor["rig_" + finger + "_" + side]).z
+                    verify(depth > minimumDepth,
+                           tag + " hand intersects the outfit at " + finger + "_" + side
+                           + " depth " + depth.toFixed(3) + " minimum " + minimumDepth)
+                }
+            }
+        }
+        clearOfOutfit("Thinking", { thinkRight: 1, hipLeft: 1, rightFingerCurl: 0.78 },
+                      { r: 0.10, l: 0.23 })
+        clearOfOutfit("Cheer", { cheerArms: 1, cheerBounce: 1, calmRight: 0.90,
+                                 fingerCurl: 0.05, rightFingerCurl: 0.08 },
+                      { l: 0.10, r: 0.23 })
+        clearOfOutfit("Neutral speech", { talkRight: 1, fingerCurl: 0.07 }, { r: 0.24 })
+        clearOfOutfit("Correct praise", { praiseLeft: 1, hipRight: 1, fingerCurl: 0.05,
+                                          rightFingerCurl: 0.08 },
+                      { l: 0.15, r: 0.23 })
+        clearOfOutfit("Partial weighing", { weighLeft: 1, weighRight: 1, weighSwing: 0.7,
+                                            fingerCurl: 0.05, rightFingerCurl: 0.08 },
+                      { l: 0.20, r: 0.20 })
+        verify(scenePoint(avatar.arms.left.wrist).x > scenePoint(avatar.arms.right.wrist).x + 0.10,
+               "Weighing hands crossed through each other")
+        clearOfOutfit("Incorrect pause", { stopRight: 1, hipLeft: 1, rightFingerCurl: 0.06 },
+                      { r: 0.24, l: 0.23 })
+        clearOfOutfit("Clarifying question", { askRight: 1, hipLeft: 1, rightPoint: 0.88,
+                                               rightFingerCurl: 0.62 }, { r: 0.15, l: 0.23 })
+        clearOfOutfit("Focusing work hold", { workHands: 1, fingerCurl: 0.25, rightFingerCurl: 0.29 },
+                      { l: 0.30, r: 0.30 })
+        verify(scenePoint(avatar.arms.left.wrist).x > scenePoint(avatar.arms.right.wrist).x + 0.08,
+               "Focusing hands crossed through each other")
+        clearOfOutfit("Focus complete", { calmRight: 1, rightFingerCurl: 0.08 }, { r: 0.23 })
     }
 
     function test_everyPreviewGestureMovesAndReturnsSmoothly_data() {
@@ -405,19 +446,19 @@ TestCase {
             { tag: "proud", leftReach: 0.30, rightReach: 0.30 },
             { tag: "angry", leftReach: 0.50, rightReach: 0.50 },
             { tag: "shy", leftReach: 0.60, rightReach: 0.60 },
-            { tag: "ponder", leftReach: 0, rightReach: 0.60 },
-            { tag: "wave", leftReach: 0.50, rightReach: 0 },
+            { tag: "ponder", leftReach: 0.25, rightReach: 0.50 },
+            { tag: "wave", leftReach: 0.45, rightReach: 0.25 },
             { tag: "cheer", leftReach: 0.60, rightReach: 0.60 },
             { tag: "fear", leftReach: 0.50, rightReach: 0.50 },
-            { tag: "yawn", leftReach: 0.60, rightReach: 0.60 },
+            { tag: "yawn", leftReach: 0.22, rightReach: 0.60 },
             { tag: "shrug", leftReach: 0.40, rightReach: 0.40 },
-            { tag: "peek", leftReach: 0, rightReach: 0 },
-            { tag: "scratch", leftReach: 0, rightReach: 0.60 },
+            { tag: "peek", leftReach: 0.45, rightReach: 0.35 },
+            { tag: "scratch", leftReach: 0.22, rightReach: 0.55 },
             { tag: "clap", leftReach: 0.40, rightReach: 0.40 },
             { tag: "heart", leftReach: 0.40, rightReach: 0.40 },
-            { tag: "point", leftReach: 0, rightReach: 0.50 },
+            { tag: "point", leftReach: 0.22, rightReach: 0.50 },
             { tag: "pray", leftReach: 0.40, rightReach: 0.40 },
-            { tag: "focusDone", leftReach: 0.40, rightReach: 0 }
+            { tag: "focusDone", leftReach: 0, rightReach: 0.40 }
         ]
     }
 

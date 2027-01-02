@@ -46,41 +46,50 @@ const actionContracts = {
     proud: frames => frames.some(frame => frame.handsOnHips > 0.9 && frame.happy > 0.4),
     angry: frames => frames.some(frame => frame.crossArms > 0.9 && frame.squint > 0.4 && frame.round > 0.1),
     shy: frames => frames.some(frame => frame.shyFace > 0.9 && frame.happy > 0.35 && Math.abs(frame.eyeY) > 0.08),
-    ponder: frames => frames.some(frame => frame.cheekRight > 0.9 && frame.squint > 0.1 && frame.eyeY > 0.1),
+    ponder: frames => frames.some(frame => frame.thinkRight > 0.9 && frame.foldLeft > 0.9
+                                          && frame.squint > 0.08 && frame.eyeY > 0.15
+                                          && frame.round > 0.08),
     wave: frames => frames.some(frame => frame.waveLeft > 0.9 && Math.abs(frame.waveSwing) > 0.7
-                                          && frame.happy > 0.35),
+                                          && frame.hipRight > 0.9 && frame.happy > 0.35),
     cheer: frames => frames.some(frame => frame.cheerArms > 0.9 && frame.cheerBounce > 0.7
-                                          && frame.happy > 0.4 && frame.laugh > 0.2),
-    fear: frames => frames.some(frame => frame.defendArms > 0.9 && frame.open > 0.35 && frame.wide > 0.2),
+                                          && frame.calmRight > 0.85 && frame.happy > 0.4 && frame.laugh > 0.2
+                                          && frame.fingerCurl < 0.16 && frame.rightFingerCurl < 0.16),
+    fear: frames => frames.some(frame => frame.defendArms > 0.9 && frame.open > 0.35
+                                          && frame.wide > 0.2 && frame.fingerRipple > 0.25),
     yawn: frames => {
         const covered = frames.findIndex(frame => frame.coverMouth > 0.8 && frame.open > 0.45)
         const stretched = frames.findIndex(frame => frame.stretchArms > 0.8)
-        return covered >= 0 && stretched > covered && frames.some(frame => frame.happy > 0.15)
+        return covered >= 0 && stretched > covered && frames.some(frame => frame.happy > 0.15
+            && frame.stretchArms > 0.8 && frame.blink > 0.45)
     },
     shrug: frames => frames.some(frame => frame.shrugLeft > 0.9 && frame.shrugRight > 0.9
-                                           && frame.round > 0.1 && frame.eyeY > 0.1),
+                                           && frame.round > 0.1 && frame.eyeY > 0.08),
     peek: frames => frames.some(frame => Math.abs(frame.headYaw) > 14 && Math.abs(frame.headRoll) > 9
                                           && Math.abs(frame.eyeX) > 0.3 && frame.round > 0.08),
-    scratch: frames => frames.some(frame => frame.scratchRight > 0.9 && Math.abs(frame.scratchStroke) > 0.6
-                                             && frame.wide > 0.06),
-    clap: frames => frames.some(frame => frame.clap > 0.9 && frame.laugh > 0.07 && frame.happy > 0.35),
+    scratch: frames => frames.some(frame => frame.scratchRight > 0.9 && frame.hipLeft > 0.9
+                                             && Math.abs(frame.scratchStroke) > 0.6 && frame.round > 0.04),
+    clap: frames => frames.some(frame => frame.clap > 0.9 && frame.laugh > 0.07 && frame.happy > 0.35
+                                          && frame.round > 0.04),
     heart: frames => frames.some(frame => frame.heart > 0.9 && frame.happy > 0.4 && frame.smile > 0.4),
-    point: frames => frames.some(frame => frame.pointRight > 0.9 && frame.rightPoint > 0.9
-                                           && Math.abs(frame.eyeX) > 0.2),
-    pray: frames => frames.some(frame => frame.pray > 0.9 && frame.happy > 0.15 && frame.smile > 0.25),
-    focusDone: frames => frames.some(frame => frame.coverChest > 0.9 && frame.happy > 0.3
-                                              && frame.smile > 0.3)
+    point: frames => frames.some(frame => frame.pointRight > 0.9 && frame.hipLeft > 0.9
+                                           && frame.rightPoint > 0.9 && Math.abs(frame.eyeX) > 0.2),
+    pray: frames => frames.some(frame => frame.pray > 0.9 && frame.happy > 0.14 && frame.smile > 0.25),
+    focusDone: frames => frames.some(frame => frame.calmRight > 0.9 && frame.happy > 0.3
+                                              && frame.smile > 0.3 && frame.rightFingerCurl < 0.16)
 }
 const returnChannels = {
     nod: [], headPat: [],
     surprise: ["coverMouth", "coverChest"], confused: ["questionRight", "questionLeft"],
     proud: ["handsOnHips"], angry: ["crossArms"], shy: ["shyFace"],
-    ponder: ["cheekRight", "cheekLeft"], wave: ["waveLeft", "waveRight", "waveSwing"],
-    cheer: ["cheerArms", "cheerBounce"], fear: ["defendArms"],
+    ponder: ["thinkRight", "thinkLeft", "foldLeft", "foldRight"],
+    wave: ["waveLeft", "waveRight", "waveSwing", "hipRight", "hipLeft"],
+    cheer: ["cheerArms", "cheerBounce", "calmRight"], fear: ["defendArms"],
     yawn: ["coverMouth", "stretchArms"], shrug: ["shrugLeft", "shrugRight"],
-    peek: [], scratch: ["scratchRight", "scratchLeft", "scratchStroke"],
-    clap: ["clap"], heart: ["heart"], point: ["pointRight", "pointLeft", "rightPoint"],
-    pray: ["pray"], focusDone: ["coverChest"]
+    peek: ["visorRight", "visorLeft", "balanceLeft", "balanceRight"],
+    scratch: ["scratchRight", "scratchLeft", "scratchStroke", "hipLeft", "hipRight"],
+    clap: ["clap"], heart: ["heart"],
+    point: ["pointRight", "pointLeft", "rightPoint", "hipLeft", "hipRight"],
+    pray: ["pray"], focusDone: ["calmRight"]
 }
 const absolutePeak = (frames, key) => Math.max(...frames.map(frame => Math.abs(frame[key] || 0)))
 
@@ -140,7 +149,8 @@ for (const style of [profiles.forCharacter("dracaena"), profiles.forCharacter("p
     const clap = sequence(style, "clap", 60)
     assert.ok(clap.some(frame => frame.clap > 0.9 && frame.clapGap < 0.24), "Clap never closes")
     assert.ok(clap.some((frame, i) => i > 54 && frame.clap > 0.9 && frame.clapGap > 0.5), "Clap never reopens")
-    assert.ok(sequence(style, "ponder", 60).some(frame => frame.cheekRight > 0.9), "Ponder misses its contact phase")
+    assert.ok(sequence(style, "ponder", 60).some(frame => frame.thinkRight > 0.9 && frame.foldLeft > 0.9),
+        "Ponder misses its chin-and-waist thinking pose")
     assert.ok(sequence(style, "heart", 60).some(frame => frame.heart > 0.9), "Heart misses its contact phase")
     assert.ok(sequence(style, "pray", 60).some(frame => frame.pray > 0.9), "Prayer misses its contact phase")
     const surprise = sequence(style, "surprise", 60)
@@ -149,17 +159,81 @@ for (const style of [profiles.forCharacter("dracaena"), profiles.forCharacter("p
     assert.ok(surprise[surprise.length - 1].coverMouth < 0.05
         && surprise[surprise.length - 1].coverChest < 0.05, "Surprise must lower both hands after holding the pose")
 
-    const speechTones = ["neutral", "correct", "partial", "incorrect", "clarify"]
-    const replyPoses = speechTones.map(speechTone => {
-        const speech = motion.create(style, 0)
-        let pose
-        for (let frame = 0; frame < 56; ++frame) {
-            pose = motion.step(speech, "talking", 1, 1 / 60,
-                               { ...input, speechTone, speechText: "好的", speechDuration: 3 }, style)
+    const learningPose = (pose, speechTone = "neutral") => {
+        const state = motion.create(style, 0)
+        let frame
+        for (let index = 0; index < 56; ++index) {
+            frame = motion.step(state, pose, 1, 1 / 60,
+                                { ...input, speechTone, speechText: "好的", speechDuration: 3 }, style)
         }
-        return JSON.stringify(pose.angles)
-    })
-    assert.equal(new Set(replyPoses).size, speechTones.length, "Reply tones must produce distinct poses")
+        return frame.angles
+    }
+    const thinking = learningPose("thinking")
+    assert.ok(thinking.thinkRight > 0.9 && thinking.hipLeft > 0.85
+        && thinking.headRoll > 9 && thinking.eyeY > 0.18 && thinking.rightFingerCurl > 0.65,
+        "Thinking must form a tilted chin-rest silhouette")
+    const neutral = learningPose("talking", "neutral")
+    assert.ok(neutral.talkRight > 0.9 && neutral.praiseLeft < 0.08 && neutral.stopRight < 0.08
+        && neutral.askRight < 0.08 && neutral.weighLeft < 0.08,
+        "Neutral speech must use its compact explanatory palm")
+    const correct = learningPose("talking", "correct")
+    assert.ok(correct.praiseLeft > 0.9 && correct.hipRight > 0.85
+        && correct.talkRight < 0.08 && correct.stopRight < 0.08
+        && correct.smile > 0.32 && correct.happy > 0.25,
+        "Correct praise must raise one hand while the other rests on the waist")
+    const partial = learningPose("talking", "partial")
+    assert.ok(partial.weighLeft > 0.9 && partial.weighRight > 0.9
+        && Math.abs(partial.weighSwing) > 0.3 && partial.headRoll > 6
+        && partial.talkRight < 0.08 && partial.praiseLeft < 0.08,
+        "Partial credit must show an alternating two-hand weighing gesture")
+    const incorrect = learningPose("talking", "incorrect")
+    assert.ok(incorrect.stopRight > 0.9 && incorrect.hipLeft > 0.85
+        && incorrect.askRight < 0.08 && incorrect.praiseLeft < 0.08
+        && incorrect.squint > 0.18 && incorrect.smile < 0.08,
+        "Incorrect feedback must pause with one upright palm and a serious face")
+    const clarify = learningPose("talking", "clarify")
+    assert.ok(clarify.askRight > 0.9 && clarify.hipLeft > 0.85 && clarify.rightPoint > 0.7
+        && clarify.stopRight < 0.08 && clarify.praiseLeft < 0.08
+        && Math.abs(clarify.headRoll) > 9 && clarify.eyeX > 0.15,
+        "Clarifying feedback must raise a questioning index finger with a head tilt")
+    const focusing = learningPose("focusing")
+    assert.ok(focusing.workHands > 0.9 && focusing.headPitch > 8
+        && focusing.squint > 0.25 && focusing.lean > 0.25 && focusing.eyeY > 0.16,
+        "Focusing must settle both hands into the low working hold and look down")
+    const replyPoses = [neutral, correct, partial, incorrect, clarify].map(pose => JSON.stringify(pose))
+    assert.equal(new Set(replyPoses).size, 5, "Reply tones must produce distinct arm silhouettes")
+
+    const stateCases = [
+        ["thinking", "neutral", ["thinkRight", "hipLeft"]],
+        ["talking", "neutral", ["talkRight"]],
+        ["talking", "correct", ["praiseLeft", "hipRight"]],
+        ["talking", "partial", ["weighLeft", "weighRight"]],
+        ["talking", "incorrect", ["stopRight", "hipLeft"]],
+        ["talking", "clarify", ["askRight", "hipLeft"]],
+        ["focusing", "neutral", ["workHands"]]
+    ]
+    for (const [pose, speechTone, active] of stateCases) {
+        const state = motion.create(style, 0)
+        let previous = null
+        let largestStep = 0
+        for (let index = 0; index < 132; ++index) {
+            const frame = motion.step(state, pose, 1, 1 / 60,
+                { ...input, speechTone, speechText: "这一段要慢慢讲清楚。", speechDuration: 3 }, style)
+            if (previous) {
+                for (const key of Object.keys(frame.angles))
+                    largestStep = Math.max(largestStep, Math.abs(frame.angles[key] - previous[key]))
+            }
+            previous = { ...frame.angles }
+        }
+        assert.ok(largestStep < 1.5,
+            `${pose}/${speechTone}: state pose jumped by ${largestStep.toFixed(3)} in one frame`)
+        for (let index = 0; index < 96; ++index)
+            motion.step(state, "idle", 0, 1 / 60,
+                { ...input, speechTone: "neutral", speechText: "", speechDuration: 0 }, style)
+        for (const key of active)
+            assert.ok(Math.abs(state.values[key]) < 0.06,
+                `${pose}/${speechTone}: ${key} did not settle after leaving the state`)
+    }
 }
 
 console.log(`Verified ${previewNames.length} named previews, ${eventNames.length} feedback events and five reply tones on both profiles.`)
