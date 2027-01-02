@@ -7,7 +7,6 @@ SpinBox {
     Accessible.name: accessibleLabel
     focusPolicy: Qt.StrongFocus
     editable: true
-    selectByMouse: true
     implicitHeight: Theme.fieldHeight
     font.pixelSize: Theme.bodySize
     palette.base: Theme.white
@@ -26,10 +25,11 @@ SpinBox {
         font: control.font
         color: control.enabled ? Theme.ink : Theme.weak
         selectionColor: Theme.focus
-        selectionTextColor: Theme.lightText
+        selectedTextColor: Theme.lightText
         horizontalAlignment: Qt.AlignLeft
         verticalAlignment: Qt.AlignVCenter
         readOnly: !control.editable
+        selectByMouse: true
         validator: control.validator
         inputMethodHints: Qt.ImhFormattedNumbersOnly
         Accessible.name: control.accessibleLabel
