@@ -40,10 +40,20 @@ MORPHS = ("blink", "happy_eyes", "focus_eyes", "talk_open", "laugh", "smile", "t
 SKIN_MATERIALS = {"face_skin", "neck", "upper_skin", "inner_skin", "lower_skin"}
 BASE_MATERIALS = SKIN_MATERIALS | {"hair_base", "hair_accessories", "outfit", "nails"}
 RAMP_FILES = {"skin": "skin.bmp", "hair": "hair.bmp", "cloth": "toon_defo.bmp"}
+RAMP_ALIASES = {"skin": "skin", "hair": "hair", "hair2": "hair2", "toon_defo": "cloth"}
+DEFAULT_RAMP_COLORS = {
+    "skin": ((255, 255, 255), (253, 226, 220)),
+    "hair": ((255, 255, 255), (235, 202, 213)),
+    "hair2": ((255, 255, 255), (235, 202, 213)),
+    "cloth": ((255, 255, 255), (218, 220, 234)),
+}
 MATERIAL_BLOCK = re.compile(r"(?ms)^    PrincipledMaterial \{\n.*?^    \}")
+LAYER_LINES = (
+    "detailTexture", "detailStrength", "sphereTexture", "sphereMode", "sphereStrength",
+)
 
 
-def patch_scene(qml, profile):
+def patch_scene(qml, profile, layer_assets=None):
     original, bones, morphs, lower, upper, width, materials, hair_chains = profile
     # Balsam emits a separate Skin instance for each mesh even with one glTF skin.
     skin_blocks = list(re.finditer(r"(?ms)^    Skin \{\n.*?^    \}\n", qml))
@@ -74,21 +84,39 @@ def patch_scene(qml, profile):
 
     qml = re.sub(r'(?ms)^    MorphTarget \{\n        id: \w+\n        objectName: "('
                  + "|".join(MORPHS) + r')"\n.*?^    \}', apply_morph, qml)
-    return "// Generated locally from the supplied PMX. See the source model's notices.\n" + shade_scene(qml, original, materials)
+    return ("// Generated locally from the supplied PMX. See the source model's notices.\n"
+            + shade_scene(qml, original, materials, layer_assets or {}))
 
 
-def shade_scene(qml, original, materials):
+def ramp_name(texture):
+    stem = Path(str(texture).replace("\\", "/")).stem.lower()
+    if stem in RAMP_ALIASES:
+        return RAMP_ALIASES[stem]
+    return stem if re.fullmatch(r"toon_\d+", stem) else ""
+
+
+def ramp_ids(materials):
     names = list(RAMP_FILES)
-    if not original:
-        names.extend(sorted(numbered_ramps(materials)))
+    for style in materials.values():
+        name = ramp_name(style.get("toon", ""))
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def shade_scene(qml, original, materials, layer_assets):
     extra = "".join(f'    Texture {{ id: {name}Ramp; source: "ramps/{name}.png"; '
                     'tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }\n'
-                    for name in names)
+                    for name in ramp_ids(materials))
+    for _, asset in sorted(layer_assets.items()):
+        extra += (f'    Texture {{ id: {asset["id"]}Texture; source: "{asset["path"]}"; '
+                  'generateMipmaps: true; mipFilter: Texture.Linear; '
+                  'tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }\n')
     qml = qml.replace("    id: node\n", "    id: node\n\n" + extra, 1)
 
     is_norma = not original and any(
-        normalize_name == "\u8d34\u8eab\u8863\u7269"
-        for normalize_name, _ in materials.values()
+        normalized(style.get("name", "")) == "\u8d34\u8eab\u8863\u7269"
+        for style in materials.values()
     )
 
     def material(match):
@@ -97,8 +125,9 @@ def shade_scene(qml, original, materials):
         if not ident:
             return block
         mat = ident[1]
-        name, toon = materials.get(mat, ("", ""))
-        name = normalized(name)
+        style = materials.get(mat, {"name": "", "toon": "", "detail": "", "sphere": "", "sphere_mode": 0})
+        name = normalized(style["name"])
+        toon = style["toon"]
         eye = mat in {"iris", "eye_glint", "eye_glint_soft"} if original else (
             name in {"目", "眼", "眼睛", "眼白", "虹膜", "iris"} or name.startswith(("目光", "眼光")))
         if eye or name in {"头发高光", "发光", "hair_highlight"}:
@@ -117,7 +146,9 @@ def shade_scene(qml, original, materials):
             name in {"\u989c", "\u9854", "\u8138", "\u9762", "\u9996", "\u9888", "\u624b", "\u624b2", "\u808c", "\u808c2", "\u808c\u4e0b", "\u4f53\u4e0b", "body_skin", "face", "skin"}
             or name.startswith(("\u808c_", "\u76ae\u80a4"))
             or (is_norma and name == "\u8d34\u8eab\u8863\u7269"))
-        hair = mat == "hair_base" if original else name in {"发", "髪", "头发", "前发", "后发", "hair"}
+        hair = mat == "hair_base" if original else (
+            name in {"发", "髮", "髪", "头发", "前发", "后发", "发呆毛", "hair"}
+            or name.startswith(("前发", "后发", "前髪", "前髮", "后髪", "后髮", "头发", "髮")))
         if skin:
             ramp, floor, specular, rim = "skin", .76, .018, .012
             tint = "Qt.vector3d(0.95, 0.98, 1.0)"
@@ -132,56 +163,112 @@ def shade_scene(qml, original, materials):
             floor, specular, rim = .64, .13, .045
         elif not original:
             floor, specular, rim = .67, .055, .032
-        if not original and not (is_norma and skin) and (number := numbered_ramp(toon)):
-            ramp = number
+        toon_ramp = ramp_name(toon)
+        if toon_ramp and not (is_norma and skin):
+            ramp = toon_ramp
         material_id = re.search(r"id: (\w+)", block)[1]
         culling = "CustomMaterial.NoCulling" if "PrincipledMaterial.NoCulling" in block else "CustomMaterial.BackFaceCulling"
-        return (
-            "    OfficialRampMaterial {\n"
-            f"        id: {material_id}\n"
-            f"        cullMode: {culling}\n"
-            f"        colorTexture: {texture_id[1]}\n"
-            f"        rampTexture: {ramp}Ramp\n"
-            f"        grade: {tint}\n"
-            f"        shadowFloor: {floor}\n"
-            f"        specularAmount: {specular}\n"
-            f"        rimAmount: {rim}\n"
-            "    }"
-        )
+        kind = "skin" if skin else ("hair" if hair else "cloth")
+        lines = [
+            "    OfficialRampMaterial {",
+            f"        id: {material_id}",
+            f'        objectName: "look-{kind}"',
+            f"        cullMode: {culling}",
+            f"        colorTexture: {texture_id[1]}",
+            f"        rampTexture: {ramp}Ramp",
+        ]
+        detail_asset = layer_assets.get(style.get("detail", ""))
+        sphere_asset = layer_assets.get(style.get("sphere", ""))
+        if detail_asset:
+            lines.append(f"        detailTexture: {detail_asset['id']}Texture")
+            lines.append("        detailStrength: 1.000")
+        if sphere_asset:
+            mode = style.get("sphere_mode", 2)
+            if mode == 1:
+                strength = 0.600
+            elif detail_asset:
+                strength = 1.800
+            else:
+                strength = 1.000
+            lines.append(f"        sphereTexture: {sphere_asset['id']}Texture")
+            lines.append(f"        sphereMode: {float(mode):.1f}")
+            lines.append(f"        sphereStrength: {strength:.3f}")
+        lines.extend([
+            f"        grade: {tint}",
+            f"        shadowFloor: {floor}",
+            f"        specularAmount: {specular}",
+            f"        rimAmount: {rim}",
+            "    }",
+        ])
+        return "\n".join(lines)
 
     return MATERIAL_BLOCK.sub(material, qml)
 
 
-def numbered_ramp(texture):
-    stem = Path(texture.replace("\\", "/")).stem.lower()
-    return stem if re.fullmatch(r"toon_\d+", stem) else ""
+def default_ramp(kind):
+    top, bottom = DEFAULT_RAMP_COLORS.get(kind, DEFAULT_RAMP_COLORS["cloth"])
+    image = Image.new("RGBA", (1, 64))
+    for y in range(64):
+        amount = min(1.0, max(0.0, (y / 63 - 0.72) / 0.16))
+        color = tuple(round(a + (b - a) * amount) for a, b in zip(top, bottom))
+        image.putpixel((0, y), color + (255,))
+    return image
 
 
-def numbered_ramps(materials):
-    return {ramp: filename for _, filename in materials.values() if (ramp := numbered_ramp(filename))}
+def prepare_layer_assets(pmx, output, materials):
+    assets = {}
+    layers = output / "layers"
+    if layers.exists():
+        shutil.rmtree(layers)
+    details = sorted({style["detail"] for style in materials.values() if style.get("detail")})
+    spheres = sorted({style["sphere"] for style in materials.values() if style.get("sphere")})
+    layers.mkdir(exist_ok=True)
+    for kind, sources in (("detail", details), ("sphere", spheres)):
+        for index, relative in enumerate(sources):
+            path = texture_path(pmx.parent, relative)
+            if not path.is_file():
+                continue
+            destination = f"layers/{kind}_{index:02d}.png"
+            with open_texture(path) as image:
+                image.convert("RGBA").save(output / destination, format="PNG")
+            assets[relative] = dict(id=f"{kind}{index}", path=destination)
+    return assets
 
 
 def prepare_materials(pmx, output, original, materials):
     tools = Path(__file__).resolve().parent
     ramps = output / "ramps"
     ramps.mkdir(exist_ok=True)
+    discovered = {}
+    for style in materials.values():
+        name = ramp_name(style.get("toon", ""))
+        if name:
+            discovered.setdefault(name, style["toon"])
     for name, filename in RAMP_FILES.items():
-        sources = (f"tex/{filename}", filename) if original else (filename, f"tex/{filename}")
+        sources = []
+        if name in discovered:
+            sources.append(discovered[name])
+        sources.extend((f"tex/{filename}", filename) if original else (filename, f"tex/{filename}"))
         path = next((path for source in sources if (path := texture_path(pmx.parent, source)).is_file()), None)
         if path:
             with open_texture(path) as image:
-                image.convert("RGBA").save(ramps / f"{name}.png")
+                image.convert("RGBA").save(ramps / f"{name}.png", format="PNG")
         else:
-            Image.new("RGBA", (1, 1), "white").save(ramps / f"{name}.png")
-    if not original:
-        for name, filename in numbered_ramps(materials).items():
-            path = texture_path(pmx.parent, filename)
-            if path.is_file():
-                with open_texture(path) as image:
+            default_ramp(name).save(ramps / f"{name}.png", format="PNG")
+    for name, filename in discovered.items():
+        if name in RAMP_FILES:
+            continue
+        path = texture_path(pmx.parent, filename)
+        if path.is_file():
+            with open_texture(path) as image:
+                if image.width > 64 and image.width == image.height:
                     middle = image.width // 2
-                    image.convert("RGBA").crop((middle, 0, middle + 1, image.height)).save(ramps / f"{name}.png")
-            else:
-                shutil.copyfile(ramps / "cloth.png", ramps / f"{name}.png")
+                    image.convert("RGBA").crop((middle, 0, middle + 1, image.height)).save(
+                        ramps / f"{name}.png", format="PNG")
+                else:
+                    image.convert("RGBA").save(ramps / f"{name}.png", format="PNG")
+        else:
+            default_ramp(name).save(ramps / f"{name}.png", format="PNG")
     for filename in ("OfficialRampMaterial.qml", "official-ramp.frag"):
         shutil.copyfile(tools / filename, output / filename)
 
@@ -192,15 +279,17 @@ def prepare(pmx, balsam, output):
         stage = Path(staging)
         glb = stage / "official_dracaene.glb"
         profile = convert(pmx, glb)
+        layer_assets = prepare_layer_assets(pmx, output, profile[6])
         subprocess.run([str(balsam), "-o", str(stage), str(glb)], check=True, timeout=75)
         generated_qml = next(stage.glob("*.qml"))
-        (output / "OfficialRig.qml").write_text(patch_scene(generated_qml.read_text(encoding="utf-8"), profile),
+        (output / "OfficialRig.qml").write_text(patch_scene(generated_qml.read_text(encoding="utf-8"), profile,
+                                                           layer_assets),
                                                encoding="utf-8")
         for folder in ("maps", "meshes"):
             if (stage / folder).is_dir():
                 shutil.copytree(stage / folder, output / folder, dirs_exist_ok=True)
 
-    prepare_materials(pmx, output, profile[0], profile[-1])
+    prepare_materials(pmx, output, profile[0], profile[6])
     for notice in pmx.parent.glob("*.txt"):
         if texture_path(pmx.parent, notice.name).is_file():
             shutil.copyfile(notice, output / notice.name)

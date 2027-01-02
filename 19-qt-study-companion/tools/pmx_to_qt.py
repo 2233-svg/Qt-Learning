@@ -118,6 +118,101 @@ def material_name(index, name):
     return f"part_{index}"
 
 
+def active_sphere(model, material):
+    """Return the PMX sphere-map path and blend mode when it is enabled."""
+    index = material["sphere"]
+    mode = material["sphere_mode"]
+    if mode not in (1, 2) or index < 0 or index >= len(model.textures):
+        return "", 0
+    relative = model.textures[index].replace("\\", "/")
+    try:
+        path = texture_path(model.path.parent, relative)
+    except PmxInputError:
+        return "", 0
+    return (relative, mode) if path.is_file() else ("", 0)
+
+
+def face_fingerprints(model, start, count):
+    """Hash triangles by rounded position and UV so duplicate overlays can be matched."""
+    fingerprints = set()
+    for offset in range(start, start + count, 3):
+        triangle = []
+        for corner in range(3):
+            vertex = model.vertices[model.faces[offset + corner]]
+            triangle.append((
+                round(vertex.position[0], 2), round(vertex.position[1], 2), round(vertex.position[2], 2),
+                round(vertex.uv[0], 4), round(vertex.uv[1], 4),
+            ))
+        triangle.sort()
+        fingerprints.add(hash(tuple(triangle)))
+    return fingerprints
+
+
+def material_layers(model, material_map, material_names):
+    """Find MMD sphere maps and highlight overlays that share a material's mesh.
+
+    MMD models often draw a second material whose faces and UVs duplicate a
+    base material. Its texture holds transparent highlight strokes and its
+    sphere map adds the view-dependent gloss. The Qt renderer draws the base
+    mesh once, so the overlay's texture and sphere map are folded into the
+    matching base material instead of exporting coincident geometry.
+    """
+    layers = {material_names[index]: {} for index in material_map}
+    ranges = []
+    cursor = 0
+    for material in model.materials:
+        count = min(material["face_count"], len(model.faces) - cursor)
+        ranges.append((cursor, max(0, count)))
+        cursor += count
+
+    for index in material_map:
+        sphere, mode = active_sphere(model, model.materials[index])
+        if sphere:
+            layers[material_names[index]].update(sphere=sphere, sphere_mode=mode)
+
+    base_faces = None
+    for index, material in enumerate(model.materials):
+        if index in material_map or material["face_count"] <= 0:
+            continue
+        if not normalized(material["name"]).endswith("+"):
+            continue
+        sphere, mode = active_sphere(model, material)
+        if not sphere:
+            continue
+        start, count = ranges[index]
+        overlay_faces = face_fingerprints(model, start, count)
+        if base_faces is None:
+            base_faces = {}
+            for base_index in material_map:
+                base_start, base_count = ranges[base_index]
+                if base_count > 0:
+                    base_faces[base_index] = face_fingerprints(model, base_start, base_count)
+        targets = []
+        for base_index, fingerprints in base_faces.items():
+            overlap = len(overlay_faces & fingerprints)
+            if overlap >= 8 and overlap * 2 >= min(len(overlay_faces), len(fingerprints)):
+                targets.append((overlap, base_index))
+        if not targets:
+            continue
+        detail = ""
+        texture_index = material["texture"]
+        if 0 <= texture_index < len(model.textures):
+            relative = model.textures[texture_index].replace("\\", "/")
+            try:
+                if texture_path(model.path.parent, relative).is_file():
+                    detail = relative
+            except PmxInputError:
+                detail = ""
+        for overlap, base_index in targets:
+            layer = layers[material_names[base_index]]
+            score = overlap / max(1, len(base_faces[base_index]))
+            if score >= layer.get("_score", 0.0):
+                layer.update(detail=detail, sphere=sphere, sphere_mode=mode, _score=score)
+    for layer in layers.values():
+        layer.pop("_score", None)
+    return layers
+
+
 def materials(model, gltf, material_names):
     images, textures, names, output = [], [], {}, []
     imported_pixels = 0
@@ -346,6 +441,7 @@ def convert(pmx, glb):
     material_names = MATERIAL_NAMES if original else [material_name(i, item["name"]) for i, item in enumerate(model.materials)]
     gltf = Gltf()
     material_map = materials(model, gltf, material_names)
+    layers = material_layers(model, material_map, material_names)
     geometry(gltf, model, material_map, morph_indices, morph_names, material_names)
     if not gltf.doc["meshes"]:
         raise IncompatibleModel("The PMX has no renderable character mesh")
@@ -360,9 +456,15 @@ def convert(pmx, glb):
         width += 0.34  # The braids swing outside their rest bounds when the head turns.
     styles = {}
     for key, material in zip(material_names, model.materials):
+        if key is None:
+            continue
         toon_index = material["toon"]
         toon = model.textures[toon_index] if not material["builtin_toon"] and 0 <= toon_index < len(model.textures) else ""
-        styles[key] = (material["name"], toon)
+        layers_for_material = layers.get(key, {})
+        styles[key] = dict(name=material["name"], toon=toon,
+                           detail=layers_for_material.get("detail", ""),
+                           sphere=layers_for_material.get("sphere", ""),
+                           sphere_mode=layers_for_material.get("sphere_mode", 0))
     return original, set(rig.values()), set(morph_names), lower, upper, width, styles, hair_chains(model, rig)
 
 

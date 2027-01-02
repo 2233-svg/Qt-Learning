@@ -89,6 +89,42 @@ assert.match(whiteRig, /id: part_4_material[\s\S]*?objectName: "look-skin"[\s\S]
     "Remielle White lower-body skin must use the skin ramp instead of the cloth ramp")
 assert.match(blackRig, /id: part_19_material[\s\S]*?objectName: "look-skin"[\s\S]*?rampTexture: skinRamp/,
     "Remielle Black lower-body skin must use the skin ramp instead of the cloth ramp")
+assert.match(whiteRig, /id: part_21_material[\s\S]*?objectName: "look-hair"[\s\S]*?rampTexture: hairRamp[\s\S]*?detailTexture: detail\d+Texture[\s\S]*?detailStrength: 1\.000[\s\S]*?sphereTexture: sphere\d+Texture[\s\S]*?sphereMode: 2\.0[\s\S]*?sphereStrength: 1\.800/,
+    "Remielle hair must merge its MMD highlight overlay and additive sphere map")
+let layeredMaterials = 0
+let sphereMaterials = 0
+for (const entry of catalog) {
+    const directory = new URL(`../assets/local-model/presets/${entry.id}/`, import.meta.url)
+    const rig = readFileSync(new URL("OfficialRig.qml", directory), "utf8")
+    const ids = new Set([...rig.matchAll(/\bid: (\w+)/g)].map(match => match[1]))
+    for (const match of rig.matchAll(/^\s+(?:colorTexture|rampTexture|detailTexture|sphereTexture): (\w+)/gm))
+        assert.ok(ids.has(match[1]), `${entry.id}: texture id ${match[1]} is not declared`)
+    for (const match of rig.matchAll(/source: "([^"]+)"/g)) {
+        if (match[1].startsWith("node.") || match[1].startsWith("qrc:"))
+            continue
+        assert.ok(existsSync(new URL(match[1], directory)), `${entry.id}: missing texture ${match[1]}`)
+    }
+    const materials = [...rig.matchAll(/^    OfficialRampMaterial \{\r?\n([\s\S]*?)^    \}/gm)]
+    for (const [, body] of materials) {
+        if (/^\s+detailTexture: /m.test(body)) {
+            layeredMaterials += 1
+            assert.match(body, /^\s+sphereTexture: /m, `${entry.id}: merged highlight without a sphere map`)
+        }
+        if (/^\s+sphereTexture: /m.test(body))
+            sphereMaterials += 1
+        const ramp = body.match(/^\s+rampTexture: (\w+)/m)
+        if (ramp) {
+            const file = new URL(`ramps/${ramp[1].replace(/Ramp$/, "")}.png`, directory)
+            assert.ok(existsSync(file), `${entry.id}: missing ramp ${file.pathname}`)
+            const bytes = readFileSync(file)
+            const width = bytes.readUInt32BE(16)
+            const height = bytes.readUInt32BE(20)
+            assert.ok(width > 1 || height > 1, `${entry.id}: ${ramp[1]} fell back to a single pixel`)
+        }
+    }
+}
+assert.ok(layeredMaterials >= 50, `Only ${layeredMaterials} materials received the MMD highlight overlay`)
+assert.ok(sphereMaterials >= 60, `Only ${sphereMaterials} materials received an MMD sphere map`)
 assert.match(studyAvatarSource, /ambientMode === "quiet"[\s\S]*?1 \/ 30/,
     "Quiet mode must throttle procedural animation updates")
 assert.match(studyAvatarSource, /ambient: ambientMode, panelOpen: panelOpen, waitingConfirmation: waitingConfirmation/,

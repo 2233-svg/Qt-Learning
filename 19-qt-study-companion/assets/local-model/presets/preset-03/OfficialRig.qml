@@ -5,52 +5,17 @@ import QtQuick3D
 Node {
     id: node
 
-    readonly property var rigHairChains: [[joint_144, joint_150], [joint_191, joint_197], [joint_213, joint_215]]
-
-    property alias rig_thumb_base_l: joint_112
-    property alias rig_thumb_middle_l: joint_113
-    property alias rig_thumb_tip_l: joint_114
-    property alias rig_thumb_base_r: joint_127
-    property alias rig_thumb_middle_r: joint_128
-    property alias rig_thumb_tip_r: joint_129
-
-    property alias rig_waist: joint_012
-    property alias rig_lower_spine: joint_014
-    property alias rig_clavicle_l: joint_028
-    property alias rig_thigh_l: joint_049
-    property alias rig_thigh_fk_l: joint_045
-    property alias rig_knee_l: joint_051
-    property alias rig_knee_fk_l: joint_046
-    property alias rig_ankle_l: joint_054
-    property alias rig_ankle_fk_l: joint_047
-    property alias rig_knee_helper_l: joint_053
-    property alias rig_ankle_helper_l: joint_055
-    property alias rig_clavicle_r: joint_058
-    property alias rig_thigh_r: joint_079
-    property alias rig_thigh_fk_r: joint_075
-    property alias rig_knee_r: joint_081
-    property alias rig_knee_fk_r: joint_076
-    property alias rig_ankle_r: joint_084
-    property alias rig_ankle_fk_r: joint_077
-    property alias rig_knee_helper_r: joint_083
-    property alias rig_ankle_helper_r: joint_085
-    property alias rig_index_base_r: joint_130
-    property alias rig_index_middle_r: joint_131
-    property alias rig_index_tip_r: joint_132
-    property alias rig_middle_base_r: joint_133
-    property alias rig_middle_middle_r: joint_134
-    property alias rig_middle_tip_r: joint_135
-    property alias rig_ring_base_r: joint_136
-    property alias rig_ring_middle_r: joint_137
-    property alias rig_ring_tip_r: joint_138
-    property alias rig_pinky_base_r: joint_139
-    property alias rig_pinky_middle_r: joint_140
-    property alias rig_pinky_tip_r: joint_141
-
     Texture { id: skinRamp; source: "ramps/skin.png"; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
     Texture { id: hairRamp; source: "ramps/hair.png"; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
     Texture { id: clothRamp; source: "ramps/cloth.png"; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
+    Texture { id: sphere0Texture; source: "layers/sphere_00.png"; generateMipmaps: true; mipFilter: Texture.Linear; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
+    Texture { id: sphere1Texture; source: "layers/sphere_01.png"; generateMipmaps: true; mipFilter: Texture.Linear; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
+    Texture { id: detail0Texture; source: "layers/detail_00.png"; generateMipmaps: true; mipFilter: Texture.Linear; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
+    Texture { id: detail1Texture; source: "layers/detail_01.png"; generateMipmaps: true; mipFilter: Texture.Linear; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
+    Texture { id: detail2Texture; source: "layers/detail_02.png"; generateMipmaps: true; mipFilter: Texture.Linear; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
+    Texture { id: detail3Texture; source: "layers/detail_03.png"; generateMipmaps: true; mipFilter: Texture.Linear; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
 
+    readonly property var rigHairChains: [[joint_144, joint_150], [joint_191, joint_197], [joint_213, joint_215]]
     property alias rig_chest: chest
     property alias rig_neck: neck
     property alias rig_head: head
@@ -78,6 +43,44 @@ Node {
     property alias rig_pinky_base_l: pinky_base_l
     property alias rig_pinky_middle_l: pinky_middle_l
     property alias rig_pinky_tip_l: pinky_tip_l
+    property alias rig_index_base_r: index_base_r
+    property alias rig_index_middle_r: index_middle_r
+    property alias rig_index_tip_r: index_tip_r
+    property alias rig_middle_base_r: middle_base_r
+    property alias rig_middle_middle_r: middle_middle_r
+    property alias rig_middle_tip_r: middle_tip_r
+    property alias rig_ring_base_r: ring_base_r
+    property alias rig_ring_middle_r: ring_middle_r
+    property alias rig_ring_tip_r: ring_tip_r
+    property alias rig_pinky_base_r: pinky_base_r
+    property alias rig_pinky_middle_r: pinky_middle_r
+    property alias rig_pinky_tip_r: pinky_tip_r
+    property alias rig_thumb_base_l: thumb_base_l
+    property alias rig_thumb_middle_l: thumb_middle_l
+    property alias rig_thumb_tip_l: thumb_tip_l
+    property alias rig_thumb_base_r: thumb_base_r
+    property alias rig_thumb_middle_r: thumb_middle_r
+    property alias rig_thumb_tip_r: thumb_tip_r
+    property alias rig_waist: waist
+    property alias rig_lower_spine: lower_spine
+    property alias rig_clavicle_l: clavicle_l
+    property alias rig_clavicle_r: clavicle_r
+    property alias rig_thigh_l: thigh_l
+    property alias rig_knee_l: knee_l
+    property alias rig_ankle_l: ankle_l
+    property alias rig_thigh_r: thigh_r
+    property alias rig_knee_r: knee_r
+    property alias rig_ankle_r: ankle_r
+    property alias rig_thigh_fk_l: thigh_fk_l
+    property alias rig_knee_fk_l: knee_fk_l
+    property alias rig_ankle_fk_l: ankle_fk_l
+    property alias rig_thigh_fk_r: thigh_fk_r
+    property alias rig_knee_fk_r: knee_fk_r
+    property alias rig_ankle_fk_r: ankle_fk_r
+    property alias rig_knee_helper_l: knee_helper_l
+    property alias rig_knee_helper_r: knee_helper_r
+    property alias rig_ankle_helper_l: ankle_helper_l
+    property alias rig_ankle_helper_r: ankle_helper_r
     property real morph_blink: 0
     property real morph_happy_eyes: 0
     property real morph_focus_eyes: 0
@@ -385,9 +388,9 @@ Node {
         colorTexture: _0_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.739
-        specularAmount: 0.061
-        rimAmount: 0.049
+        shadowFloor: 0.716
+        specularAmount: 0.059
+        rimAmount: 0.043
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -489,9 +492,9 @@ Node {
         colorTexture: _0_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.739
-        specularAmount: 0.061
-        rimAmount: 0.049
+        shadowFloor: 0.716
+        specularAmount: 0.059
+        rimAmount: 0.043
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -557,9 +560,9 @@ Node {
         colorTexture: _0_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.739
-        specularAmount: 0.061
-        rimAmount: 0.049
+        shadowFloor: 0.716
+        specularAmount: 0.059
+        rimAmount: 0.043
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -682,9 +685,9 @@ Node {
         colorTexture: _1_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.739
-        specularAmount: 0.061
-        rimAmount: 0.049
+        shadowFloor: 0.716
+        specularAmount: 0.059
+        rimAmount: 0.043
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -702,9 +705,9 @@ Node {
         colorTexture: _1_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.739
-        specularAmount: 0.061
-        rimAmount: 0.049
+        shadowFloor: 0.716
+        specularAmount: 0.059
+        rimAmount: 0.043
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -722,9 +725,9 @@ Node {
         colorTexture: _1_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.739
-        specularAmount: 0.061
-        rimAmount: 0.049
+        shadowFloor: 0.716
+        specularAmount: 0.059
+        rimAmount: 0.043
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -742,9 +745,9 @@ Node {
         colorTexture: _1_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.739
-        specularAmount: 0.061
-        rimAmount: 0.049
+        shadowFloor: 0.716
+        specularAmount: 0.059
+        rimAmount: 0.043
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -762,9 +765,9 @@ Node {
         colorTexture: _3_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.739
-        specularAmount: 0.061
-        rimAmount: 0.049
+        shadowFloor: 0.716
+        specularAmount: 0.059
+        rimAmount: 0.043
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -781,8 +784,13 @@ Node {
         cullMode: CustomMaterial.NoCulling
         colorTexture: _4_texture
         rampTexture: hairRamp
+        detailTexture: detail3Texture
+        detailStrength: 1.000
+        sphereTexture: sphere0Texture
+        sphereMode: 2.0
+        sphereStrength: 1.800
         grade: Qt.vector3d(1.108, 1.112, 1.128)
-        shadowFloor: 0.792
+        shadowFloor: 0.778
         specularAmount: 0.099
         rimAmount: 0.067
         colorContrast: 1.082
@@ -822,9 +830,9 @@ Node {
         colorTexture: _3_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.739
-        specularAmount: 0.061
-        rimAmount: 0.049
+        shadowFloor: 0.716
+        specularAmount: 0.059
+        rimAmount: 0.043
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -841,10 +849,15 @@ Node {
         cullMode: CustomMaterial.NoCulling
         colorTexture: _3_texture
         rampTexture: clothRamp
+        detailTexture: detail2Texture
+        detailStrength: 1.000
+        sphereTexture: sphere1Texture
+        sphereMode: 2.0
+        sphereStrength: 1.800
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.739
-        specularAmount: 0.061
-        rimAmount: 0.049
+        shadowFloor: 0.716
+        specularAmount: 0.059
+        rimAmount: 0.043
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -862,9 +875,9 @@ Node {
         colorTexture: _1_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.739
-        specularAmount: 0.061
-        rimAmount: 0.049
+        shadowFloor: 0.716
+        specularAmount: 0.059
+        rimAmount: 0.043
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -882,9 +895,9 @@ Node {
         colorTexture: _3_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.739
-        specularAmount: 0.061
-        rimAmount: 0.049
+        shadowFloor: 0.716
+        specularAmount: 0.059
+        rimAmount: 0.043
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -902,9 +915,9 @@ Node {
         colorTexture: _1_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.739
-        specularAmount: 0.061
-        rimAmount: 0.049
+        shadowFloor: 0.716
+        specularAmount: 0.059
+        rimAmount: 0.043
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -922,9 +935,9 @@ Node {
         colorTexture: _5_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.739
-        specularAmount: 0.061
-        rimAmount: 0.049
+        shadowFloor: 0.716
+        specularAmount: 0.059
+        rimAmount: 0.043
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -947,10 +960,15 @@ Node {
         cullMode: CustomMaterial.NoCulling
         colorTexture: _1_texture
         rampTexture: clothRamp
+        detailTexture: detail1Texture
+        detailStrength: 1.000
+        sphereTexture: sphere1Texture
+        sphereMode: 2.0
+        sphereStrength: 1.800
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.739
-        specularAmount: 0.061
-        rimAmount: 0.049
+        shadowFloor: 0.716
+        specularAmount: 0.059
+        rimAmount: 0.043
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -967,10 +985,15 @@ Node {
         cullMode: CustomMaterial.NoCulling
         colorTexture: _3_texture
         rampTexture: clothRamp
+        detailTexture: detail2Texture
+        detailStrength: 1.000
+        sphereTexture: sphere1Texture
+        sphereMode: 2.0
+        sphereStrength: 1.800
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.739
-        specularAmount: 0.061
-        rimAmount: 0.049
+        shadowFloor: 0.716
+        specularAmount: 0.059
+        rimAmount: 0.043
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -987,10 +1010,15 @@ Node {
         cullMode: CustomMaterial.NoCulling
         colorTexture: _1_texture
         rampTexture: clothRamp
+        detailTexture: detail0Texture
+        detailStrength: 1.000
+        sphereTexture: sphere1Texture
+        sphereMode: 2.0
+        sphereStrength: 1.800
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.709
-        specularAmount: 0.146
-        rimAmount: 0.069
+        shadowFloor: 0.686
+        specularAmount: 0.140
+        rimAmount: 0.060
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -1007,10 +1035,15 @@ Node {
         cullMode: CustomMaterial.NoCulling
         colorTexture: _3_texture
         rampTexture: clothRamp
+        detailTexture: detail2Texture
+        detailStrength: 1.000
+        sphereTexture: sphere1Texture
+        sphereMode: 2.0
+        sphereStrength: 1.800
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.709
-        specularAmount: 0.146
-        rimAmount: 0.069
+        shadowFloor: 0.686
+        specularAmount: 0.140
+        rimAmount: 0.060
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -1027,10 +1060,15 @@ Node {
         cullMode: CustomMaterial.NoCulling
         colorTexture: _3_texture
         rampTexture: clothRamp
+        detailTexture: detail2Texture
+        detailStrength: 1.000
+        sphereTexture: sphere1Texture
+        sphereMode: 2.0
+        sphereStrength: 1.800
         grade: Qt.vector3d(1.052, 1.060, 1.070)
-        shadowFloor: 0.709
-        specularAmount: 0.146
-        rimAmount: 0.069
+        shadowFloor: 0.686
+        specularAmount: 0.140
+        rimAmount: 0.060
         colorContrast: 1.070
         colorSaturation: 1.090
         brightnessLift: 0.003
@@ -1063,9 +1101,9 @@ Node {
             joint_009,
             joint_010,
             joint_011,
-            joint_012,
+            waist,
             joint_013,
-            joint_014,
+            lower_spine,
             chest,
             joint_016,
             neck,
@@ -1079,7 +1117,7 @@ Node {
             joint_025,
             joint_026,
             joint_027,
-            joint_028,
+            clavicle_l,
             joint_029,
             shoulder_helper_l,
             upper_arm_l,
@@ -1096,20 +1134,20 @@ Node {
             wrist_l,
             joint_043,
             joint_044,
-            joint_045,
-            joint_046,
-            joint_047,
+            thigh_fk_l,
+            knee_fk_l,
+            ankle_fk_l,
             joint_048,
-            joint_049,
+            thigh_l,
             joint_050,
-            joint_051,
+            knee_l,
             joint_052,
-            joint_053,
-            joint_054,
-            joint_055,
+            knee_helper_l,
+            ankle_l,
+            ankle_helper_l,
             joint_056,
             joint_057,
-            joint_058,
+            clavicle_r,
             joint_059,
             shoulder_helper_r,
             upper_arm_r,
@@ -1126,17 +1164,17 @@ Node {
             wrist_r,
             joint_073,
             joint_074,
-            joint_075,
-            joint_076,
-            joint_077,
+            thigh_fk_r,
+            knee_fk_r,
+            ankle_fk_r,
             joint_078,
-            joint_079,
+            thigh_r,
             joint_080,
-            joint_081,
+            knee_r,
             joint_082,
-            joint_083,
-            joint_084,
-            joint_085,
+            knee_helper_r,
+            ankle_r,
+            ankle_helper_r,
             joint_086,
             joint_087,
             joint_088,
@@ -1163,9 +1201,9 @@ Node {
             joint_109,
             joint_110,
             joint_111,
-            joint_112,
-            joint_113,
-            joint_114,
+            thumb_base_l,
+            thumb_middle_l,
+            thumb_tip_l,
             index_base_l,
             index_middle_l,
             index_tip_l,
@@ -1178,21 +1216,21 @@ Node {
             pinky_base_l,
             pinky_middle_l,
             pinky_tip_l,
-            joint_127,
-            joint_128,
-            joint_129,
-            joint_130,
-            joint_131,
-            joint_132,
-            joint_133,
-            joint_134,
-            joint_135,
-            joint_136,
-            joint_137,
-            joint_138,
-            joint_139,
-            joint_140,
-            joint_141,
+            thumb_base_r,
+            thumb_middle_r,
+            thumb_tip_r,
+            index_base_r,
+            index_middle_r,
+            index_tip_r,
+            middle_base_r,
+            middle_middle_r,
+            middle_tip_r,
+            ring_base_r,
+            ring_middle_r,
+            ring_tip_r,
+            pinky_base_r,
+            pinky_middle_r,
+            pinky_tip_r,
             joint_142,
             joint_143,
             joint_144,
@@ -2558,8 +2596,8 @@ Node {
                     id: joint_004
                     objectName: "joint_004"
                     Node {
-                        id: joint_012
-                        objectName: "joint_012"
+                        id: waist
+                        objectName: "waist"
                         position: Qt.vector3d(0, 0.314231, -0.0715359)
                         Node {
                             id: joint_013
@@ -2570,15 +2608,15 @@ Node {
                                 objectName: "joint_044"
                                 position: Qt.vector3d(0.143728, -0.110936, -0.0282899)
                                 Node {
-                                    id: joint_045
-                                    objectName: "joint_045"
+                                    id: thigh_fk_l
+                                    objectName: "thigh_fk_l"
                                     Node {
-                                        id: joint_046
-                                        objectName: "joint_046"
+                                        id: knee_fk_l
+                                        objectName: "knee_fk_l"
                                         position: Qt.vector3d(0.029276, -0.756843, 0.00694173)
                                         Node {
-                                            id: joint_047
-                                            objectName: "joint_047"
+                                            id: ankle_fk_l
+                                            objectName: "ankle_fk_l"
                                             position: Qt.vector3d(0.0275244, -0.741774, -0.0498127)
                                             Node {
                                                 id: joint_048
@@ -2589,8 +2627,8 @@ Node {
                                     }
                                 }
                                 Node {
-                                    id: joint_049
-                                    objectName: "joint_049"
+                                    id: thigh_l
+                                    objectName: "thigh_l"
                                     Node {
                                         id: joint_050
                                         objectName: "joint_050"
@@ -2607,8 +2645,8 @@ Node {
                                         }
                                     }
                                     Node {
-                                        id: joint_051
-                                        objectName: "joint_051"
+                                        id: knee_l
+                                        objectName: "knee_l"
                                         position: Qt.vector3d(0.029276, -0.756843, 0.00694173)
                                         Node {
                                             id: joint_052
@@ -2616,8 +2654,8 @@ Node {
                                             position: Qt.vector3d(0.0386906, -0.306399, -0.0477078)
                                         }
                                         Node {
-                                            id: joint_054
-                                            objectName: "joint_054"
+                                            id: ankle_l
+                                            objectName: "ankle_l"
                                             position: Qt.vector3d(0.0275244, -0.741774, -0.0498127)
                                             Node {
                                                 id: joint_056
@@ -2665,8 +2703,8 @@ Node {
                                             }
                                         }
                                         Node {
-                                            id: joint_055
-                                            objectName: "joint_055"
+                                            id: ankle_helper_l
+                                            objectName: "ankle_helper_l"
                                             position: Qt.vector3d(0.0275244, -0.741774, -0.0498127)
                                         }
                                         Node {
@@ -2680,8 +2718,8 @@ Node {
                                         }
                                     }
                                     Node {
-                                        id: joint_053
-                                        objectName: "joint_053"
+                                        id: knee_helper_l
+                                        objectName: "knee_helper_l"
                                         position: Qt.vector3d(0.029276, -0.756843, 0.00694173)
                                     }
                                     Node {
@@ -2711,15 +2749,15 @@ Node {
                                 objectName: "joint_074"
                                 position: Qt.vector3d(-0.143728, -0.110936, -0.0282899)
                                 Node {
-                                    id: joint_075
-                                    objectName: "joint_075"
+                                    id: thigh_fk_r
+                                    objectName: "thigh_fk_r"
                                     Node {
-                                        id: joint_076
-                                        objectName: "joint_076"
+                                        id: knee_fk_r
+                                        objectName: "knee_fk_r"
                                         position: Qt.vector3d(-0.029276, -0.756843, 0.00694173)
                                         Node {
-                                            id: joint_077
-                                            objectName: "joint_077"
+                                            id: ankle_fk_r
+                                            objectName: "ankle_fk_r"
                                             position: Qt.vector3d(-0.0275244, -0.741774, -0.0498127)
                                             Node {
                                                 id: joint_078
@@ -2730,8 +2768,8 @@ Node {
                                     }
                                 }
                                 Node {
-                                    id: joint_079
-                                    objectName: "joint_079"
+                                    id: thigh_r
+                                    objectName: "thigh_r"
                                     Node {
                                         id: joint_080
                                         objectName: "joint_080"
@@ -2748,8 +2786,8 @@ Node {
                                         }
                                     }
                                     Node {
-                                        id: joint_081
-                                        objectName: "joint_081"
+                                        id: knee_r
+                                        objectName: "knee_r"
                                         position: Qt.vector3d(-0.029276, -0.756843, 0.00694173)
                                         Node {
                                             id: joint_082
@@ -2757,8 +2795,8 @@ Node {
                                             position: Qt.vector3d(-0.0386906, -0.306399, -0.0477078)
                                         }
                                         Node {
-                                            id: joint_084
-                                            objectName: "joint_084"
+                                            id: ankle_r
+                                            objectName: "ankle_r"
                                             position: Qt.vector3d(-0.0275244, -0.741774, -0.0498127)
                                             Node {
                                                 id: joint_086
@@ -2807,8 +2845,8 @@ Node {
                                             }
                                         }
                                         Node {
-                                            id: joint_085
-                                            objectName: "joint_085"
+                                            id: ankle_helper_r
+                                            objectName: "ankle_helper_r"
                                             position: Qt.vector3d(-0.0275244, -0.741774, -0.0498127)
                                         }
                                         Node {
@@ -2823,8 +2861,8 @@ Node {
                                         }
                                     }
                                     Node {
-                                        id: joint_083
-                                        objectName: "joint_083"
+                                        id: knee_helper_r
+                                        objectName: "knee_helper_r"
                                         position: Qt.vector3d(-0.029276, -0.756843, 0.00694173)
                                     }
                                     Node {
@@ -3297,8 +3335,8 @@ Node {
                             }
                         }
                         Node {
-                            id: joint_014
-                            objectName: "joint_014"
+                            id: lower_spine
+                            objectName: "lower_spine"
                             position: Qt.vector3d(-1.78571e-08, 0.0173318, 0.0717906)
                             Node {
                                 id: chest
@@ -4437,8 +4475,8 @@ Node {
                                         objectName: "joint_027"
                                         position: Qt.vector3d(0.0217689, 0.315163, -0.103704)
                                         Node {
-                                            id: joint_028
-                                            objectName: "joint_028"
+                                            id: clavicle_l
+                                            objectName: "clavicle_l"
                                             Node {
                                                 id: joint_029
                                                 objectName: "joint_029"
@@ -4468,16 +4506,16 @@ Node {
                                                                         position: Qt.vector3d(0.0715436, -0.0510036, 0.00214056)
                                                                     }
                                                                     Node {
-                                                                        id: joint_112
-                                                                        objectName: "joint_112"
+                                                                        id: thumb_base_l
+                                                                        objectName: "thumb_base_l"
                                                                         position: Qt.vector3d(0.00871965, -0.0182116, 0.0222403)
                                                                         Node {
-                                                                            id: joint_113
-                                                                            objectName: "joint_113"
+                                                                            id: thumb_middle_l
+                                                                            objectName: "thumb_middle_l"
                                                                             position: Qt.vector3d(0.0327575, -0.0413754, 0.0336155)
                                                                             Node {
-                                                                                id: joint_114
-                                                                                objectName: "joint_114"
+                                                                                id: thumb_tip_l
+                                                                                objectName: "thumb_tip_l"
                                                                                 position: Qt.vector3d(0.0250876, -0.0283218, 0.026109)
                                                                                 Node {
                                                                                     id: joint_705
@@ -4843,8 +4881,8 @@ Node {
                                         objectName: "joint_057"
                                         position: Qt.vector3d(-0.0217686, 0.315163, -0.103704)
                                         Node {
-                                            id: joint_058
-                                            objectName: "joint_058"
+                                            id: clavicle_r
+                                            objectName: "clavicle_r"
                                             Node {
                                                 id: joint_059
                                                 objectName: "joint_059"
@@ -4874,16 +4912,16 @@ Node {
                                                                         position: Qt.vector3d(-0.0715436, -0.0510036, 0.00214056)
                                                                     }
                                                                     Node {
-                                                                        id: joint_127
-                                                                        objectName: "joint_127"
+                                                                        id: thumb_base_r
+                                                                        objectName: "thumb_base_r"
                                                                         position: Qt.vector3d(-0.00871979, -0.0182118, 0.0222411)
                                                                         Node {
-                                                                            id: joint_128
-                                                                            objectName: "joint_128"
+                                                                            id: thumb_middle_r
+                                                                            objectName: "thumb_middle_r"
                                                                             position: Qt.vector3d(-0.0327576, -0.0413753, 0.0336156)
                                                                             Node {
-                                                                                id: joint_129
-                                                                                objectName: "joint_129"
+                                                                                id: thumb_tip_r
+                                                                                objectName: "thumb_tip_r"
                                                                                 position: Qt.vector3d(-0.0250875, -0.0283219, 0.026109)
                                                                                 Node {
                                                                                     id: joint_710
@@ -4894,16 +4932,16 @@ Node {
                                                                         }
                                                                     }
                                                                     Node {
-                                                                        id: joint_130
-                                                                        objectName: "joint_130"
+                                                                        id: index_base_r
+                                                                        objectName: "index_base_r"
                                                                         position: Qt.vector3d(-0.106412, -0.0645879, 0.032879)
                                                                         Node {
-                                                                            id: joint_131
-                                                                            objectName: "joint_131"
+                                                                            id: index_middle_r
+                                                                            objectName: "index_middle_r"
                                                                             position: Qt.vector3d(-0.0403358, -0.0343708, -0.00107192)
                                                                             Node {
-                                                                                id: joint_132
-                                                                                objectName: "joint_132"
+                                                                                id: index_tip_r
+                                                                                objectName: "index_tip_r"
                                                                                 position: Qt.vector3d(-0.0285784, -0.0185551, -0.00104263)
                                                                                 Node {
                                                                                     id: joint_711
@@ -4914,16 +4952,16 @@ Node {
                                                                         }
                                                                     }
                                                                     Node {
-                                                                        id: joint_133
-                                                                        objectName: "joint_133"
+                                                                        id: middle_base_r
+                                                                        objectName: "middle_base_r"
                                                                         position: Qt.vector3d(-0.109628, -0.0630937, 0.00585177)
                                                                         Node {
-                                                                            id: joint_134
-                                                                            objectName: "joint_134"
+                                                                            id: middle_middle_r
+                                                                            objectName: "middle_middle_r"
                                                                             position: Qt.vector3d(-0.0402151, -0.034643, -0.00133182)
                                                                             Node {
-                                                                                id: joint_135
-                                                                                objectName: "joint_135"
+                                                                                id: middle_tip_r
+                                                                                objectName: "middle_tip_r"
                                                                                 position: Qt.vector3d(-0.0351459, -0.0221946, -0.000986065)
                                                                                 Node {
                                                                                     id: joint_712
@@ -4934,16 +4972,16 @@ Node {
                                                                         }
                                                                     }
                                                                     Node {
-                                                                        id: joint_136
-                                                                        objectName: "joint_136"
+                                                                        id: ring_base_r
+                                                                        objectName: "ring_base_r"
                                                                         position: Qt.vector3d(-0.101116, -0.0646907, -0.0201127)
                                                                         Node {
-                                                                            id: joint_137
-                                                                            objectName: "joint_137"
+                                                                            id: ring_middle_r
+                                                                            objectName: "ring_middle_r"
                                                                             position: Qt.vector3d(-0.0387549, -0.033155, -0.00241309)
                                                                             Node {
-                                                                                id: joint_138
-                                                                                objectName: "joint_138"
+                                                                                id: ring_tip_r
+                                                                                objectName: "ring_tip_r"
                                                                                 position: Qt.vector3d(-0.0325396, -0.0192078, -0.00146174)
                                                                                 Node {
                                                                                     id: joint_713
@@ -4954,16 +4992,16 @@ Node {
                                                                         }
                                                                     }
                                                                     Node {
-                                                                        id: joint_139
-                                                                        objectName: "joint_139"
+                                                                        id: pinky_base_r
+                                                                        objectName: "pinky_base_r"
                                                                         position: Qt.vector3d(-0.0835752, -0.067696, -0.0418941)
                                                                         Node {
-                                                                            id: joint_140
-                                                                            objectName: "joint_140"
+                                                                            id: pinky_middle_r
+                                                                            objectName: "pinky_middle_r"
                                                                             position: Qt.vector3d(-0.03448, -0.0301785, -0.00282987)
                                                                             Node {
-                                                                                id: joint_141
-                                                                                objectName: "joint_141"
+                                                                                id: pinky_tip_r
+                                                                                objectName: "pinky_tip_r"
                                                                                 position: Qt.vector3d(-0.0195699, -0.013373, -0.00129756)
                                                                                 Node {
                                                                                     id: joint_714

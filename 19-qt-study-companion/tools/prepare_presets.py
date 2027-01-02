@@ -83,8 +83,11 @@ def main():
             with TemporaryDirectory(prefix="preset-", dir=output) as directory:
                 stage = Path(directory)
                 prepare(pmx, balsam, stage)
-                shutil.copytree(stage, output / preset_id, dirs_exist_ok=True)
-                apply_preset_look(output / preset_id, preset_id)
+                destination = output / preset_id
+                if destination.exists():
+                    shutil.rmtree(destination)
+                shutil.copytree(stage, destination)
+                apply_preset_look(destination, preset_id)
         except Exception as error:
             print(f"[failed] {pmx.relative_to(source)}: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
             return None

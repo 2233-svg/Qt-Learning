@@ -68,7 +68,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\reconfigure_cmake.ps1 -Run
 
 22 个预设对应 16 位角色，同一角色的皮肤共用设定。蕾米埃尔只保留泳装、白、黑三套不同服装，原先仅加装翅膀的重复角色以及对应的源 PMX 已移除。青衣已从角色设定、动作风格、预设和源 PMX 中移除，`preset-26` 编号保持空缺，旧选择会自动回到默认角色。右键打开「模型设置」，可以编辑当前角色的设定、恢复内置版本，或在「设定来源」查看官方代理人档案、角色展示及游戏内情报的转录。内置设定包含官方性格的摘要，以及桌宠的说话方式与学习陪伴设定。
 
-预设模型保留睫毛、眼部高光和半透明饰件的透明度。材质着色器分别校正皮肤、头发、衣料与金属的色调、明暗对比、饱和度、阴影下限和亮度；肤色使用较柔的高光与暖色反射，头发使用更集中的高光和有色轮廓光，金属饰件使用更窄的高光和更清晰的反射层次。16 位角色各有独立的暖冷倾向、轮廓光颜色与光泽配置，蕾米埃尔的泳装、白、黑三套服装还分别校准了衣料与发色。取景按身高确定缩放，宽饰件角色会自动加宽窗口，工作区过窄时由窗口边界收拢。用 `python tools/refine_avatar_looks.py` 可把当前外观配置重新应用到全部已转换模型；预设重新生成时也会自动应用并保持原编号。
+预设模型保留睫毛、眼部高光和半透明饰件的透明度。材质着色器分别校正皮肤、头发、衣料与金属的色调、明暗对比、饱和度、阴影下限和亮度；肤色使用较柔的高光与暖色反射，头发使用更集中的高光和有色轮廓光，金属饰件使用更窄的高光和更清晰的反射层次。着色器还会读取 PMX 引用的球面贴图和原始卡通渐变表，把头发、金属、宝石等材质的视点高光与原始两段式明暗一起还原。原包里叠在同一表面的 `+` 高光材质会按其透明贴图与球面贴图合并到基础材质，保持单次绘制。16 位角色各有独立的暖冷倾向、轮廓光颜色与光泽配置，蕾米埃尔的泳装、白、黑三套服装还分别校准了衣料与发色。取景按身高确定缩放，宽饰件角色会自动加宽窗口，工作区过窄时由窗口边界收拢。用 `python tools/refine_avatar_looks.py` 可把当前外观配置重新应用到全部已转换模型；预设重新生成时也会自动应用并保持原编号。
 
 手部接触动作通过四元数权重混合过渡到肩、肘和手腕，目光分开限制双眼内外转动，发梢从上游发骨继承回弹。各角色继续使用现有 PMX 骨骼，由 Qt Quick 3D 渲染。[ozz-animation](https://github.com/guillaumeblanc/ozz-animation) · [VRM LookAt 与 SpringBone 规范](https://github.com/vrm-c/vrm-specification)
 
@@ -79,7 +79,7 @@ $qtKit = Get-Content qt-kit.txt -TotalCount 1
 python tools/prepare_avatar.py --pmx "assets/local-model/pmx/德蕾琪娜.pmx" --balsam "$qtKit/bin/balsam.exe" --output "assets/local-model/avatar"
 ```
 
-转换保留原皮网格、原始贴图、骨骼和选用的 PMX 表情，并使用包里的皮肤和头发阴影渐变图。当前版本省略武器和叠在同一表面的两层 MMD 材质。源模型说明标注模型编辑为杏子酱Kyouko，模型版权归 miHoYo。原始模型和转换产物保存在本地，并由 Git 忽略。
+转换保留原皮网格、原始贴图、骨骼和选用的 PMX 表情，并使用包里的皮肤、头发、衣料和独立卡通渐变图。各材质的球面贴图会随模型一起转换，叠在同一表面的 `+` 高光层合并到对应基础材质，武器和其他重合装饰不导出。源模型说明标注模型编辑为杏子酱Kyouko，模型版权归 miHoYo。原始模型和转换产物保存在本地；仓库是否跟踪具体产物以 `.gitignore` 为准。
 
 默认读取 `assets/local-model/avatar`。构建和安装会把模型放到 exe 旁的 `avatars/dracaene`。模型转换到其他目录时，用 `STUDY_COMPANION_AVATAR_DIR` 指定路径。`assets/local-model/presets` 有 `presets.json` 时，构建和安装会一并复制该目录。可用 `python tools/prepare_presets.py <已解压模型目录> assets/local-model/presets <balsam路径>` 生成预设。
 

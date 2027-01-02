@@ -5,6 +5,11 @@ CustomMaterial {
     id: material
     required property Texture colorTexture
     required property Texture rampTexture
+    property Texture detailTexture: material.colorTexture
+    property Texture sphereTexture: material.colorTexture
+    property real detailStrength: 0.0
+    property real sphereStrength: 0.0
+    property real sphereMode: 2.0
     property vector3d grade: Qt.vector3d(1, 1, 1)
     property real shadowFloor: 0.62
     property real specularAmount: 0.055
@@ -21,6 +26,8 @@ CustomMaterial {
 
     property TextureInput albedo: TextureInput { texture: material.colorTexture }
     property TextureInput toonRamp: TextureInput { texture: material.rampTexture }
+    property TextureInput detailMap: TextureInput { texture: material.detailTexture }
+    property TextureInput sphereMap: TextureInput { texture: material.sphereTexture }
     shadingMode: CustomMaterial.Shaded
     cullMode: CustomMaterial.NoCulling
     fragmentShader: "official-ramp.frag"

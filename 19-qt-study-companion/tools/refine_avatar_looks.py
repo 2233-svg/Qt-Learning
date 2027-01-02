@@ -128,7 +128,10 @@ LOOKS = {
 
 MATERIAL_BLOCK = re.compile(r"(?ms)^    OfficialRampMaterial \{\n.*?^    \}")
 GRADE_LINE = re.compile(r"(?m)^        grade: ([^\n]+)$")
-TEXTURE_LINE = re.compile(r"(?m)^        (colorTexture|rampTexture|cullMode): ([^\n]+)$")
+TEXTURE_LINE = re.compile(
+    r"(?m)^        (colorTexture|rampTexture|cullMode|detailTexture|detailStrength|"
+    r"sphereTexture|sphereMode|sphereStrength): ([^\n]+)$"
+)
 IDENTITY_LINE = re.compile(r"(?m)^        id: (\w+)$")
 
 
@@ -265,6 +268,9 @@ def _rewrite_material(match, character, preset_id):
         f"        colorTexture: {texture_lines['colorTexture']}",
         f"        rampTexture: {texture_lines['rampTexture']}",
     ]
+    for key in ("detailTexture", "detailStrength", "sphereTexture", "sphereMode", "sphereStrength"):
+        if key in texture_lines:
+            lines.append(f"        {key}: {texture_lines[key]}")
     for key, value in props.items():
         rendered = _vector(value) if key in {"grade", "rimColor", "specularColor"} else _scalar(value)
         lines.append(f"        {key}: {rendered}")

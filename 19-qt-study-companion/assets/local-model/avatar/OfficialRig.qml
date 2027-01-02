@@ -1,52 +1,17 @@
-// Generated locally from the supplied PMX. See the source model's RM.txt.
+// Generated locally from the supplied PMX. See the source model's notices.
 import QtQuick
 import QtQuick3D
 
 Node {
     id: node
 
+    Texture { id: skinRamp; source: "ramps/skin.png"; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
+    Texture { id: hairRamp; source: "ramps/hair.png"; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
+    Texture { id: clothRamp; source: "ramps/cloth.png"; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
+    Texture { id: sphere0Texture; source: "layers/sphere_00.png"; generateMipmaps: true; mipFilter: Texture.Linear; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
+    Texture { id: detail0Texture; source: "layers/detail_00.png"; generateMipmaps: true; mipFilter: Texture.Linear; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
+
     readonly property var rigHairChains: [[joint_301, joint_312], [joint_316, joint_327]]
-
-    property alias rig_thumb_base_l: joint_090
-    property alias rig_thumb_middle_l: joint_091
-    property alias rig_thumb_tip_l: joint_092
-    property alias rig_thumb_base_r: joint_105
-    property alias rig_thumb_middle_r: joint_106
-    property alias rig_thumb_tip_r: joint_107
-
-    property alias rig_waist: waist
-    property alias rig_lower_spine: spine
-    property alias rig_clavicle_l: shoulder_l
-    property alias rig_thigh_l: joint_047
-    property alias rig_thigh_fk_l: joint_043
-    property alias rig_knee_l: joint_049
-    property alias rig_knee_fk_l: joint_044
-    property alias rig_ankle_l: joint_052
-    property alias rig_ankle_fk_l: joint_045
-    property alias rig_knee_helper_l: joint_051
-    property alias rig_ankle_helper_l: joint_053
-    property alias rig_clavicle_r: shoulder_r
-    property alias rig_thigh_r: joint_080
-    property alias rig_thigh_fk_r: joint_076
-    property alias rig_knee_r: joint_082
-    property alias rig_knee_fk_r: joint_077
-    property alias rig_ankle_r: joint_085
-    property alias rig_ankle_fk_r: joint_078
-    property alias rig_knee_helper_r: joint_084
-    property alias rig_ankle_helper_r: joint_086
-    property alias rig_index_base_r: joint_108
-    property alias rig_index_middle_r: joint_109
-    property alias rig_index_tip_r: joint_110
-    property alias rig_middle_base_r: joint_111
-    property alias rig_middle_middle_r: joint_112
-    property alias rig_middle_tip_r: joint_113
-    property alias rig_ring_base_r: joint_114
-    property alias rig_ring_middle_r: joint_115
-    property alias rig_ring_tip_r: joint_116
-    property alias rig_pinky_base_r: joint_117
-    property alias rig_pinky_middle_r: joint_118
-    property alias rig_pinky_tip_r: joint_119
-
     property alias rig_chest: chest
     property alias rig_neck: neck
     property alias rig_head: head
@@ -74,6 +39,44 @@ Node {
     property alias rig_pinky_base_l: pinky_base_l
     property alias rig_pinky_middle_l: pinky_middle_l
     property alias rig_pinky_tip_l: pinky_tip_l
+    property alias rig_index_base_r: index_base_r
+    property alias rig_index_middle_r: index_middle_r
+    property alias rig_index_tip_r: index_tip_r
+    property alias rig_middle_base_r: middle_base_r
+    property alias rig_middle_middle_r: middle_middle_r
+    property alias rig_middle_tip_r: middle_tip_r
+    property alias rig_ring_base_r: ring_base_r
+    property alias rig_ring_middle_r: ring_middle_r
+    property alias rig_ring_tip_r: ring_tip_r
+    property alias rig_pinky_base_r: pinky_base_r
+    property alias rig_pinky_middle_r: pinky_middle_r
+    property alias rig_pinky_tip_r: pinky_tip_r
+    property alias rig_thumb_base_l: thumb_base_l
+    property alias rig_thumb_middle_l: thumb_middle_l
+    property alias rig_thumb_tip_l: thumb_tip_l
+    property alias rig_thumb_base_r: thumb_base_r
+    property alias rig_thumb_middle_r: thumb_middle_r
+    property alias rig_thumb_tip_r: thumb_tip_r
+    property alias rig_waist: waist
+    property alias rig_lower_spine: lower_spine
+    property alias rig_clavicle_l: clavicle_l
+    property alias rig_clavicle_r: clavicle_r
+    property alias rig_thigh_l: thigh_l
+    property alias rig_knee_l: knee_l
+    property alias rig_ankle_l: ankle_l
+    property alias rig_thigh_r: thigh_r
+    property alias rig_knee_r: knee_r
+    property alias rig_ankle_r: ankle_r
+    property alias rig_thigh_fk_l: thigh_fk_l
+    property alias rig_knee_fk_l: knee_fk_l
+    property alias rig_ankle_fk_l: ankle_fk_l
+    property alias rig_thigh_fk_r: thigh_fk_r
+    property alias rig_knee_fk_r: knee_fk_r
+    property alias rig_ankle_fk_r: ankle_fk_r
+    property alias rig_knee_helper_l: knee_helper_l
+    property alias rig_knee_helper_r: knee_helper_r
+    property alias rig_ankle_helper_l: ankle_helper_l
+    property alias rig_ankle_helper_r: ankle_helper_r
     property real morph_blink: 0
     property real morph_happy_eyes: 0
     property real morph_focus_eyes: 0
@@ -82,14 +85,11 @@ Node {
     property real morph_smile: 0
     property real morph_talk_wide: 0
     property real morph_talk_round: 0
-    Texture { id: skinRamp; source: "ramps/skin.png"; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
-    Texture { id: hairRamp; source: "ramps/hair.png"; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
-    Texture { id: clothRamp; source: "ramps/cloth.png"; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
 
     // Resources
     property url textureData: "maps/textureData.png"
     property url textureData569: "maps/textureData569.png"
-    property url textureData801: "maps/textureData801.png"
+    property url textureData721: "maps/textureData721.png"
     Texture {
         id: _1_texture
         generateMipmaps: true
@@ -106,7 +106,7 @@ Node {
         id: _2_texture
         generateMipmaps: true
         mipFilter: Texture.Linear
-        source: node.textureData801
+        source: node.textureData721
     }
     MorphTarget {
         id: blink_morphtarget
@@ -176,54 +176,6 @@ Node {
         specularColor: Qt.vector3d(1.000, 0.971, 0.935)
         roughnessValue: 0.560
     }
-    MorphTarget {
-        id: blink_morphtarget585
-        objectName: "blink"
-        weight: node.morph_blink
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: happy_eyes_morphtarget586
-        objectName: "happy_eyes"
-        weight: node.morph_happy_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: focus_eyes_morphtarget587
-        objectName: "focus_eyes"
-        weight: node.morph_focus_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_open_morphtarget588
-        objectName: "talk_open"
-        weight: node.morph_talk_open
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: laugh_morphtarget589
-        objectName: "laugh"
-        weight: node.morph_laugh
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: smile_morphtarget590
-        objectName: "smile"
-        weight: node.morph_smile
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_wide_morphtarget591
-        objectName: "talk_wide"
-        weight: node.morph_talk_wide
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_round_morphtarget592
-        objectName: "talk_round"
-        weight: node.morph_talk_round
-        attributes: MorphTarget.Position
-    }
     OfficialRampMaterial {
         id: upper_skin_material
         objectName: "look-skin"
@@ -244,54 +196,6 @@ Node {
         specularColor: Qt.vector3d(1.000, 0.971, 0.935)
         roughnessValue: 0.560
     }
-    MorphTarget {
-        id: blink_morphtarget597
-        objectName: "blink"
-        weight: node.morph_blink
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: happy_eyes_morphtarget598
-        objectName: "happy_eyes"
-        weight: node.morph_happy_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: focus_eyes_morphtarget599
-        objectName: "focus_eyes"
-        weight: node.morph_focus_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_open_morphtarget600
-        objectName: "talk_open"
-        weight: node.morph_talk_open
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: laugh_morphtarget601
-        objectName: "laugh"
-        weight: node.morph_laugh
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: smile_morphtarget602
-        objectName: "smile"
-        weight: node.morph_smile
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_wide_morphtarget603
-        objectName: "talk_wide"
-        weight: node.morph_talk_wide
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_round_morphtarget604
-        objectName: "talk_round"
-        weight: node.morph_talk_round
-        attributes: MorphTarget.Position
-    }
     OfficialRampMaterial {
         id: inner_skin_material
         objectName: "look-skin"
@@ -311,6 +215,69 @@ Node {
         specularPower: 22.000
         specularColor: Qt.vector3d(1.000, 0.971, 0.935)
         roughnessValue: 0.560
+    }
+    OfficialRampMaterial {
+        id: lower_skin_material
+        objectName: "look-skin"
+        cullMode: CustomMaterial.NoCulling
+        colorTexture: _1_texture
+        rampTexture: skinRamp
+        grade: Qt.vector3d(0.990, 0.955, 0.932)
+        shadowFloor: 0.790
+        specularAmount: 0.018
+        rimAmount: 0.023
+        colorContrast: 1.020
+        colorSaturation: 1.034
+        brightnessLift: 0.006
+        emissiveFloor: 0.066
+        rimPower: 2.350
+        rimColor: Qt.vector3d(1.000, 0.755, 0.455)
+        specularPower: 22.000
+        specularColor: Qt.vector3d(1.000, 0.971, 0.935)
+        roughnessValue: 0.560
+    }
+    OfficialRampMaterial {
+        id: hair_base_material
+        objectName: "look-hair"
+        cullMode: CustomMaterial.NoCulling
+        colorTexture: _1_texture
+        rampTexture: hairRamp
+        detailTexture: detail0Texture
+        detailStrength: 1.000
+        sphereTexture: sphere0Texture
+        sphereMode: 2.0
+        sphereStrength: 1.800
+        grade: Qt.vector3d(1.105, 1.115, 1.105)
+        shadowFloor: 0.764
+        specularAmount: 0.097
+        rimAmount: 0.067
+        colorContrast: 1.077
+        colorSaturation: 1.120
+        brightnessLift: 0.002
+        emissiveFloor: 0.060
+        rimPower: 2.550
+        rimColor: Qt.vector3d(1.000, 0.755, 0.455)
+        specularPower: 38.000
+        specularColor: Qt.vector3d(1.000, 0.956, 0.902)
+        roughnessValue: 0.420
+    }
+    PrincipledMaterial {
+        id: brows_material
+        objectName: "brows"
+        baseColorMap: _0_texture
+        roughness: 0.7300000190734863
+        cullMode: PrincipledMaterial.NoCulling
+        alphaMode: PrincipledMaterial.Mask
+        depthDrawMode: PrincipledMaterial.OpaquePrePassDepthDraw
+    }
+    PrincipledMaterial {
+        id: lashes_material
+        objectName: "lashes"
+        baseColorMap: _0_texture
+        roughness: 0.7300000190734863
+        cullMode: PrincipledMaterial.NoCulling
+        alphaMode: PrincipledMaterial.Mask
+        depthDrawMode: PrincipledMaterial.OpaquePrePassDepthDraw
     }
     MorphTarget {
         id: blink_morphtarget609
@@ -360,25 +327,14 @@ Node {
         weight: node.morph_talk_round
         attributes: MorphTarget.Position
     }
-    OfficialRampMaterial {
-        id: lower_skin_material
-        objectName: "look-skin"
-        cullMode: CustomMaterial.NoCulling
-        colorTexture: _1_texture
-        rampTexture: skinRamp
-        grade: Qt.vector3d(0.990, 0.955, 0.932)
-        shadowFloor: 0.790
-        specularAmount: 0.018
-        rimAmount: 0.023
-        colorContrast: 1.020
-        colorSaturation: 1.034
-        brightnessLift: 0.006
-        emissiveFloor: 0.066
-        rimPower: 2.350
-        rimColor: Qt.vector3d(1.000, 0.755, 0.455)
-        specularPower: 22.000
-        specularColor: Qt.vector3d(1.000, 0.971, 0.935)
-        roughnessValue: 0.560
+    PrincipledMaterial {
+        id: eyelids_material
+        objectName: "eyelids"
+        baseColorMap: _0_texture
+        roughness: 0.7300000190734863
+        cullMode: PrincipledMaterial.NoCulling
+        alphaMode: PrincipledMaterial.Mask
+        depthDrawMode: PrincipledMaterial.OpaquePrePassDepthDraw
     }
     MorphTarget {
         id: blink_morphtarget621
@@ -428,25 +384,14 @@ Node {
         weight: node.morph_talk_round
         attributes: MorphTarget.Position
     }
-    OfficialRampMaterial {
-        id: hair_base_material
-        objectName: "look-hair"
-        cullMode: CustomMaterial.NoCulling
-        colorTexture: _1_texture
-        rampTexture: hairRamp
-        grade: Qt.vector3d(1.105, 1.115, 1.105)
-        shadowFloor: 0.778
-        specularAmount: 0.097
-        rimAmount: 0.067
-        colorContrast: 1.077
-        colorSaturation: 1.120
-        brightnessLift: 0.002
-        emissiveFloor: 0.060
-        rimPower: 2.550
-        rimColor: Qt.vector3d(1.000, 0.755, 0.455)
-        specularPower: 38.000
-        specularColor: Qt.vector3d(1.000, 0.956, 0.902)
-        roughnessValue: 0.420
+    PrincipledMaterial {
+        id: iris_material
+        objectName: "iris"
+        baseColorMap: _0_texture
+        lighting: PrincipledMaterial.NoLighting
+        roughness: 0.7300000190734863
+        cullMode: PrincipledMaterial.NoCulling
+        alphaMode: PrincipledMaterial.Opaque
     }
     MorphTarget {
         id: blink_morphtarget633
@@ -497,234 +442,6 @@ Node {
         attributes: MorphTarget.Position
     }
     PrincipledMaterial {
-        id: brows_material
-        objectName: "brows"
-        baseColorMap: _0_texture
-        roughness: 0.7300000190734863
-        cullMode: PrincipledMaterial.NoCulling
-        alphaMode: PrincipledMaterial.Mask
-        depthDrawMode: PrincipledMaterial.OpaquePrePassDepthDraw
-    }
-    MorphTarget {
-        id: blink_morphtarget645
-        objectName: "blink"
-        weight: node.morph_blink
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: happy_eyes_morphtarget646
-        objectName: "happy_eyes"
-        weight: node.morph_happy_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: focus_eyes_morphtarget647
-        objectName: "focus_eyes"
-        weight: node.morph_focus_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_open_morphtarget648
-        objectName: "talk_open"
-        weight: node.morph_talk_open
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: laugh_morphtarget649
-        objectName: "laugh"
-        weight: node.morph_laugh
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: smile_morphtarget650
-        objectName: "smile"
-        weight: node.morph_smile
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_wide_morphtarget651
-        objectName: "talk_wide"
-        weight: node.morph_talk_wide
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_round_morphtarget652
-        objectName: "talk_round"
-        weight: node.morph_talk_round
-        attributes: MorphTarget.Position
-    }
-    PrincipledMaterial {
-        id: lashes_material
-        objectName: "lashes"
-        baseColorMap: _0_texture
-        roughness: 0.7300000190734863
-        cullMode: PrincipledMaterial.NoCulling
-        alphaMode: PrincipledMaterial.Mask
-        depthDrawMode: PrincipledMaterial.OpaquePrePassDepthDraw
-    }
-    MorphTarget {
-        id: blink_morphtarget657
-        objectName: "blink"
-        weight: node.morph_blink
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: happy_eyes_morphtarget658
-        objectName: "happy_eyes"
-        weight: node.morph_happy_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: focus_eyes_morphtarget659
-        objectName: "focus_eyes"
-        weight: node.morph_focus_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_open_morphtarget660
-        objectName: "talk_open"
-        weight: node.morph_talk_open
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: laugh_morphtarget661
-        objectName: "laugh"
-        weight: node.morph_laugh
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: smile_morphtarget662
-        objectName: "smile"
-        weight: node.morph_smile
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_wide_morphtarget663
-        objectName: "talk_wide"
-        weight: node.morph_talk_wide
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_round_morphtarget664
-        objectName: "talk_round"
-        weight: node.morph_talk_round
-        attributes: MorphTarget.Position
-    }
-    PrincipledMaterial {
-        id: eyelids_material
-        objectName: "eyelids"
-        baseColorMap: _0_texture
-        roughness: 0.7300000190734863
-        cullMode: PrincipledMaterial.NoCulling
-        alphaMode: PrincipledMaterial.Mask
-        depthDrawMode: PrincipledMaterial.OpaquePrePassDepthDraw
-    }
-    MorphTarget {
-        id: blink_morphtarget669
-        objectName: "blink"
-        weight: node.morph_blink
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: happy_eyes_morphtarget670
-        objectName: "happy_eyes"
-        weight: node.morph_happy_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: focus_eyes_morphtarget671
-        objectName: "focus_eyes"
-        weight: node.morph_focus_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_open_morphtarget672
-        objectName: "talk_open"
-        weight: node.morph_talk_open
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: laugh_morphtarget673
-        objectName: "laugh"
-        weight: node.morph_laugh
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: smile_morphtarget674
-        objectName: "smile"
-        weight: node.morph_smile
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_wide_morphtarget675
-        objectName: "talk_wide"
-        weight: node.morph_talk_wide
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_round_morphtarget676
-        objectName: "talk_round"
-        weight: node.morph_talk_round
-        attributes: MorphTarget.Position
-    }
-    PrincipledMaterial {
-        id: iris_material
-        objectName: "iris"
-        baseColorMap: _0_texture
-        lighting: PrincipledMaterial.NoLighting
-        roughness: 0.7300000190734863
-        cullMode: PrincipledMaterial.NoCulling
-        alphaMode: PrincipledMaterial.Opaque
-    }
-    MorphTarget {
-        id: blink_morphtarget681
-        objectName: "blink"
-        weight: node.morph_blink
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: happy_eyes_morphtarget682
-        objectName: "happy_eyes"
-        weight: node.morph_happy_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: focus_eyes_morphtarget683
-        objectName: "focus_eyes"
-        weight: node.morph_focus_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_open_morphtarget684
-        objectName: "talk_open"
-        weight: node.morph_talk_open
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: laugh_morphtarget685
-        objectName: "laugh"
-        weight: node.morph_laugh
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: smile_morphtarget686
-        objectName: "smile"
-        weight: node.morph_smile
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_wide_morphtarget687
-        objectName: "talk_wide"
-        weight: node.morph_talk_wide
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_round_morphtarget688
-        objectName: "talk_round"
-        weight: node.morph_talk_round
-        attributes: MorphTarget.Position
-    }
-    PrincipledMaterial {
         id: eye_glint_material
         objectName: "eye_glint"
         baseColorMap: _0_texture
@@ -733,54 +450,6 @@ Node {
         cullMode: PrincipledMaterial.NoCulling
         alphaMode: PrincipledMaterial.Mask
         depthDrawMode: PrincipledMaterial.OpaquePrePassDepthDraw
-    }
-    MorphTarget {
-        id: blink_morphtarget693
-        objectName: "blink"
-        weight: node.morph_blink
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: happy_eyes_morphtarget694
-        objectName: "happy_eyes"
-        weight: node.morph_happy_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: focus_eyes_morphtarget695
-        objectName: "focus_eyes"
-        weight: node.morph_focus_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_open_morphtarget696
-        objectName: "talk_open"
-        weight: node.morph_talk_open
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: laugh_morphtarget697
-        objectName: "laugh"
-        weight: node.morph_laugh
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: smile_morphtarget698
-        objectName: "smile"
-        weight: node.morph_smile
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_wide_morphtarget699
-        objectName: "talk_wide"
-        weight: node.morph_talk_wide
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_round_morphtarget700
-        objectName: "talk_round"
-        weight: node.morph_talk_round
-        attributes: MorphTarget.Position
     }
     PrincipledMaterial {
         id: eye_glint_soft_material
@@ -792,54 +461,6 @@ Node {
         cullMode: PrincipledMaterial.NoCulling
         alphaMode: PrincipledMaterial.Blend
     }
-    MorphTarget {
-        id: blink_morphtarget705
-        objectName: "blink"
-        weight: node.morph_blink
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: happy_eyes_morphtarget706
-        objectName: "happy_eyes"
-        weight: node.morph_happy_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: focus_eyes_morphtarget707
-        objectName: "focus_eyes"
-        weight: node.morph_focus_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_open_morphtarget708
-        objectName: "talk_open"
-        weight: node.morph_talk_open
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: laugh_morphtarget709
-        objectName: "laugh"
-        weight: node.morph_laugh
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: smile_morphtarget710
-        objectName: "smile"
-        weight: node.morph_smile
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_wide_morphtarget711
-        objectName: "talk_wide"
-        weight: node.morph_talk_wide
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_round_morphtarget712
-        objectName: "talk_round"
-        weight: node.morph_talk_round
-        attributes: MorphTarget.Position
-    }
     PrincipledMaterial {
         id: eye_white_material
         objectName: "eye_white"
@@ -849,49 +470,49 @@ Node {
         alphaMode: PrincipledMaterial.Opaque
     }
     MorphTarget {
-        id: blink_morphtarget717
+        id: blink_morphtarget653
         objectName: "blink"
         weight: node.morph_blink
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: happy_eyes_morphtarget718
+        id: happy_eyes_morphtarget654
         objectName: "happy_eyes"
         weight: node.morph_happy_eyes
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: focus_eyes_morphtarget719
+        id: focus_eyes_morphtarget655
         objectName: "focus_eyes"
         weight: node.morph_focus_eyes
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_open_morphtarget720
+        id: talk_open_morphtarget656
         objectName: "talk_open"
         weight: node.morph_talk_open
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: laugh_morphtarget721
+        id: laugh_morphtarget657
         objectName: "laugh"
         weight: node.morph_laugh
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: smile_morphtarget722
+        id: smile_morphtarget658
         objectName: "smile"
         weight: node.morph_smile
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_wide_morphtarget723
+        id: talk_wide_morphtarget659
         objectName: "talk_wide"
         weight: node.morph_talk_wide
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_round_morphtarget724
+        id: talk_round_morphtarget660
         objectName: "talk_round"
         weight: node.morph_talk_round
         attributes: MorphTarget.Position
@@ -905,49 +526,49 @@ Node {
         alphaMode: PrincipledMaterial.Opaque
     }
     MorphTarget {
-        id: blink_morphtarget729
+        id: blink_morphtarget665
         objectName: "blink"
         weight: node.morph_blink
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: happy_eyes_morphtarget730
+        id: happy_eyes_morphtarget666
         objectName: "happy_eyes"
         weight: node.morph_happy_eyes
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: focus_eyes_morphtarget731
+        id: focus_eyes_morphtarget667
         objectName: "focus_eyes"
         weight: node.morph_focus_eyes
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_open_morphtarget732
+        id: talk_open_morphtarget668
         objectName: "talk_open"
         weight: node.morph_talk_open
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: laugh_morphtarget733
+        id: laugh_morphtarget669
         objectName: "laugh"
         weight: node.morph_laugh
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: smile_morphtarget734
+        id: smile_morphtarget670
         objectName: "smile"
         weight: node.morph_smile
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_wide_morphtarget735
+        id: talk_wide_morphtarget671
         objectName: "talk_wide"
         weight: node.morph_talk_wide
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_round_morphtarget736
+        id: talk_round_morphtarget672
         objectName: "talk_round"
         weight: node.morph_talk_round
         attributes: MorphTarget.Position
@@ -961,49 +582,49 @@ Node {
         alphaMode: PrincipledMaterial.Opaque
     }
     MorphTarget {
-        id: blink_morphtarget741
+        id: blink_morphtarget677
         objectName: "blink"
         weight: node.morph_blink
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: happy_eyes_morphtarget742
+        id: happy_eyes_morphtarget678
         objectName: "happy_eyes"
         weight: node.morph_happy_eyes
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: focus_eyes_morphtarget743
+        id: focus_eyes_morphtarget679
         objectName: "focus_eyes"
         weight: node.morph_focus_eyes
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_open_morphtarget744
+        id: talk_open_morphtarget680
         objectName: "talk_open"
         weight: node.morph_talk_open
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: laugh_morphtarget745
+        id: laugh_morphtarget681
         objectName: "laugh"
         weight: node.morph_laugh
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: smile_morphtarget746
+        id: smile_morphtarget682
         objectName: "smile"
         weight: node.morph_smile
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_wide_morphtarget747
+        id: talk_wide_morphtarget683
         objectName: "talk_wide"
         weight: node.morph_talk_wide
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_round_morphtarget748
+        id: talk_round_morphtarget684
         objectName: "talk_round"
         weight: node.morph_talk_round
         attributes: MorphTarget.Position
@@ -1017,49 +638,49 @@ Node {
         alphaMode: PrincipledMaterial.Opaque
     }
     MorphTarget {
-        id: blink_morphtarget753
+        id: blink_morphtarget689
         objectName: "blink"
         weight: node.morph_blink
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: happy_eyes_morphtarget754
+        id: happy_eyes_morphtarget690
         objectName: "happy_eyes"
         weight: node.morph_happy_eyes
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: focus_eyes_morphtarget755
+        id: focus_eyes_morphtarget691
         objectName: "focus_eyes"
         weight: node.morph_focus_eyes
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_open_morphtarget756
+        id: talk_open_morphtarget692
         objectName: "talk_open"
         weight: node.morph_talk_open
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: laugh_morphtarget757
+        id: laugh_morphtarget693
         objectName: "laugh"
         weight: node.morph_laugh
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: smile_morphtarget758
+        id: smile_morphtarget694
         objectName: "smile"
         weight: node.morph_smile
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_wide_morphtarget759
+        id: talk_wide_morphtarget695
         objectName: "talk_wide"
         weight: node.morph_talk_wide
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_round_morphtarget760
+        id: talk_round_morphtarget696
         objectName: "talk_round"
         weight: node.morph_talk_round
         attributes: MorphTarget.Position
@@ -1074,49 +695,49 @@ Node {
         depthDrawMode: PrincipledMaterial.OpaquePrePassDepthDraw
     }
     MorphTarget {
-        id: blink_morphtarget765
+        id: blink_morphtarget701
         objectName: "blink"
         weight: node.morph_blink
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: happy_eyes_morphtarget766
+        id: happy_eyes_morphtarget702
         objectName: "happy_eyes"
         weight: node.morph_happy_eyes
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: focus_eyes_morphtarget767
+        id: focus_eyes_morphtarget703
         objectName: "focus_eyes"
         weight: node.morph_focus_eyes
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_open_morphtarget768
+        id: talk_open_morphtarget704
         objectName: "talk_open"
         weight: node.morph_talk_open
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: laugh_morphtarget769
+        id: laugh_morphtarget705
         objectName: "laugh"
         weight: node.morph_laugh
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: smile_morphtarget770
+        id: smile_morphtarget706
         objectName: "smile"
         weight: node.morph_smile
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_wide_morphtarget771
+        id: talk_wide_morphtarget707
         objectName: "talk_wide"
         weight: node.morph_talk_wide
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_round_morphtarget772
+        id: talk_round_morphtarget708
         objectName: "talk_round"
         weight: node.morph_talk_round
         attributes: MorphTarget.Position
@@ -1128,9 +749,9 @@ Node {
         colorTexture: _1_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.035, 1.040, 1.048)
-        shadowFloor: 0.606
-        specularAmount: 0.067
-        rimAmount: 0.033
+        shadowFloor: 0.583
+        specularAmount: 0.066
+        rimAmount: 0.029
         colorContrast: 1.065
         colorSaturation: 1.100
         brightnessLift: 0.003
@@ -1140,54 +761,6 @@ Node {
         specularPower: 30.000
         specularColor: Qt.vector3d(1.000, 0.983, 0.962)
         roughnessValue: 0.600
-    }
-    MorphTarget {
-        id: blink_morphtarget777
-        objectName: "blink"
-        weight: node.morph_blink
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: happy_eyes_morphtarget778
-        objectName: "happy_eyes"
-        weight: node.morph_happy_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: focus_eyes_morphtarget779
-        objectName: "focus_eyes"
-        weight: node.morph_focus_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_open_morphtarget780
-        objectName: "talk_open"
-        weight: node.morph_talk_open
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: laugh_morphtarget781
-        objectName: "laugh"
-        weight: node.morph_laugh
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: smile_morphtarget782
-        objectName: "smile"
-        weight: node.morph_smile
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_wide_morphtarget783
-        objectName: "talk_wide"
-        weight: node.morph_talk_wide
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_round_morphtarget784
-        objectName: "talk_round"
-        weight: node.morph_talk_round
-        attributes: MorphTarget.Position
     }
     OfficialRampMaterial {
         id: nails_material
@@ -1196,9 +769,9 @@ Node {
         colorTexture: _1_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.035, 1.040, 1.048)
-        shadowFloor: 0.606
-        specularAmount: 0.067
-        rimAmount: 0.033
+        shadowFloor: 0.583
+        specularAmount: 0.066
+        rimAmount: 0.029
         colorContrast: 1.065
         colorSaturation: 1.100
         brightnessLift: 0.003
@@ -1209,54 +782,6 @@ Node {
         specularColor: Qt.vector3d(1.000, 0.983, 0.962)
         roughnessValue: 0.600
     }
-    MorphTarget {
-        id: blink_morphtarget789
-        objectName: "blink"
-        weight: node.morph_blink
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: happy_eyes_morphtarget790
-        objectName: "happy_eyes"
-        weight: node.morph_happy_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: focus_eyes_morphtarget791
-        objectName: "focus_eyes"
-        weight: node.morph_focus_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_open_morphtarget792
-        objectName: "talk_open"
-        weight: node.morph_talk_open
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: laugh_morphtarget793
-        objectName: "laugh"
-        weight: node.morph_laugh
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: smile_morphtarget794
-        objectName: "smile"
-        weight: node.morph_smile
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_wide_morphtarget795
-        objectName: "talk_wide"
-        weight: node.morph_talk_wide
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_round_morphtarget796
-        objectName: "talk_round"
-        weight: node.morph_talk_round
-        attributes: MorphTarget.Position
-    }
     OfficialRampMaterial {
         id: outfit_material
         objectName: "look-cloth"
@@ -1264,9 +789,9 @@ Node {
         colorTexture: _2_texture
         rampTexture: clothRamp
         grade: Qt.vector3d(1.035, 1.040, 1.048)
-        shadowFloor: 0.606
-        specularAmount: 0.067
-        rimAmount: 0.033
+        shadowFloor: 0.583
+        specularAmount: 0.066
+        rimAmount: 0.029
         colorContrast: 1.065
         colorSaturation: 1.100
         brightnessLift: 0.003
@@ -1297,54 +822,6 @@ Node {
         specularColor: Qt.vector3d(1.000, 0.971, 0.935)
         roughnessValue: 0.560
     }
-    MorphTarget {
-        id: blink_morphtarget803
-        objectName: "blink"
-        weight: node.morph_blink
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: happy_eyes_morphtarget804
-        objectName: "happy_eyes"
-        weight: node.morph_happy_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: focus_eyes_morphtarget805
-        objectName: "focus_eyes"
-        weight: node.morph_focus_eyes
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_open_morphtarget806
-        objectName: "talk_open"
-        weight: node.morph_talk_open
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: laugh_morphtarget807
-        objectName: "laugh"
-        weight: node.morph_laugh
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: smile_morphtarget808
-        objectName: "smile"
-        weight: node.morph_smile
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_wide_morphtarget809
-        objectName: "talk_wide"
-        weight: node.morph_talk_wide
-        attributes: MorphTarget.Position
-    }
-    MorphTarget {
-        id: talk_round_morphtarget810
-        objectName: "talk_round"
-        weight: node.morph_talk_round
-        attributes: MorphTarget.Position
-    }
     PrincipledMaterial {
         id: eye_shadow_material
         objectName: "eye_shadow"
@@ -1354,7 +831,7 @@ Node {
         alphaMode: PrincipledMaterial.Blend
     }
     Skin {
-        id: skin814
+        id: skin726
         joints: [
             motion_root,
             joint_001,
@@ -1368,7 +845,7 @@ Node {
             joint_009,
             waist,
             joint_011,
-            spine,
+            lower_spine,
             chest,
             upper_chest,
             neck,
@@ -1379,7 +856,7 @@ Node {
             eye_r,
             joint_021,
             joint_022,
-            shoulder_l,
+            clavicle_l,
             joint_024,
             joint_025,
             upper_arm_l,
@@ -1399,20 +876,20 @@ Node {
             joint_040,
             shoulder_helper_l,
             joint_042,
-            joint_043,
-            joint_044,
-            joint_045,
+            thigh_fk_l,
+            knee_fk_l,
+            ankle_fk_l,
             joint_046,
-            joint_047,
+            thigh_l,
             joint_048,
-            joint_049,
+            knee_l,
             joint_050,
-            joint_051,
-            joint_052,
-            joint_053,
+            knee_helper_l,
+            ankle_l,
+            ankle_helper_l,
             joint_054,
             joint_055,
-            shoulder_r,
+            clavicle_r,
             joint_057,
             joint_058,
             upper_arm_r,
@@ -1432,23 +909,23 @@ Node {
             joint_073,
             shoulder_helper_r,
             joint_075,
-            joint_076,
-            joint_077,
-            joint_078,
+            thigh_fk_r,
+            knee_fk_r,
+            ankle_fk_r,
             joint_079,
-            joint_080,
+            thigh_r,
             joint_081,
-            joint_082,
+            knee_r,
             joint_083,
-            joint_084,
-            joint_085,
-            joint_086,
+            knee_helper_r,
+            ankle_r,
+            ankle_helper_r,
             joint_087,
             joint_088,
             joint_089,
-            joint_090,
-            joint_091,
-            joint_092,
+            thumb_base_l,
+            thumb_middle_l,
+            thumb_tip_l,
             index_base_l,
             index_middle_l,
             index_tip_l,
@@ -1461,21 +938,21 @@ Node {
             pinky_base_l,
             pinky_middle_l,
             pinky_tip_l,
-            joint_105,
-            joint_106,
-            joint_107,
-            joint_108,
-            joint_109,
-            joint_110,
-            joint_111,
-            joint_112,
-            joint_113,
-            joint_114,
-            joint_115,
-            joint_116,
-            joint_117,
-            joint_118,
-            joint_119,
+            thumb_base_r,
+            thumb_middle_r,
+            thumb_tip_r,
+            index_base_r,
+            index_middle_r,
+            index_tip_r,
+            middle_base_r,
+            middle_middle_r,
+            middle_tip_r,
+            ring_base_r,
+            ring_middle_r,
+            ring_tip_r,
+            pinky_base_r,
+            pinky_middle_r,
+            pinky_tip_r,
             joint_120,
             joint_121,
             joint_122,
@@ -2487,49 +1964,49 @@ Node {
         ]
     }
     MorphTarget {
-        id: blink_morphtarget815
+        id: blink_morphtarget727
         objectName: "blink"
         weight: node.morph_blink
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: happy_eyes_morphtarget816
+        id: happy_eyes_morphtarget728
         objectName: "happy_eyes"
         weight: node.morph_happy_eyes
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: focus_eyes_morphtarget817
+        id: focus_eyes_morphtarget729
         objectName: "focus_eyes"
         weight: node.morph_focus_eyes
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_open_morphtarget818
+        id: talk_open_morphtarget730
         objectName: "talk_open"
         weight: node.morph_talk_open
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: laugh_morphtarget819
+        id: laugh_morphtarget731
         objectName: "laugh"
         weight: node.morph_laugh
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: smile_morphtarget820
+        id: smile_morphtarget732
         objectName: "smile"
         weight: node.morph_smile
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_wide_morphtarget821
+        id: talk_wide_morphtarget733
         objectName: "talk_wide"
         weight: node.morph_talk_wide
         attributes: MorphTarget.Position
     }
     MorphTarget {
-        id: talk_round_morphtarget822
+        id: talk_round_morphtarget734
         objectName: "talk_round"
         weight: node.morph_talk_round
         attributes: MorphTarget.Position
@@ -2567,15 +2044,15 @@ Node {
                                 objectName: "joint_042"
                                 position: Qt.vector3d(0.132067, -0.0935497, -0.0053082)
                                 Node {
-                                    id: joint_043
-                                    objectName: "joint_043"
+                                    id: thigh_fk_l
+                                    objectName: "thigh_fk_l"
                                     Node {
-                                        id: joint_044
-                                        objectName: "joint_044"
+                                        id: knee_fk_l
+                                        objectName: "knee_fk_l"
                                         position: Qt.vector3d(0.0253576, -0.592317, 0.0287709)
                                         Node {
-                                            id: joint_045
-                                            objectName: "joint_045"
+                                            id: ankle_fk_l
+                                            objectName: "ankle_fk_l"
                                             position: Qt.vector3d(0.0258606, -0.630554, -0.0265833)
                                             Node {
                                                 id: joint_046
@@ -2586,8 +2063,8 @@ Node {
                                     }
                                 }
                                 Node {
-                                    id: joint_047
-                                    objectName: "joint_047"
+                                    id: thigh_l
+                                    objectName: "thigh_l"
                                     position: Qt.vector3d(0, 0, 2.12874e-09)
                                     Node {
                                         id: joint_048
@@ -2604,8 +2081,8 @@ Node {
                                         }
                                     }
                                     Node {
-                                        id: joint_049
-                                        objectName: "joint_049"
+                                        id: knee_l
+                                        objectName: "knee_l"
                                         position: Qt.vector3d(0.0253576, -0.592317, 0.0287709)
                                         Node {
                                             id: joint_050
@@ -2613,8 +2090,8 @@ Node {
                                             position: Qt.vector3d(0.0380189, -0.183792, -0.0377035)
                                         }
                                         Node {
-                                            id: joint_052
-                                            objectName: "joint_052"
+                                            id: ankle_l
+                                            objectName: "ankle_l"
                                             position: Qt.vector3d(0.0258606, -0.630554, -0.0265833)
                                             Node {
                                                 id: joint_054
@@ -2623,14 +2100,14 @@ Node {
                                             }
                                         }
                                         Node {
-                                            id: joint_053
-                                            objectName: "joint_053"
+                                            id: ankle_helper_l
+                                            objectName: "ankle_helper_l"
                                             position: Qt.vector3d(0.0258605, -0.630554, -0.0265838)
                                         }
                                     }
                                     Node {
-                                        id: joint_051
-                                        objectName: "joint_051"
+                                        id: knee_helper_l
+                                        objectName: "knee_helper_l"
                                         position: Qt.vector3d(0.0253576, -0.592317, 0.0287708)
                                     }
                                 }
@@ -2640,15 +2117,15 @@ Node {
                                 objectName: "joint_075"
                                 position: Qt.vector3d(-0.132067, -0.0935496, -0.00530782)
                                 Node {
-                                    id: joint_076
-                                    objectName: "joint_076"
+                                    id: thigh_fk_r
+                                    objectName: "thigh_fk_r"
                                     Node {
-                                        id: joint_077
-                                        objectName: "joint_077"
+                                        id: knee_fk_r
+                                        objectName: "knee_fk_r"
                                         position: Qt.vector3d(-0.0253572, -0.592318, 0.0287526)
                                         Node {
-                                            id: joint_078
-                                            objectName: "joint_078"
+                                            id: ankle_fk_r
+                                            objectName: "ankle_fk_r"
                                             position: Qt.vector3d(-0.025861, -0.630554, -0.0265653)
                                             Node {
                                                 id: joint_079
@@ -2659,8 +2136,8 @@ Node {
                                     }
                                 }
                                 Node {
-                                    id: joint_080
-                                    objectName: "joint_080"
+                                    id: thigh_r
+                                    objectName: "thigh_r"
                                     position: Qt.vector3d(0, 0, 1.06437e-09)
                                     Node {
                                         id: joint_081
@@ -2677,8 +2154,8 @@ Node {
                                         }
                                     }
                                     Node {
-                                        id: joint_082
-                                        objectName: "joint_082"
+                                        id: knee_r
+                                        objectName: "knee_r"
                                         position: Qt.vector3d(-0.0253572, -0.592318, 0.0287526)
                                         Node {
                                             id: joint_083
@@ -2686,8 +2163,8 @@ Node {
                                             position: Qt.vector3d(-0.0380193, -0.183793, -0.0376981)
                                         }
                                         Node {
-                                            id: joint_085
-                                            objectName: "joint_085"
+                                            id: ankle_r
+                                            objectName: "ankle_r"
                                             position: Qt.vector3d(-0.025861, -0.630554, -0.0265653)
                                             Node {
                                                 id: joint_087
@@ -2696,14 +2173,14 @@ Node {
                                             }
                                         }
                                         Node {
-                                            id: joint_086
-                                            objectName: "joint_086"
+                                            id: ankle_helper_r
+                                            objectName: "ankle_helper_r"
                                             position: Qt.vector3d(-0.0258609, -0.630554, -0.0265658)
                                         }
                                     }
                                     Node {
-                                        id: joint_084
-                                        objectName: "joint_084"
+                                        id: knee_helper_r
+                                        objectName: "knee_helper_r"
                                         position: Qt.vector3d(-0.0253572, -0.592318, 0.0287526)
                                     }
                                 }
@@ -2738,8 +2215,8 @@ Node {
                             }
                         }
                         Node {
-                            id: spine
-                            objectName: "spine"
+                            id: lower_spine
+                            objectName: "lower_spine"
                             position: Qt.vector3d(0, 0.0561299, 0.0486109)
                             Node {
                                 id: chest
@@ -3262,8 +2739,8 @@ Node {
                                         objectName: "joint_022"
                                         position: Qt.vector3d(0.0176398, 0.224871, -0.0716697)
                                         Node {
-                                            id: shoulder_l
-                                            objectName: "shoulder_l"
+                                            id: clavicle_l
+                                            objectName: "clavicle_l"
                                             Node {
                                                 id: joint_024
                                                 objectName: "joint_024"
@@ -3293,16 +2770,16 @@ Node {
                                                                         position: Qt.vector3d(0.0553282, -0.0290779, 0.00746987)
                                                                     }
                                                                     Node {
-                                                                        id: joint_090
-                                                                        objectName: "joint_090"
+                                                                        id: thumb_base_l
+                                                                        objectName: "thumb_base_l"
                                                                         position: Qt.vector3d(0.00652879, -0.00850487, 0.0215856)
                                                                         Node {
-                                                                            id: joint_091
-                                                                            objectName: "joint_091"
+                                                                            id: thumb_middle_l
+                                                                            objectName: "thumb_middle_l"
                                                                             position: Qt.vector3d(0.0230276, -0.0351895, 0.0344895)
                                                                             Node {
-                                                                                id: joint_092
-                                                                                objectName: "joint_092"
+                                                                                id: thumb_tip_l
+                                                                                objectName: "thumb_tip_l"
                                                                                 position: Qt.vector3d(0.0277886, -0.0287495, 0.0137884)
                                                                             }
                                                                         }
@@ -3466,8 +2943,8 @@ Node {
                                         objectName: "joint_055"
                                         position: Qt.vector3d(-0.01764, 0.224871, -0.0716696)
                                         Node {
-                                            id: shoulder_r
-                                            objectName: "shoulder_r"
+                                            id: clavicle_r
+                                            objectName: "clavicle_r"
                                             Node {
                                                 id: joint_057
                                                 objectName: "joint_057"
@@ -3497,76 +2974,76 @@ Node {
                                                                         position: Qt.vector3d(-0.0553282, -0.0290778, 0.00747183)
                                                                     }
                                                                     Node {
-                                                                        id: joint_105
-                                                                        objectName: "joint_105"
+                                                                        id: thumb_base_r
+                                                                        objectName: "thumb_base_r"
                                                                         position: Qt.vector3d(-0.00652831, -0.00850459, 0.0215859)
                                                                         Node {
-                                                                            id: joint_106
-                                                                            objectName: "joint_106"
+                                                                            id: thumb_middle_r
+                                                                            objectName: "thumb_middle_r"
                                                                             position: Qt.vector3d(-0.0230276, -0.0351894, 0.0344896)
                                                                             Node {
-                                                                                id: joint_107
-                                                                                objectName: "joint_107"
+                                                                                id: thumb_tip_r
+                                                                                objectName: "thumb_tip_r"
                                                                                 position: Qt.vector3d(-0.0277886, -0.0287493, 0.0137884)
                                                                             }
                                                                         }
                                                                     }
                                                                     Node {
-                                                                        id: joint_108
-                                                                        objectName: "joint_108"
+                                                                        id: index_base_r
+                                                                        objectName: "index_base_r"
                                                                         position: Qt.vector3d(-0.0712295, -0.0401248, 0.0340652)
                                                                         Node {
-                                                                            id: joint_109
-                                                                            objectName: "joint_109"
+                                                                            id: index_middle_r
+                                                                            objectName: "index_middle_r"
                                                                             position: Qt.vector3d(-0.0448237, -0.0336289, 0.00177708)
                                                                             Node {
-                                                                                id: joint_110
-                                                                                objectName: "joint_110"
+                                                                                id: index_tip_r
+                                                                                objectName: "index_tip_r"
                                                                                 position: Qt.vector3d(-0.024733, -0.0196116, 0.00201382)
                                                                             }
                                                                         }
                                                                     }
                                                                     Node {
-                                                                        id: joint_111
-                                                                        objectName: "joint_111"
+                                                                        id: middle_base_r
+                                                                        objectName: "middle_base_r"
                                                                         position: Qt.vector3d(-0.0747678, -0.0392942, 0.0100971)
                                                                         Node {
-                                                                            id: joint_112
-                                                                            objectName: "joint_112"
+                                                                            id: middle_middle_r
+                                                                            objectName: "middle_middle_r"
                                                                             position: Qt.vector3d(-0.0442474, -0.0332447, 0.000766605)
                                                                             Node {
-                                                                                id: joint_113
-                                                                                objectName: "joint_113"
+                                                                                id: middle_tip_r
+                                                                                objectName: "middle_tip_r"
                                                                                 position: Qt.vector3d(-0.0282961, -0.02189, -2.85677e-06)
                                                                             }
                                                                         }
                                                                     }
                                                                     Node {
-                                                                        id: joint_114
-                                                                        objectName: "joint_114"
+                                                                        id: ring_base_r
+                                                                        objectName: "ring_base_r"
                                                                         position: Qt.vector3d(-0.0691015, -0.0415243, -0.0106687)
                                                                         Node {
-                                                                            id: joint_115
-                                                                            objectName: "joint_115"
+                                                                            id: ring_middle_r
+                                                                            objectName: "ring_middle_r"
                                                                             position: Qt.vector3d(-0.0402667, -0.0347993, -9.5146e-05)
                                                                             Node {
-                                                                                id: joint_116
-                                                                                objectName: "joint_116"
+                                                                                id: ring_tip_r
+                                                                                objectName: "ring_tip_r"
                                                                                 position: Qt.vector3d(-0.0240124, -0.0191984, 0.00105838)
                                                                             }
                                                                         }
                                                                     }
                                                                     Node {
-                                                                        id: joint_117
-                                                                        objectName: "joint_117"
+                                                                        id: pinky_base_r
+                                                                        objectName: "pinky_base_r"
                                                                         position: Qt.vector3d(-0.053589, -0.0469615, -0.0298044)
                                                                         Node {
-                                                                            id: joint_118
-                                                                            objectName: "joint_118"
+                                                                            id: pinky_middle_r
+                                                                            objectName: "pinky_middle_r"
                                                                             position: Qt.vector3d(-0.030138, -0.0265468, -0.000666806)
                                                                             Node {
-                                                                                id: joint_119
-                                                                                objectName: "joint_119"
+                                                                                id: pinky_tip_r
+                                                                                objectName: "pinky_tip_r"
                                                                                 position: Qt.vector3d(-0.0185251, -0.0150337, 0.000531197)
                                                                             }
                                                                         }
@@ -5303,7 +4780,7 @@ Node {
             id: face_skin
             objectName: "face_skin"
             source: "meshes/face_skin_mesh.mesh"
-            skin: skin814
+            skin: skin726
             materials: [
                 face_skin_material
             ]
@@ -5322,47 +4799,63 @@ Node {
             id: neck579
             objectName: "neck"
             source: "meshes/neck_mesh.mesh"
-            skin: skin814
+            skin: skin726
             materials: [
                 neck_material
-            ]
-            morphTargets: [
-                blink_morphtarget585,
-                happy_eyes_morphtarget586,
-                focus_eyes_morphtarget587,
-                talk_open_morphtarget588,
-                laugh_morphtarget589,
-                smile_morphtarget590,
-                talk_wide_morphtarget591,
-                talk_round_morphtarget592
             ]
         }
         Model {
             id: upper_skin
             objectName: "upper_skin"
             source: "meshes/upper_skin_mesh.mesh"
-            skin: skin814
+            skin: skin726
             materials: [
                 upper_skin_material
-            ]
-            morphTargets: [
-                blink_morphtarget597,
-                happy_eyes_morphtarget598,
-                focus_eyes_morphtarget599,
-                talk_open_morphtarget600,
-                laugh_morphtarget601,
-                smile_morphtarget602,
-                talk_wide_morphtarget603,
-                talk_round_morphtarget604
             ]
         }
         Model {
             id: inner_skin
             objectName: "inner_skin"
             source: "meshes/inner_skin_mesh.mesh"
-            skin: skin814
+            skin: skin726
             materials: [
                 inner_skin_material
+            ]
+        }
+        Model {
+            id: lower_skin
+            objectName: "lower_skin"
+            source: "meshes/lower_skin_mesh.mesh"
+            skin: skin726
+            materials: [
+                lower_skin_material
+            ]
+        }
+        Model {
+            id: hair_base
+            objectName: "hair_base"
+            source: "meshes/hair_base_mesh.mesh"
+            skin: skin726
+            materials: [
+                hair_base_material
+            ]
+        }
+        Model {
+            id: brows
+            objectName: "brows"
+            source: "meshes/brows_mesh.mesh"
+            skin: skin726
+            materials: [
+                brows_material
+            ]
+        }
+        Model {
+            id: lashes
+            objectName: "lashes"
+            source: "meshes/lashes_mesh.mesh"
+            skin: skin726
+            materials: [
+                lashes_material
             ]
             morphTargets: [
                 blink_morphtarget609,
@@ -5376,12 +4869,12 @@ Node {
             ]
         }
         Model {
-            id: lower_skin
-            objectName: "lower_skin"
-            source: "meshes/lower_skin_mesh.mesh"
-            skin: skin814
+            id: eyelids
+            objectName: "eyelids"
+            source: "meshes/eyelids_mesh.mesh"
+            skin: skin726
             materials: [
-                lower_skin_material
+                eyelids_material
             ]
             morphTargets: [
                 blink_morphtarget621,
@@ -5395,12 +4888,12 @@ Node {
             ]
         }
         Model {
-            id: hair_base
-            objectName: "hair_base"
-            source: "meshes/hair_base_mesh.mesh"
-            skin: skin814
+            id: iris
+            objectName: "iris"
+            source: "meshes/iris_mesh.mesh"
+            skin: skin726
             materials: [
-                hair_base_material
+                iris_material
             ]
             morphTargets: [
                 blink_morphtarget633,
@@ -5414,288 +4907,162 @@ Node {
             ]
         }
         Model {
-            id: brows
-            objectName: "brows"
-            source: "meshes/brows_mesh.mesh"
-            skin: skin814
-            materials: [
-                brows_material
-            ]
-            morphTargets: [
-                blink_morphtarget645,
-                happy_eyes_morphtarget646,
-                focus_eyes_morphtarget647,
-                talk_open_morphtarget648,
-                laugh_morphtarget649,
-                smile_morphtarget650,
-                talk_wide_morphtarget651,
-                talk_round_morphtarget652
-            ]
-        }
-        Model {
-            id: lashes
-            objectName: "lashes"
-            source: "meshes/lashes_mesh.mesh"
-            skin: skin814
-            materials: [
-                lashes_material
-            ]
-            morphTargets: [
-                blink_morphtarget657,
-                happy_eyes_morphtarget658,
-                focus_eyes_morphtarget659,
-                talk_open_morphtarget660,
-                laugh_morphtarget661,
-                smile_morphtarget662,
-                talk_wide_morphtarget663,
-                talk_round_morphtarget664
-            ]
-        }
-        Model {
-            id: eyelids
-            objectName: "eyelids"
-            source: "meshes/eyelids_mesh.mesh"
-            skin: skin814
-            materials: [
-                eyelids_material
-            ]
-            morphTargets: [
-                blink_morphtarget669,
-                happy_eyes_morphtarget670,
-                focus_eyes_morphtarget671,
-                talk_open_morphtarget672,
-                laugh_morphtarget673,
-                smile_morphtarget674,
-                talk_wide_morphtarget675,
-                talk_round_morphtarget676
-            ]
-        }
-        Model {
-            id: iris
-            objectName: "iris"
-            source: "meshes/iris_mesh.mesh"
-            skin: skin814
-            materials: [
-                iris_material
-            ]
-            morphTargets: [
-                blink_morphtarget681,
-                happy_eyes_morphtarget682,
-                focus_eyes_morphtarget683,
-                talk_open_morphtarget684,
-                laugh_morphtarget685,
-                smile_morphtarget686,
-                talk_wide_morphtarget687,
-                talk_round_morphtarget688
-            ]
-        }
-        Model {
             id: eye_glint
             objectName: "eye_glint"
             source: "meshes/eye_glint_mesh.mesh"
-            skin: skin814
+            skin: skin726
             materials: [
                 eye_glint_material
-            ]
-            morphTargets: [
-                blink_morphtarget693,
-                happy_eyes_morphtarget694,
-                focus_eyes_morphtarget695,
-                talk_open_morphtarget696,
-                laugh_morphtarget697,
-                smile_morphtarget698,
-                talk_wide_morphtarget699,
-                talk_round_morphtarget700
             ]
         }
         Model {
             id: eye_glint_soft
             objectName: "eye_glint_soft"
             source: "meshes/eye_glint_soft_mesh.mesh"
-            skin: skin814
+            skin: skin726
             materials: [
                 eye_glint_soft_material
-            ]
-            morphTargets: [
-                blink_morphtarget705,
-                happy_eyes_morphtarget706,
-                focus_eyes_morphtarget707,
-                talk_open_morphtarget708,
-                laugh_morphtarget709,
-                smile_morphtarget710,
-                talk_wide_morphtarget711,
-                talk_round_morphtarget712
             ]
         }
         Model {
             id: eye_white
             objectName: "eye_white"
             source: "meshes/eye_white_mesh.mesh"
-            skin: skin814
+            skin: skin726
             materials: [
                 eye_white_material
             ]
             morphTargets: [
-                blink_morphtarget717,
-                happy_eyes_morphtarget718,
-                focus_eyes_morphtarget719,
-                talk_open_morphtarget720,
-                laugh_morphtarget721,
-                smile_morphtarget722,
-                talk_wide_morphtarget723,
-                talk_round_morphtarget724
+                blink_morphtarget653,
+                happy_eyes_morphtarget654,
+                focus_eyes_morphtarget655,
+                talk_open_morphtarget656,
+                laugh_morphtarget657,
+                smile_morphtarget658,
+                talk_wide_morphtarget659,
+                talk_round_morphtarget660
             ]
         }
         Model {
             id: mouth_inside
             objectName: "mouth_inside"
             source: "meshes/mouth_inside_mesh.mesh"
-            skin: skin814
+            skin: skin726
             materials: [
                 mouth_inside_material
             ]
             morphTargets: [
-                blink_morphtarget729,
-                happy_eyes_morphtarget730,
-                focus_eyes_morphtarget731,
-                talk_open_morphtarget732,
-                laugh_morphtarget733,
-                smile_morphtarget734,
-                talk_wide_morphtarget735,
-                talk_round_morphtarget736
+                blink_morphtarget665,
+                happy_eyes_morphtarget666,
+                focus_eyes_morphtarget667,
+                talk_open_morphtarget668,
+                laugh_morphtarget669,
+                smile_morphtarget670,
+                talk_wide_morphtarget671,
+                talk_round_morphtarget672
             ]
         }
         Model {
             id: tongue
             objectName: "tongue"
             source: "meshes/tongue_mesh.mesh"
-            skin: skin814
+            skin: skin726
             materials: [
                 tongue_material
             ]
             morphTargets: [
-                blink_morphtarget741,
-                happy_eyes_morphtarget742,
-                focus_eyes_morphtarget743,
-                talk_open_morphtarget744,
-                laugh_morphtarget745,
-                smile_morphtarget746,
-                talk_wide_morphtarget747,
-                talk_round_morphtarget748
+                blink_morphtarget677,
+                happy_eyes_morphtarget678,
+                focus_eyes_morphtarget679,
+                talk_open_morphtarget680,
+                laugh_morphtarget681,
+                smile_morphtarget682,
+                talk_wide_morphtarget683,
+                talk_round_morphtarget684
             ]
         }
         Model {
             id: teeth
             objectName: "teeth"
             source: "meshes/teeth_mesh.mesh"
-            skin: skin814
+            skin: skin726
             materials: [
                 teeth_material
             ]
             morphTargets: [
-                blink_morphtarget753,
-                happy_eyes_morphtarget754,
-                focus_eyes_morphtarget755,
-                talk_open_morphtarget756,
-                laugh_morphtarget757,
-                smile_morphtarget758,
-                talk_wide_morphtarget759,
-                talk_round_morphtarget760
+                blink_morphtarget689,
+                happy_eyes_morphtarget690,
+                focus_eyes_morphtarget691,
+                talk_open_morphtarget692,
+                laugh_morphtarget693,
+                smile_morphtarget694,
+                talk_wide_morphtarget695,
+                talk_round_morphtarget696
             ]
         }
         Model {
             id: mouth_line
             objectName: "mouth_line"
             source: "meshes/mouth_line_mesh.mesh"
-            skin: skin814
+            skin: skin726
             materials: [
                 mouth_line_material
             ]
             morphTargets: [
-                blink_morphtarget765,
-                happy_eyes_morphtarget766,
-                focus_eyes_morphtarget767,
-                talk_open_morphtarget768,
-                laugh_morphtarget769,
-                smile_morphtarget770,
-                talk_wide_morphtarget771,
-                talk_round_morphtarget772
+                blink_morphtarget701,
+                happy_eyes_morphtarget702,
+                focus_eyes_morphtarget703,
+                talk_open_morphtarget704,
+                laugh_morphtarget705,
+                smile_morphtarget706,
+                talk_wide_morphtarget707,
+                talk_round_morphtarget708
             ]
         }
         Model {
             id: hair_accessories
             objectName: "hair_accessories"
             source: "meshes/hair_accessories_mesh.mesh"
-            skin: skin814
+            skin: skin726
             materials: [
                 hair_accessories_material
-            ]
-            morphTargets: [
-                blink_morphtarget777,
-                happy_eyes_morphtarget778,
-                focus_eyes_morphtarget779,
-                talk_open_morphtarget780,
-                laugh_morphtarget781,
-                smile_morphtarget782,
-                talk_wide_morphtarget783,
-                talk_round_morphtarget784
             ]
         }
         Model {
             id: nails
             objectName: "nails"
             source: "meshes/nails_mesh.mesh"
-            skin: skin814
+            skin: skin726
             materials: [
                 nails_material
-            ]
-            morphTargets: [
-                blink_morphtarget789,
-                happy_eyes_morphtarget790,
-                focus_eyes_morphtarget791,
-                talk_open_morphtarget792,
-                laugh_morphtarget793,
-                smile_morphtarget794,
-                talk_wide_morphtarget795,
-                talk_round_morphtarget796
             ]
         }
         Model {
             id: outfit
             objectName: "outfit"
             source: "meshes/outfit_mesh.mesh"
-            skin: skin814
+            skin: skin726
             materials: [
                 outfit_material
-            ]
-            morphTargets: [
-                blink_morphtarget803,
-                happy_eyes_morphtarget804,
-                focus_eyes_morphtarget805,
-                talk_open_morphtarget806,
-                laugh_morphtarget807,
-                smile_morphtarget808,
-                talk_wide_morphtarget809,
-                talk_round_morphtarget810
             ]
         }
         Model {
             id: eye_shadow
             objectName: "eye_shadow"
             source: "meshes/eye_shadow_mesh.mesh"
-            skin: skin814
+            skin: skin726
             materials: [
                 eye_shadow_material
             ]
             morphTargets: [
-                blink_morphtarget815,
-                happy_eyes_morphtarget816,
-                focus_eyes_morphtarget817,
-                talk_open_morphtarget818,
-                laugh_morphtarget819,
-                smile_morphtarget820,
-                talk_wide_morphtarget821,
-                talk_round_morphtarget822
+                blink_morphtarget727,
+                happy_eyes_morphtarget728,
+                focus_eyes_morphtarget729,
+                talk_open_morphtarget730,
+                laugh_morphtarget731,
+                smile_morphtarget732,
+                talk_wide_morphtarget733,
+                talk_round_morphtarget734
             ]
         }
     }
