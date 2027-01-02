@@ -456,7 +456,7 @@ def transcribe(samples):
     return 0
 
 
-def listen():
+def listen(ambient=False):
     try:
         import numpy as np
         import sounddevice as sd
@@ -495,6 +495,9 @@ def listen():
                 elif speech_started and last_voice_at is not None and now - last_voice_at > 1.15:
                     break
                 elif not speech_started and now - started_at > 12:
+                    if ambient:
+                        emit("status", state="done", message="没有听到说话，继续待命。")
+                        return 0
                     emit("error", message="没有检测到语音，请检查麦克风后重试。")
                     return 1
     except Exception as error:
@@ -502,6 +505,9 @@ def listen():
         return 1
 
     if not speech_started or not blocks:
+        if ambient:
+            emit("status", state="done", message="没有听到说话，继续待命。")
+            return 0
         emit("error", message="没有录到可识别的语音。")
         return 1
 
@@ -543,11 +549,11 @@ def speak():
 
 
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         emit("error", message="语音运行参数无效。")
         return 2
     if sys.argv[1] == "listen":
-        return listen()
+        return listen(ambient=len(sys.argv) == 3 and sys.argv[2] == "ambient")
     if sys.argv[1] == "speak":
         return speak()
     emit("error", message="不支持的语音任务。")

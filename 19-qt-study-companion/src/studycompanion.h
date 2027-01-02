@@ -127,6 +127,16 @@ class StudyCompanion : public QObject
     Q_PROPERTY(QString replySummary READ replySummary NOTIFY replyFeedbackChanged)
     Q_PROPERTY(bool alwaysOnTop READ alwaysOnTop WRITE setAlwaysOnTop NOTIFY alwaysOnTopChanged)
     Q_PROPERTY(bool gameCompanionMode READ gameCompanionMode WRITE setGameCompanionMode NOTIFY gameCompanionModeChanged)
+    Q_PROPERTY(int gameScreenIndex READ gameScreenIndex WRITE setGameScreenIndex NOTIFY gameSettingsChanged)
+    Q_PROPERTY(bool gameScreenAware READ gameScreenAware WRITE setGameScreenAware NOTIFY gameSettingsChanged)
+    Q_PROPERTY(bool gameRealtimeWatch READ gameRealtimeWatch WRITE setGameRealtimeWatch NOTIFY gameRealtimeWatchChanged)
+    Q_PROPERTY(int gameWatchInterval READ gameWatchInterval WRITE setGameWatchInterval NOTIFY gameSettingsChanged)
+    Q_PROPERTY(bool gameWatchVoice READ gameWatchVoice WRITE setGameWatchVoice NOTIFY gameSettingsChanged)
+    Q_PROPERTY(QString gameWatchState READ gameWatchState NOTIFY gameWatchChanged)
+    Q_PROPERTY(int gameWatchCountdown READ gameWatchCountdown NOTIFY gameWatchChanged)
+    Q_PROPERTY(QString gameWatchNotice READ gameWatchNotice NOTIFY gameWatchChanged)
+    Q_PROPERTY(QString gameWatchNoticeState READ gameWatchNoticeState NOTIFY gameWatchChanged)
+    Q_PROPERTY(bool voiceAmbientListening READ voiceAmbientListening NOTIFY voiceChanged)
     Q_PROPERTY(int avatarSize READ avatarSize WRITE setAvatarSize NOTIFY avatarSizeChanged)
     Q_PROPERTY(int avatarSizeMaximum READ avatarSizeMaximum CONSTANT)
     Q_PROPERTY(bool focusPaused READ focusPaused NOTIFY focusChanged)
@@ -281,6 +291,21 @@ public:
     void setAlwaysOnTop(bool enabled);
     bool gameCompanionMode() const;
     void setGameCompanionMode(bool enabled);
+    int gameScreenIndex() const;
+    void setGameScreenIndex(int index);
+    bool gameScreenAware() const;
+    void setGameScreenAware(bool enabled);
+    bool gameRealtimeWatch() const;
+    void setGameRealtimeWatch(bool enabled);
+    int gameWatchInterval() const;
+    void setGameWatchInterval(int seconds);
+    bool gameWatchVoice() const;
+    void setGameWatchVoice(bool enabled);
+    QString gameWatchState() const;
+    int gameWatchCountdown() const;
+    QString gameWatchNotice() const;
+    QString gameWatchNoticeState() const;
+    bool voiceAmbientListening() const;
     int avatarSize() const;
     void setAvatarSize(int percent);
     int avatarSizeMaximum() const { return MaximumAvatarSize; }
@@ -406,12 +431,14 @@ public:
     Q_INVOKABLE bool alphaHit(const QImage &image, const QPointF &point, const QSizeF &extent) const;
     Q_INVOKABLE bool desktopPassThrough(QWindow *window, bool enabled) const;
     Q_INVOKABLE void roundPopup(QWindow *window, int radius) const;
+    Q_INVOKABLE bool setWindowCaptureExcluded(QObject *window, bool excluded);
     Q_INVOKABLE bool sendMessage(const QString &text);
     Q_INVOKABLE QVariantList visionScreens() const;
     Q_INVOKABLE int visionScreenIndex(QWindow *window) const;
     Q_INVOKABLE QUrl captureVisionScreen(int screenIndex);
     Q_INVOKABLE void clearVisionScreenshots();
     Q_INVOKABLE bool sendVisionQuestion(const QString &question, const QVariantList &images, const QString &destination);
+    Q_INVOKABLE bool askGameScreenNow(const QString &question, int screenIndex);
     bool preparingVision() const { return m_visionThread != nullptr; }
     QString dailyToolActivity() const;
     Q_INVOKABLE bool runDailyTool(const QString &tool, const QString &argument = {});
@@ -548,6 +575,7 @@ public:
     Q_INVOKABLE void extractKeywords(const QString &documentId, const QString &text);
     Q_INVOKABLE void cancelKeywordExtraction();
     Q_INVOKABLE bool mayInterrupt() const;
+    Q_INVOKABLE bool conversationFeedbackAllowed() const;
     QVariantMap dailyReminderOptions() const;
     QVariantMap dailyReminder() const { return m_dailyReminder; }
     QString reminderSilenceUntil() const;
@@ -667,6 +695,9 @@ signals:
     void keywordExtractionChanged();
     void alwaysOnTopChanged();
     void gameCompanionModeChanged();
+    void gameSettingsChanged();
+    void gameRealtimeWatchChanged();
+    void gameWatchChanged();
     void avatarSizeChanged();
     void focusChanged();
     void focusStarted();
@@ -773,6 +804,18 @@ private:
     void handleVoiceOutput();
     void handleVoiceTrainerOutput();
     void startVoiceProcess(const QString &mode, const QString &text = {});
+    bool startAmbientListening();
+    void gameWatchTick();
+    void beginGameObservation();
+    void updateGameWatchState();
+    void setGameWatchNotice(const QString &message, const QString &state = {});
+    void handleGameWatchTranscript(const QString &text);
+    void trySendGameWatchVoiceQuestion();
+    void handleGameWatchVoiceFinished(const QString &mode, bool ambient, int exitCode, bool wasStopping);
+    void handleGameWatchReplyFailed();
+    void handleGameWatchReplyFinished();
+    bool gameWatchPaused() const;
+    QString nextGameWatchPrompt();
     bool startSelfMaintenance(const QString &request, bool newBubble, bool resume = false);
     bool rememberPreference(const QString &request);
     bool prepareVoiceTraining();
@@ -959,6 +1002,22 @@ private:
     bool m_usageReportedForCurrentReply = false;
     bool m_alwaysOnTop = true;
     bool m_gameCompanionMode = false;
+    bool m_gameScreenAware = false;
+    int m_gameScreenIndex = 0;
+    QTimer m_gameWatchTimer;
+    bool m_gameRealtimeWatch = false;
+    int m_gameWatchInterval = 30;
+    bool m_gameWatchVoice = true;
+    QString m_gameWatchState = QStringLiteral("off");
+    QString m_gameWatchNotice;
+    QString m_gameWatchNoticeState = QStringLiteral("neutral");
+    int m_gameWatchCountdown = 0;
+    int m_gameWatchPromptIndex = 0;
+    int m_gameVoiceBackoff = 0;
+    bool m_gameWatchAwaitingReply = false;
+    enum class GameWatchTurn { None, Observation, VoiceQuestion, ManualQuestion };
+    GameWatchTurn m_gameWatchTurn = GameWatchTurn::None;
+    QString m_gameWatchPendingQuestion;
     bool m_autoSpeak = true;
     int m_voiceVolume = 80;
     int m_avatarSize = 100;
@@ -1000,6 +1059,8 @@ private:
     QString m_voiceRetryMode;
     QString m_voiceRetryText;
     bool m_voiceStopping = false;
+    bool m_voiceAmbient = false;
+    bool m_voiceRetryAmbient = false;
     QString m_voiceTrainerStatus;
     QString m_voiceTrainerHardware;
     QString m_voiceTrainerLog;

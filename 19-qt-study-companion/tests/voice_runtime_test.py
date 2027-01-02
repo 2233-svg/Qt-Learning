@@ -222,6 +222,57 @@ class VoiceRuntimeTest(unittest.TestCase):
         self.assertIn("前 1/", emit.call_args.kwargs["message"])
         self.assertIn("GPT-SoVITS 服务不可用", emit.call_args.kwargs["message"])
 
+    def test_ambient_listen_keeps_waiting_when_no_speech_is_detected(self):
+        import types
+
+        clock = [0.0]
+
+        class FakeQueue:
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+            def put(self, _data):
+                pass
+
+            def get(self, timeout=None):
+                clock[0] += 1.0
+                return [0.0]
+
+        class FakeInputStream:
+            def __init__(self, **_kwargs):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        fake_numpy = types.SimpleNamespace(
+            sqrt=lambda value: value,
+            mean=lambda value: value,
+            square=lambda value: 0.0,
+        )
+        fake_sounddevice = types.SimpleNamespace(InputStream=FakeInputStream)
+        fake_time = types.SimpleNamespace(monotonic=lambda: clock[0])
+        with (patch.dict(sys.modules, {"numpy": fake_numpy, "sounddevice": fake_sounddevice}),
+              patch.object(voice_runtime, "queue", types.SimpleNamespace(Queue=FakeQueue, Empty=voice_runtime.queue.Empty)),
+              patch.object(voice_runtime, "time", fake_time),
+              patch.object(voice_runtime, "emit") as emit):
+            result = voice_runtime.listen(ambient=True)
+
+        self.assertEqual(result, 0)
+        events = [call.args[0] for call in emit.call_args_list]
+        self.assertNotIn("error", events)
+        self.assertTrue(any(call.args[0] == "status" and call.kwargs.get("state") == "done"
+                            for call in emit.call_args_list))
+
+    def test_main_accepts_ambient_listen_argument(self):
+        with patch.object(sys, "argv", ["voice_runtime.py", "listen", "ambient"]), \
+             patch.object(voice_runtime, "listen", return_value=0) as listen:
+            self.assertEqual(voice_runtime.main(), 0)
+        listen.assert_called_once_with(ambient=True)
+
 
 if __name__ == "__main__":
     unittest.main()

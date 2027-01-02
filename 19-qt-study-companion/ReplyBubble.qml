@@ -40,7 +40,7 @@ Window {
         && (showingWork || (showing
             && (!panelVisible || showReasoningPreview || destination === "idle-review")))
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint | Qt.WindowDoesNotAcceptFocus
-           | (companion.alwaysOnTop ? Qt.WindowStaysOnTopHint : 0)
+           | ((companion.alwaysOnTop || companion.gameCompanionMode) ? Qt.WindowStaysOnTopHint : 0)
     color: Theme.white
     width: 268
     height: card.implicitHeight + 2 * Theme.space12
@@ -104,7 +104,7 @@ Window {
 
     function beginChatReply() {
         dismiss()
-        if (suspended || !companion.mayInterrupt())
+        if (suspended || !companion.conversationFeedbackAllowed())
             return
         destination = "chat"
         headline = companion.showReasoning ? qsTr("正在思考") : qsTr("正在回答")
@@ -118,7 +118,7 @@ Window {
 
     function finishChatReply(title, detail, tone) {
         const keepPreview = chatReplyActive && tone === "done" && showReasoningPreview
-        if (suspended || !companion.mayInterrupt() || (panelVisible && !keepPreview)) {
+        if (suspended || !companion.conversationFeedbackAllowed() || (panelVisible && !keepPreview)) {
             dismiss()
             return
         }
@@ -180,7 +180,7 @@ Window {
             bubble.offer("chat", title, text, tone)
         }
         function onReasoningChanged() {
-            if (!bubble.chatReplyActive || !bubble.companion.showReasoning || !bubble.companion.mayInterrupt())
+            if (!bubble.chatReplyActive || !bubble.companion.showReasoning || !bubble.companion.conversationFeedbackAllowed())
                 return
             const text = bubble.companion.liveReasoning.trim().replace(/\s+/g, " ")
             if (text.length)

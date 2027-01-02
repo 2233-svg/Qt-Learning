@@ -248,6 +248,8 @@ StudyCompanion::StudyCompanion(QObject *parent, StartupStageCallback startupStag
       m_showReasoning(m_settings.value(QStringLiteral("model/showReasoning"), true).toBool()),
       m_alwaysOnTop(m_settings.value(QStringLiteral("pet/alwaysOnTop"), true).toBool()),
       m_gameCompanionMode(m_settings.value(QStringLiteral("pet/gameCompanionMode"), false).toBool()),
+      m_gameScreenAware(m_settings.value(QStringLiteral("game/screenAware"), false).toBool()),
+      m_gameScreenIndex(qMax(0, m_settings.value(QStringLiteral("game/screenIndex"), 0).toInt())),
       m_autoSpeak(m_settings.value(QStringLiteral("voice/autoSpeak"), true).toBool()),
       m_voiceVolume(qBound(0, m_settings.value(QStringLiteral("voice/volume"), 80).toInt(), 100)),
       m_avatarSize(qBound(MinimumAvatarSize,
@@ -465,6 +467,28 @@ StudyCompanion::StudyCompanion(QObject *parent, StartupStageCallback startupStag
     m_behaviorTimer.setInterval(30000);
     connect(&m_behaviorTimer, &QTimer::timeout, this, &StudyCompanion::maybeAutonomousBehavior);
     m_behaviorTimer.start();
+    m_gameWatchInterval = qBound(10, m_settings.value(QStringLiteral("game/watchInterval"), 30).toInt(), 600);
+    m_gameWatchVoice = m_settings.value(QStringLiteral("game/watchVoice"), true).toBool();
+    m_gameWatchTimer.setInterval(1000);
+    connect(&m_gameWatchTimer, &QTimer::timeout, this, &StudyCompanion::gameWatchTick);
+    connect(this, &StudyCompanion::transcriptionReady, this, &StudyCompanion::handleGameWatchTranscript);
+    connect(this, &StudyCompanion::replyFailed, this, &StudyCompanion::handleGameWatchReplyFailed);
+    connect(this, &StudyCompanion::busyChanged, this, [this] {
+        if (m_gameRealtimeWatch)
+            updateGameWatchState();
+    });
+    connect(this, &StudyCompanion::voiceChanged, this, [this] {
+        if (m_gameRealtimeWatch)
+            updateGameWatchState();
+    });
+    connect(this, &StudyCompanion::quietModeChanged, this, [this] {
+        if (m_gameRealtimeWatch)
+            updateGameWatchState();
+    });
+    connect(this, &StudyCompanion::focusChanged, this, [this] {
+        if (m_gameRealtimeWatch)
+            updateGameWatchState();
+    });
     connect(this, &StudyCompanion::busyChanged, this, &StudyCompanion::refreshCompanionMood);
     connect(this, &StudyCompanion::focusChanged, this, &StudyCompanion::refreshCompanionMood);
     connect(this, &StudyCompanion::chatErrorChanged, this, &StudyCompanion::refreshCompanionMood);
@@ -472,24 +496,34 @@ StudyCompanion::StudyCompanion(QObject *parent, StartupStageCallback startupStag
             this, &StudyCompanion::handleVoiceOutput);
     connect(&m_voiceProcess, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus) {
         handleVoiceOutput();
+        const QString finishedMode = m_voiceMode;
+        const bool finishedAmbient = m_voiceAmbient;
+        const bool wasStopping = m_voiceStopping;
         const QString error = sanitizeForDisplay(QString::fromUtf8(m_voiceProcess.readAllStandardError()));
-        if (m_voiceStopping)
-            setVoiceStatus(m_voiceMode == QStringLiteral("listen") ? tr("已停止听写。") : tr("已停止朗读。"));
+        if (wasStopping)
+            setVoiceStatus(finishedMode == QStringLiteral("listen") ? tr("已停止听写。") : tr("已停止朗读。"));
         else if (exitCode != 0 && m_voiceStatusState != QStringLiteral("error"))
             setVoiceStatus(error.isEmpty() ? tr("语音进程异常结束，退出码 %1。可以重试。").arg(exitCode)
                                           : tr("语音进程失败：%1").arg(error.left(200)), QStringLiteral("error"));
         else if (exitCode == 0 && m_voiceStatusState == QStringLiteral("busy"))
-            setVoiceStatus(m_voiceMode == QStringLiteral("listen") ? tr("没有识别到语音，请重试。") : tr("朗读完成。"),
-                           m_voiceMode == QStringLiteral("listen") ? QStringLiteral("error") : QStringLiteral("done"));
+            setVoiceStatus(finishedMode == QStringLiteral("listen") ? tr("没有识别到语音，请重试。") : tr("朗读完成。"),
+                           finishedMode == QStringLiteral("listen") ? QStringLiteral("error") : QStringLiteral("done"));
         m_voiceStopping = false;
         m_voiceMode.clear();
+        m_voiceAmbient = false;
         emit voiceChanged();
+        handleGameWatchVoiceFinished(finishedMode, finishedAmbient, exitCode, wasStopping);
     });
     connect(&m_voiceProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart)
             return;
+        const QString failedMode = m_voiceMode;
+        const bool failedAmbient = m_voiceAmbient;
         m_voiceMode.clear();
+        m_voiceAmbient = false;
         setVoiceStatus(tr("无法启动语音运行时。请检查语音环境后重试。"), QStringLiteral("error"));
+        emit voiceChanged();
+        handleGameWatchVoiceFinished(failedMode, failedAmbient, -1, false);
     });
     connect(&m_voiceBuilder, &QProcess::readyReadStandardOutput, this, [this] {
         const QString output = QString::fromUtf8(m_voiceBuilder.readAllStandardOutput()).trimmed();
@@ -1384,6 +1418,7 @@ bool StudyCompanion::voiceBusy() const { return m_voiceProcess.state() != QProce
 bool StudyCompanion::voiceBuildBusy() const { return m_voiceBuilder.state() != QProcess::NotRunning; }
 bool StudyCompanion::voiceListening() const { return m_voiceMode == QStringLiteral("listen"); }
 bool StudyCompanion::voiceSpeaking() const { return m_voiceMode == QStringLiteral("speak"); }
+bool StudyCompanion::voiceAmbientListening() const { return voiceListening() && m_voiceAmbient; }
 QString StudyCompanion::voiceStatus() const { return m_voiceStatus; }
 bool StudyCompanion::voiceCanRetry() const
 {
@@ -1548,24 +1583,31 @@ void StudyCompanion::setVoiceStatus(const QString &status, const QString &state)
 void StudyCompanion::startVoiceProcess(const QString &mode, const QString &text)
 {
     if (!voiceRuntimeReady()) {
+        m_voiceAmbient = false;
         setVoiceStatus(tr("语音环境尚未构建。请在「工具与设置 → 语音」中构建。"), QStringLiteral("error"));
         return;
     }
     if (voiceBuildBusy()) {
+        m_voiceAmbient = false;
         setVoiceStatus(tr("语音环境正在构建。"));
         return;
     }
     if (voiceBusy()) {
         stopVoice();
-        if (voiceBusy())
+        if (voiceBusy()) {
+            m_voiceAmbient = false;
             return;
+        }
     }
 
     const QString python = voicePythonExecutable();
     const QString script = voiceRuntimeScript();
     m_voiceMode = mode;
+    if (mode != QStringLiteral("listen"))
+        m_voiceAmbient = false;
     m_voiceRetryMode = mode;
     m_voiceRetryText = text.left(MaxHistoryMessageChars);
+    m_voiceRetryAmbient = mode == QStringLiteral("listen") && m_voiceAmbient;
     m_voiceBuffer.clear();
     m_voiceProcess.setWorkingDirectory(QFileInfo(python).absolutePath());
     QProcessEnvironment voiceEnvironment = QProcessEnvironment::systemEnvironment();
@@ -1576,7 +1618,10 @@ void StudyCompanion::startVoiceProcess(const QString &mode, const QString &text)
                                 QDir(dataDirectory).filePath(QStringLiteral("asr-model-cache")));
     m_voiceProcess.setProcessEnvironment(voiceEnvironment);
     setVoiceStatus(mode == QStringLiteral("listen") ? tr("正在听…") : tr("正在朗读…"), QStringLiteral("busy"));
-    m_voiceProcess.start(python, {script, mode});
+    QStringList voiceArguments{script, mode};
+    if (mode == QStringLiteral("listen") && m_voiceAmbient)
+        voiceArguments.append(QStringLiteral("ambient"));
+    m_voiceProcess.start(python, voiceArguments);
     if (mode == QStringLiteral("speak")) {
         const QJsonObject request{{QStringLiteral("characterId"), m_characterId},
                                   {QStringLiteral("text"), m_voiceRetryText},
@@ -1615,8 +1660,11 @@ void StudyCompanion::handleVoiceOutput()
             const QString text = event.value(QStringLiteral("text")).toString().trimmed();
             if (!text.isEmpty()) {
                 const auto fallback = event.value(QStringLiteral("engine")).toString() == QStringLiteral("faster-whisper");
-                setVoiceStatus(fallback ? tr("备用引擎识别完成，可以编辑后发送。") : tr("识别完成，可以编辑后发送。"),
-                               QStringLiteral("done"));
+                if (m_voiceAmbient)
+                    setVoiceStatus(tr("听到了，正在结合屏幕思考怎么回答你…"), QStringLiteral("busy"));
+                else
+                    setVoiceStatus(fallback ? tr("备用引擎识别完成，可以编辑后发送。") : tr("识别完成，可以编辑后发送。"),
+                                   QStringLiteral("done"));
                 emit transcriptionReady(text);
             }
         } else if (type == QStringLiteral("error")) {
@@ -1631,7 +1679,19 @@ void StudyCompanion::startVoiceInput()
         stopVoiceInput();
         return;
     }
+    m_voiceAmbient = false;
     startVoiceProcess(QStringLiteral("listen"));
+}
+
+bool StudyCompanion::startAmbientListening()
+{
+    if (!m_gameRealtimeWatch || !m_gameWatchVoice || !voiceRuntimeReady() || voiceBuildBusy() || voiceBusy())
+        return false;
+    if (chatBlocked() || gameWatchPaused() || m_gameWatchAwaitingReply || preparingVision())
+        return false;
+    m_voiceAmbient = true;
+    startVoiceProcess(QStringLiteral("listen"));
+    return voiceListening();
 }
 
 void StudyCompanion::stopVoiceInput()
@@ -1642,8 +1702,10 @@ void StudyCompanion::stopVoiceInput()
 
 void StudyCompanion::retryVoice()
 {
-    if (voiceCanRetry())
+    if (voiceCanRetry()) {
+        m_voiceAmbient = m_voiceRetryAmbient && m_voiceRetryMode == QStringLiteral("listen");
         startVoiceProcess(QString(m_voiceRetryMode), QString(m_voiceRetryText));
+    }
 }
 
 void StudyCompanion::dismissVoiceStatus()
@@ -3760,8 +3822,10 @@ void StudyCompanion::finishReply(const QString &text)
     const int speechCharacters = answer.toUcs4().size();
     emit replyReceived(answer.left(180), feedback.tone,
                        qBound(1550, speechCharacters * 185, 60'000));
-    if (m_autoSpeak && voiceRuntimeReady() && !voiceListening())
+    const bool speakReply = m_gameRealtimeWatch ? m_gameWatchVoice : m_autoSpeak;
+    if (speakReply && voiceRuntimeReady() && !voiceListening())
         speakText(answer);
+    handleGameWatchReplyFinished();
 }
 
 void StudyCompanion::failReply(const QString &reason, bool canceled)

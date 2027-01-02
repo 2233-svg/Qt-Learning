@@ -57,6 +57,9 @@ Window {
     readonly property int modelHeight: Math.round(298 * companion.avatarSize / 100)
     readonly property rect screenWorkArea: screen ? companion.workArea(pet) : Qt.rect(0, 0, 0, 0)
     readonly property bool menuVisible: petMenu.visible
+    property string pendingGamePrompt: ""
+    property int pendingGameScreen: 0
+    property bool gameCapturePending: false
 
     objectName: "petWindow"
     title: companion.avatarName + " · 桌宠"
@@ -126,6 +129,45 @@ Window {
 
     function openFocus() { openPanel(3) }
     function openSettings() { openPanel(4, 0) }
+
+    function askGameScreen(prompt, screenIndex) {
+        if (gameCapturePending)
+            return
+        const cleaned = String(prompt || "").trim()
+        if (cleaned.length === 0)
+            return
+        if (!companion.configured || companion.chatBlocked) {
+            chat.showGameNotice(companion.configured
+                ? "当前还有回答或语音任务正在进行，等它完成后再试。"
+                : "请先在「工具与设置 → 模型」配置支持图片输入的模型。", "error")
+            openPanel(6)
+            return
+        }
+        if (companion.gameRealtimeWatch) {
+            if (companion.askGameScreenNow(cleaned, screenIndex)) {
+                chat.showGameNotice("已截取屏幕并把画面和问题发给模型，回答会显示在桌宠气泡里。", "busy")
+            } else {
+                chat.showGameNotice(companion.chatError.length > 0
+                    ? "无法看屏提问：" + companion.chatError
+                    : "当前暂时无法截取屏幕或发送请求，等这一步完成后再试。", "error")
+                openPanel(6)
+            }
+            return
+        }
+        pendingGamePrompt = cleaned
+        pendingGameScreen = Math.max(0, Math.round(Number(screenIndex) || 0))
+        gameCapturePending = true
+        chat.hide()
+        pet.visible = false
+        gameCaptureTimer.restart()
+    }
+
+    function updateCaptureExclusion() {
+        const excluded = companion.gameRealtimeWatch
+        companion.setWindowCaptureExcluded(pet, excluded)
+        companion.setWindowCaptureExcluded(replyBubble, excluded)
+        companion.setWindowCaptureExcluded(chat, excluded)
+    }
 
     function openFeedback(target) {
         if (workspace.current.key === "reminder" && workspace.current.target === target)
@@ -339,12 +381,43 @@ Window {
                     && pet.companion.mayInterrupt())
                 character.react("reminder")
         }
+        function onGameRealtimeWatchChanged() { pet.updateCaptureExclusion() }
         function onAvatarImportFailed(message) { chat.showAvatarError(message) }
     }
 
     WorkspaceStatus { id: workspace; companion: pet.companion }
 
+    Timer {
+        id: gameCaptureTimer
+        interval: 320
+        repeat: false
+        onTriggered: {
+            if (!pet.gameCapturePending)
+                return
+            pet.gameCapturePending = false
+            const prompt = pet.pendingGamePrompt
+            pet.pendingGamePrompt = ""
+            const captured = pet.companion.captureVisionScreen(pet.pendingGameScreen)
+            pet.visible = true
+            if (String(captured).length === 0) {
+                pet.companion.clearVisionScreenshots()
+                pet.openPanel(6)
+                chat.showGameNotice("无法截取所选屏幕。请确认屏幕可用，或刷新屏幕列表后重试。", "error")
+                return
+            }
+            const sent = pet.companion.sendVisionQuestion(prompt, [captured], pet.companion.modelDestination)
+            if (!sent) {
+                pet.companion.clearVisionScreenshots()
+                pet.openPanel(6)
+                chat.showGameNotice("无法发送屏幕提问，请确认当前模型支持图片输入且没有其他任务占用对话。", "error")
+                return
+            }
+            chat.showGameNotice("已截取屏幕并把画面和问题发给模型，回答会显示在桌宠气泡里。", "busy")
+        }
+    }
+
     ReplyBubble {
+        id: replyBubble
         anchorWindow: pet
         companion: pet.companion
         workspaceStatus: workspace
@@ -607,6 +680,30 @@ Window {
             checked: pet.companion.gameCompanionMode
             onTriggered: pet.companion.gameCompanionMode = checked
         }
+        PaperMenuItem {
+            text: "实时看屏陪玩"
+            checkable: true
+            checked: pet.companion.gameRealtimeWatch
+            enabled: pet.companion.configured
+            onTriggered: pet.companion.gameRealtimeWatch = checked
+        }
+        PaperMenuItem { text: "游戏陪玩助手"; onTriggered: pet.openPanel(6) }
+        PaperMenuItem {
+            text: "看一眼当前屏幕"
+            visible: pet.companion.gameCompanionMode
+            enabled: pet.companion.configured && !pet.companion.chatBlocked
+            onTriggered: pet.askGameScreen(
+                "看看我现在屏幕上的游戏画面。先用两三句话说出你看到的画面和当前处境，再给出一个当下最有用的建议。只根据看得清的内容回答，看不清的地方直接说明，不要编造数值或名称。",
+                pet.companion.gameScreenIndex)
+        }
+        PaperMenuItem {
+            text: "我卡住了，给个提示"
+            visible: pet.companion.gameCompanionMode
+            enabled: pet.companion.configured && !pet.companion.chatBlocked
+            onTriggered: pet.askGameScreen(
+                "我现在卡住了。看屏幕判断我处在哪一步、缺少什么或忽略了什么，给出分步提示。先给一个小提示，不要一次把答案全部说完；看不清就只问我一个最关键的澄清问题。",
+                pet.companion.gameScreenIndex)
+        }
         PaperMenuItem { text: "角色与外观"; onTriggered: pet.openPanel(4, 1) }
         PaperMenuItem { text: "重置桌宠位置"; onTriggered: pet.resetPosition() }
         PetMenuSeparator {}
@@ -632,5 +729,6 @@ Window {
         avatarActions: pet.avatarActions
         onResizeAvatarRequested: percent => pet.resizeAvatar(percent)
         onPreviewRequested: action => pet.preview(action)
+        onGameScreenQuestionRequested: (prompt, screenIndex) => pet.askGameScreen(prompt, screenIndex)
     }
 }

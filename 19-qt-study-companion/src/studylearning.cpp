@@ -403,6 +403,13 @@ QString StudyCompanion::activeEmbeddingModel() const
 QString StudyCompanion::embeddingStatus() const { return m_embeddingStatus; }
 bool StudyCompanion::mayInterrupt() const { return !doNotDisturb() && !focusing() && !gameCompanionMode() && !fullscreenForeground(); }
 
+bool StudyCompanion::conversationFeedbackAllowed() const
+{
+    // Direct replies to the user's own question should still reach the bubble during
+    // game companion mode, while proactive reminders remain suppressed.
+    return !doNotDisturb() && !focusing() && (gameCompanionMode() || !fullscreenForeground());
+}
+
 QVariantMap StudyCompanion::dailyReminderOptions() const
 {
     const QVariantMap saved = m_settings.value(QStringLiteral("reminders/options")).toMap();

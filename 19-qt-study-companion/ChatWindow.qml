@@ -12,6 +12,7 @@ Window {
     signal openStatusRequested(string target)
     signal resizeAvatarRequested(int percent)
     signal previewRequested(var action)
+    signal gameScreenQuestionRequested(string prompt, int screenIndex)
     property bool avatarSupported: true
     property bool avatarReady: false
     property var avatarCapabilities: ({})
@@ -36,8 +37,10 @@ Window {
     readonly property var pages: [
         { name: "对话", short: "话" }, { name: "知识库", short: "知" },
         { name: "Agent", short: "任" }, { name: "专注", short: "专" },
-        { name: "工具与设置", short: "设" }, { name: "C++ 练习", short: "练" }
+        { name: "工具与设置", short: "设" }, { name: "C++ 练习", short: "练" },
+        { name: "游戏陪玩", short: "游" }
     ]
+    readonly property bool screenSendActive: companion.gameCompanionMode && companion.gameScreenAware
     property var expandedReasoning: ({})
     property int currentPage: 0
     property var selectedAttachments: []
@@ -85,6 +88,13 @@ Window {
             else if (bottom > target + view.height - Theme.space4)
                 target = bottom - view.height + Theme.space4
             view.contentY = Math.max(view.originY, Math.min(target, view.originY + view.contentHeight - view.height))
+        }
+    }
+
+    function showGameNotice(message, state) {
+        if (gamePage) {
+            gamePage.notice = String(message || "")
+            gamePage.noticeState = state || "neutral"
         }
     }
 
@@ -527,6 +537,14 @@ Window {
 
     function send() {
         const learning = selectedAttachments.length > 0
+        if (screenSendActive && !learning && composer.text.trim().length > 0) {
+            if (!companion.configured || companion.chatBlocked)
+                return
+            const prompt = composer.text.trim()
+            composer.clear()
+            gameScreenQuestionRequested(prompt, companion.gameScreenIndex)
+            return
+        }
         const sent = learning
             ? companion.learnChatAttachments(selectedAttachments.map(item => item.path), composer.text.trim())
             : companion.sendMessage(composer.text.trim())
@@ -1282,6 +1300,16 @@ Window {
                     spacing: Theme.space8
 
                     PaperNotice {
+                        objectName: "gameScreenAwareNotice"
+                        Layout.fillWidth: true
+                        visible: chatWindow.screenSendActive
+                        text: qsTr("游戏看屏已开启：发送时会暂时隐藏桌宠和本窗口，截取%1并随消息发给当前模型。")
+                            .arg(chatWindow.companion.gameScreenIndex >= 0
+                                 ? qsTr("第 %1 块屏幕").arg(chatWindow.companion.gameScreenIndex + 1) : qsTr("当前屏幕"))
+                        stateName: "pending"
+                    }
+
+                    PaperNotice {
                         objectName: "knowledgeAnalysisBubble"
                         Layout.fillWidth: true
                         visible: chatWindow.companion.knowledgeAnalysisTopic.length > 0
@@ -1409,7 +1437,9 @@ Window {
                                 padding: Theme.space12
                                 font.pixelSize: Theme.bodySize
                                 color: Theme.ink
-                                placeholderText: "和" + chatWindow.companion.characterName + "聊聊…"
+                                placeholderText: chatWindow.screenSendActive
+                                    ? "问屏幕上的问题，发送时会自动截取当前屏幕…"
+                                    : "和" + chatWindow.companion.characterName + "聊聊…"
                                 placeholderTextColor: Theme.muted
                                 wrapMode: TextEdit.Wrap
                                 textFormat: TextEdit.PlainText
@@ -1479,10 +1509,13 @@ Window {
                             quiet: true
                             visible: chatWindow.companion.voiceRuntimeReady
                             enabled: !chatWindow.companion.voiceBuildBusy
-                            text: chatWindow.companion.voiceListening ? "停止听写"
+                            text: chatWindow.companion.voiceAmbientListening ? "关闭实时语音"
+                                : chatWindow.companion.voiceListening ? "停止听写"
                                 : chatWindow.companion.voiceSpeaking ? "停止朗读" : "听写"
                             onClicked: {
-                                if (chatWindow.companion.voiceListening)
+                                if (chatWindow.companion.voiceAmbientListening)
+                                    chatWindow.companion.gameWatchVoice = false
+                                else if (chatWindow.companion.voiceListening)
                                     chatWindow.companion.stopVoiceInput()
                                 else if (chatWindow.companion.voiceSpeaking)
                                     chatWindow.companion.stopVoice()
@@ -1503,7 +1536,8 @@ Window {
                         PaperButton {
                             objectName: "sendButton"
                             primary: true
-                            text: chatWindow.companion.chatBusy ? "取消" : "发送"
+                            text: chatWindow.companion.chatBusy ? "取消"
+                                : chatWindow.screenSendActive ? "看屏发送" : "发送"
                             enabled: chatWindow.companion.chatBusy || (!chatWindow.companion.chatBlocked
                                 && (composer.text.trim().length > 0 || chatWindow.selectedAttachments.length > 0))
                             onClicked: {
@@ -1627,6 +1661,14 @@ Window {
                 }
             }
             PracticePage {}
+
+            GamePage {
+                id: gamePage
+                companion: chatWindow.companion
+                onScreenQuestionRequested: (prompt, screenIndex) => {
+                    chatWindow.gameScreenQuestionRequested(prompt, screenIndex)
+                }
+            }
              }
 
                 RequestDetails {
@@ -1653,6 +1695,8 @@ Window {
             confirmAgent.open()
         }
         function onTranscriptionReady(text) {
+            if (chatWindow.companion.voiceAmbientListening)
+                return
             composer.text = composer.text.trim().length > 0
                 ? composer.text.trim() + " " + text : text
         }

@@ -31,6 +31,8 @@ QStringList portableSettingKeys(const QJsonObject &profiles)
         QStringLiteral("model/showReasoning"), QStringLiteral("pet/preset"),
         QStringLiteral("pet/importedAvatar"), QStringLiteral("pet/alwaysOnTop"),
         QStringLiteral("pet/gameCompanionMode"), QStringLiteral("pet/sizePercent"),
+        QStringLiteral("game/screenAware"), QStringLiteral("game/screenIndex"),
+        QStringLiteral("game/watchInterval"), QStringLiteral("game/watchVoice"),
         QStringLiteral("voice/autoSpeak"), QStringLiteral("voice/volume"),
         QStringLiteral("focus/minutes"), QStringLiteral("agent/sandboxMode"),
         QStringLiteral("learning/quiet"), QStringLiteral("learning/localOnly"), QStringLiteral("learning/prompts"),
@@ -82,7 +84,9 @@ QJsonValue portableSetting(const QString &key, const QJsonValue &value, const QS
         return memories;
     }
     if (key == QStringLiteral("model/showReasoning") || key == QStringLiteral("pet/alwaysOnTop")
-        || key == QStringLiteral("pet/gameCompanionMode") || key == QStringLiteral("voice/autoSpeak")
+        || key == QStringLiteral("pet/gameCompanionMode") || key == QStringLiteral("game/screenAware")
+        || key == QStringLiteral("game/watchVoice")
+        || key == QStringLiteral("voice/autoSpeak")
         || key == QStringLiteral("learning/quiet") || key == QStringLiteral("learning/localOnly")
         || key == QStringLiteral("learning/prompts") || key == QStringLiteral("learning/knowledgeStaysLocal")) {
         if (value.isBool())
@@ -93,7 +97,8 @@ QJsonValue portableSetting(const QString &key, const QJsonValue &value, const QS
         return QJsonValue::Undefined;
     }
     if (key == QStringLiteral("pet/sizePercent") || key == QStringLiteral("voice/volume")
-        || key == QStringLiteral("focus/minutes")) {
+        || key == QStringLiteral("focus/minutes") || key == QStringLiteral("game/screenIndex")
+        || key == QStringLiteral("game/watchInterval")) {
         if (value.isDouble())
             return value;
         bool valid = false;
