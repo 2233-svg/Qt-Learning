@@ -157,6 +157,71 @@ class VoiceRuntimeTest(unittest.TestCase):
         self.assertEqual(failure, "GPT-SoVITS 音色配置无效")
         urlopen.assert_not_called()
 
+    def test_speech_segments_drop_markdown_noise_and_bound_first_chunk(self):
+        text = "## 标题\n\n- **第一点**：先做这个，然后检查结果。\n- 第二点：再做那个。"
+        segments = voice_runtime.split_speech_segments(text)
+        joined = "".join(segments)
+        self.assertGreaterEqual(len(segments), 2)
+        self.assertLessEqual(len(segments[0]), 24)
+        self.assertNotIn("#", joined)
+        self.assertNotIn("*", joined)
+        self.assertIn("第一点", joined)
+
+    def test_long_reply_is_synthesized_in_segments_with_progress(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "reference.wav").write_bytes(b"RIFF")
+            model = root / "voice-model.json"
+            model.write_text(json.dumps({
+                "engine": "gpt_sovits_http",
+                "mode": "zero-shot",
+                "endpoint": "http://127.0.0.1:9880/tts",
+                "ref_audio_path": "reference.wav",
+                "prompt_text": "参考音频对应的原台词",
+                "prompt_language": "zh",
+                "text_language": "zh",
+            }, ensure_ascii=False), encoding="utf-8")
+            text = "第一句话稍微有一点长，我们先把它读完。第二句话也写得比较长一些，用来确认回复会被拆成多段合成！最后再补上一句。"
+            with (patch.object(voice_runtime, "urlopen",
+                               return_value=FakeResponse(b"RIFF synthesized")) as urlopen,
+                  patch.object(voice_runtime, "play_audio", return_value=True) as play,
+                  patch.object(voice_runtime, "emit") as emit):
+                failure = voice_runtime.speak_with_gpt_sovits(text, str(model), 80)
+        self.assertEqual(failure, "")
+        self.assertGreaterEqual(urlopen.call_count, 2)
+        sent = [json.loads(call.args[0].data.decode("utf-8"))["text"] for call in urlopen.call_args_list]
+        self.assertEqual("".join(sent), text)
+        self.assertEqual(play.call_count, len(sent))
+        progress = [call.kwargs["message"] for call in emit.call_args_list
+                    if call.kwargs.get("message", "").startswith("正在用角色音色朗读")]
+        self.assertEqual(len(progress), len(sent))
+        self.assertIn(f"第 1/{len(sent)} 段", progress[0])
+        self.assertEqual(emit.call_args.kwargs["state"], "done")
+
+    def test_partial_synthesis_failure_keeps_played_audio_and_reports_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "reference.wav").write_bytes(b"RIFF")
+            model = root / "voice-model.json"
+            model.write_text(json.dumps({
+                "engine": "gpt_sovits_http",
+                "mode": "zero-shot",
+                "endpoint": "http://127.0.0.1:9880/tts",
+                "ref_audio_path": "reference.wav",
+                "prompt_text": "参考音频对应的原台词",
+            }, ensure_ascii=False), encoding="utf-8")
+            text = "第一段会成功合成并播放出来。第二段的请求会模拟服务中断，让合成失败。第三段应该不会被朗读。"
+            with (patch.object(voice_runtime, "urlopen",
+                               side_effect=[FakeResponse(b"RIFF synthesized"), URLError("service stopped")]),
+                  patch.object(voice_runtime, "play_audio", return_value=True) as play,
+                  patch.object(voice_runtime, "emit") as emit):
+                failure = voice_runtime.speak_with_gpt_sovits(text, str(model), 80)
+        self.assertEqual(failure, "")
+        self.assertEqual(play.call_count, 1)
+        self.assertEqual(emit.call_args.kwargs["state"], "error")
+        self.assertIn("前 1/", emit.call_args.kwargs["message"])
+        self.assertIn("GPT-SoVITS 服务不可用", emit.call_args.kwargs["message"])
+
 
 if __name__ == "__main__":
     unittest.main()

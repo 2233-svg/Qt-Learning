@@ -2045,6 +2045,7 @@ bool StudyCompanion::sendMessage(const QString &text)
     }
     if (handleLearningMessage(input) || rememberPreference(input))
         return true;
+    m_lastLibraryDocumentIds.clear();
     m_lastKnowledgeReply = false;
     if (!m_lastKnowledgeBlocks.isEmpty()) {
         m_lastKnowledgeBlocks.clear();
@@ -3126,6 +3127,7 @@ void StudyCompanion::clearChat()
     discardChatKnowledgeAnalysis(conversation);
     searchChatHistory({}, false, 0);
     emit chatPinsChanged();
+    m_lastLibraryDocumentIds.clear();
     m_conversations.remove(conversation);
     m_pendingChatEntries.clear();
     m_removedChatSequence = -1;

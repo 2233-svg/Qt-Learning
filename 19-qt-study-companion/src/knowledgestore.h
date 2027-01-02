@@ -82,6 +82,7 @@ public:
                                  const QString &model = {}, const QVector<float> &embedding = {},
                                  const QList<qint64> &documentIds = {}, double minimumEvidence = 0.0) const;
     QList<KnowledgeBlock> activeBlocks(const QList<qint64> &ids) const;
+    QList<KnowledgeBlock> documentOverviewBlocks(const QList<qint64> &documentIds, int limit = 4) const;
     QVariantList conflicts(const QList<KnowledgeBlock> &related = {}) const;
     int pendingConflictCount() const;
     QList<KnowledgeBlock> recentBlocks(int limit) const;

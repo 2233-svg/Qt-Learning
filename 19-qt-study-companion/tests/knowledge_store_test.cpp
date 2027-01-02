@@ -1,5 +1,6 @@
 #include "knowledgestore.h"
 #include "reviewschedule.h"
+#include "studyquery.h"
 
 #include <QBuffer>
 #include <QElapsedTimer>
@@ -63,6 +64,8 @@ private slots:
     void schedulesCoursesAndDeduplicatesCalendarReminders();
     void searchWithLargeCollection();
     void buildsBoundedTopicGraphAndTopicReviewSources();
+    void overviewBlocksSampleScopedDocumentsWithoutKeywords();
+    void recognizesLibraryAndOverviewRequests();
 };
 
 void KnowledgeStoreTest::enforcesAndInheritsDocumentAndFragmentSharingRules()
@@ -1023,6 +1026,83 @@ void KnowledgeStoreTest::buildsBoundedTopicGraphAndTopicReviewSources()
     QVERIFY(!weak.isEmpty());
     QCOMPARE(weak.first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("串联电路"));
     QVERIFY(weak.first().toMap().value(QStringLiteral("weakness")).toInt() >= 6);
+}
+
+void KnowledgeStoreTest::overviewBlocksSampleScopedDocumentsWithoutKeywords()
+{
+    QTemporaryDir directory;
+    KnowledgeStore store;
+    QVERIFY(store.open(directory.filePath(QStringLiteral("knowledge.sqlite3"))));
+    const QStringList markers{QStringLiteral("ALPHA"), QStringLiteral("BRAVO"), QStringLiteral("CHARLIE"),
+                              QStringLiteral("DELTA"), QStringLiteral("ECHO"), QStringLiteral("FOXTROT"),
+                              QStringLiteral("GOLF"), QStringLiteral("HOTEL")};
+    QStringList paragraphs;
+    for (const auto &marker : markers) {
+        paragraphs.append(marker + QStringLiteral("：这一段说明约束求解器的一个独立主题，用来验证资料概览能抽到开头、中间和结尾。"));
+    }
+    const auto html = store.learn(QStringLiteral("约束求解与测试工艺-统一入口.html"),
+                                  paragraphs.join(QStringLiteral("\n\n")), 0, QString(64, u'b'));
+    QVERIFY(html.saved);
+    const auto second = store.learn(QStringLiteral("第二份资料.md"), QStringLiteral("SECOND901 是另一份资料的独立段落。"));
+    QVERIFY(second.saved);
+    QVERIFY(store.search(QStringLiteral("你读一下"), 4, {}, {}, {html.documentId}).isEmpty());
+
+    const auto overview = store.documentOverviewBlocks({html.documentId}, 4);
+    QCOMPARE(overview.size(), 4);
+    QVERIFY(overview.at(0).text.contains(QStringLiteral("ALPHA")));
+    QVERIFY(overview.at(1).text.contains(QStringLiteral("CHARLIE")));
+    QVERIFY(overview.at(2).text.contains(QStringLiteral("FOXTROT")));
+    QVERIFY(overview.at(3).text.contains(QStringLiteral("HOTEL")));
+    for (const auto &block : overview)
+        QCOMPARE(block.documentId, html.documentId);
+
+    const auto pair = store.documentOverviewBlocks({html.documentId, second.documentId}, 4);
+    QCOMPARE(pair.size(), 3);
+    QVERIFY(std::any_of(pair.cbegin(), pair.cend(), [&](const KnowledgeBlock &block) {
+        return block.documentId == html.documentId;
+    }));
+    QVERIFY(std::any_of(pair.cbegin(), pair.cend(), [&](const KnowledgeBlock &block) {
+        return block.documentId == second.documentId;
+    }));
+    const auto rows = store.documents(QStringLiteral("统一入口"), 0, false);
+    QCOMPARE(rows.size(), 1);
+    QCOMPARE(rows.first().toMap().value(QStringLiteral("blocks")).toInt(), 8);
+
+    QVERIFY(store.setDocumentBlockActive(html.documentId, overview.first().id, false));
+    const auto afterDeactivation = store.documentOverviewBlocks({html.documentId}, 4);
+    QVERIFY(std::none_of(afterDeactivation.cbegin(), afterDeactivation.cend(), [&](const KnowledgeBlock &block) {
+        return block.id == overview.first().id;
+    }));
+    QVERIFY(store.setDocumentEnabled(html.documentId, false));
+    QVERIFY(store.documentOverviewBlocks({html.documentId}, 4).isEmpty());
+}
+
+void KnowledgeStoreTest::recognizesLibraryAndOverviewRequests()
+{
+    QVERIFY(StudyQuery::isLibraryCatalogRequest(QStringLiteral("你能看到我资料库里的html吗")));
+    QVERIFY(StudyQuery::isLibraryCatalogRequest(QStringLiteral("我资料库里有什么文档")));
+    QVERIFY(StudyQuery::isLibraryCatalogRequest(QStringLiteral("已入库的pdf你能读到吗")));
+    QVERIFY(!StudyQuery::isLibraryCatalogRequest(QStringLiteral("资料库里的html讲了什么")));
+    QVERIFY(!StudyQuery::isLibraryCatalogRequest(QStringLiteral("知识库里 Observer 订阅机制是什么")));
+    QVERIFY(!StudyQuery::isLibraryCatalogRequest(QStringLiteral("今天天气怎么样")));
+
+    QVERIFY(StudyQuery::isDocumentOverviewRequest(QStringLiteral("你读一下")));
+    QVERIFY(StudyQuery::isDocumentOverviewRequest(QStringLiteral("读一下")));
+    QVERIFY(StudyQuery::isDocumentOverviewRequest(QStringLiteral("帮我看看这份文档讲了什么")));
+    QVERIFY(StudyQuery::isDocumentOverviewRequest(QStringLiteral("总结一下")));
+    QVERIFY(StudyQuery::isDocumentOverviewRequest(QStringLiteral("它讲了什么")));
+    QVERIFY(StudyQuery::isDocumentOverviewRequest(QStringLiteral("这份资料主要讲什么")));
+    QVERIFY(StudyQuery::isDocumentOverviewRequest(QStringLiteral("概括一下要点")));
+    QVERIFY(StudyQuery::isDocumentOverviewRequest(QStringLiteral("你能读一下这个文档吗")));
+    QVERIFY(!StudyQuery::isDocumentOverviewRequest(QStringLiteral("解释一下 Observer 模式怎么实现")));
+    QVERIFY(!StudyQuery::isDocumentOverviewRequest(QStringLiteral("第3页写了什么")));
+    QVERIFY(!StudyQuery::isDocumentOverviewRequest(QStringLiteral("看看有没有提到依赖注入")));
+    QVERIFY(!StudyQuery::isDocumentOverviewRequest(QStringLiteral("把结论发给我")));
+
+    QCOMPARE(StudyQuery::requestedDocumentSuffixes(QStringLiteral("你能看到我资料库里的 HTML 吗")),
+             QStringList({QStringLiteral(".html"), QStringLiteral(".htm")}));
+    QCOMPARE(StudyQuery::documentFormatLabel(QStringLiteral("你能看到我资料库里的 HTML 吗")), QStringLiteral("HTML"));
+    QVERIFY(StudyQuery::requestedDocumentSuffixes(QStringLiteral("总结一下")).isEmpty());
 }
 
 QTEST_GUILESS_MAIN(KnowledgeStoreTest)

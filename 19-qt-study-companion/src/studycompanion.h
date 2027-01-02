@@ -719,7 +719,10 @@ private:
     void cancelKnowledgeSearch();
     void showLocalReply(const QString &input, const QString &answer, const QVariantList &evidence = {});
     QString knowledgeAnswer(const QString &question, const QList<KnowledgeBlock> &blocks, const QVariantMap &conflict);
-    QString searchKnowledge(const QString &question, const QList<qint64> &documentIds, bool explicitSearch = true);
+    QString searchKnowledge(const QString &question, const QList<qint64> &documentIds, bool explicitSearch = true,
+                            bool libraryScope = false);
+    QString libraryCatalogAnswer(const QString &input);
+    QList<qint64> referencedLibraryDocuments(const QString &input) const;
     QString replyToKnowledgeMiss(const QString &input, const QString &reason);
     enum class KnowledgeRequest { None, Fallback, WithSources };
     bool canSendKnowledgeSources(const QList<KnowledgeBlock> &sources) const;
@@ -833,6 +836,7 @@ private:
     bool m_lastKnowledgeReply = false;
     QString m_lastKnowledgeQuestion;
     QList<KnowledgeBlock> m_lastKnowledgeBlocks;
+    QList<qint64> m_lastLibraryDocumentIds;
     QList<KnowledgeBlock> m_quizBlocks;
     QStringList m_quizAnswers;
     bool m_quizRevealed = false;

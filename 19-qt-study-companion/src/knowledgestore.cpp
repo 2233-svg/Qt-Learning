@@ -472,13 +472,14 @@ QVariantList KnowledgeStore::documents(const QString &filter, int offset, bool i
     QSqlQuery query(m_db);
     QVariantList documents;
     if (!m_ready || !query.prepare(QStringLiteral("WITH catalog AS (SELECT d.id,d.name,d.created,d.enabled,coalesce(s.pages,0) pages,"
+            "(SELECT count(*) FROM blocks blk WHERE blk.document_id=d.id AND blk.active=1) AS blocks,"
             "coalesce(nullif(d.origin,''),CASE WHEN instr(d.name,'!/')>0 THEN 'archive' "
             "WHEN s.sha256 IS NOT NULL THEN 'file' ELSE 'unknown' END) AS source, "
             "CASE WHEN lower(d.name) LIKE '%.pdf' AND s.sha256 IS NOT NULL THEN 'pdf' "
             "WHEN s.pages>0 THEN 'paged' ELSE 'text' END AS type FROM documents d "
             "LEFT JOIN document_sources s ON s.document_id=d.id "
             "WHERE instr(lower(d.name),lower(?))>0 AND (d.enabled=1 OR ?)) "
-            "SELECT id,name,created,enabled,pages,source,type FROM catalog "
+            "SELECT id,name,created,enabled,pages,source,type,blocks FROM catalog "
             "WHERE (?='' OR source=?) AND (?='' OR type=?) AND "
             "(?='' OR enabled=(?='enabled')) ORDER BY id DESC LIMIT ? OFFSET ?")))
         return documents;
@@ -496,7 +497,7 @@ QVariantList KnowledgeStore::documents(const QString &filter, int offset, bool i
             documents.append(QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("name"), name},
                 {QStringLiteral("label"), label}, {QStringLiteral("enabled"), query.value(3)},
                 {QStringLiteral("pages"), query.value(4)}, {QStringLiteral("source"), query.value(5)},
-                {QStringLiteral("type"), query.value(6)}});
+                {QStringLiteral("type"), query.value(6)}, {QStringLiteral("blocks"), query.value(7)}});
         }
     }
     return documents;
@@ -1443,6 +1444,64 @@ QList<KnowledgeBlock> KnowledgeStore::activeBlocks(const QList<qint64> &ids) con
     if (query.exec()) {
         while (query.next())
             blocks.append(blockFromQuery(query));
+    }
+    return blocks;
+}
+
+QList<KnowledgeBlock> KnowledgeStore::documentOverviewBlocks(const QList<qint64> &documentIds, int limit) const
+{
+    QList<KnowledgeBlock> blocks;
+    if (!m_ready || documentIds.isEmpty() || limit <= 0 || QThread::currentThread()->isInterruptionRequested())
+        return blocks;
+    QList<qint64> unique;
+    for (const auto id : documentIds) {
+        if (id > 0 && !unique.contains(id))
+            unique.append(id);
+    }
+    for (qsizetype documentIndex = 0; documentIndex < unique.size(); ++documentIndex) {
+        if (blocks.size() >= limit || QThread::currentThread()->isInterruptionRequested())
+            break;
+        const qint64 document = unique.at(documentIndex);
+        const int remainingDocuments = int(unique.size() - documentIndex);
+        const int remainingSlots = limit - int(blocks.size());
+        const int wanted = qBound(1, (remainingSlots + remainingDocuments - 1) / remainingDocuments, remainingSlots);
+        int total = 0;
+        QSqlQuery count(m_db);
+        if (count.prepare(QStringLiteral("SELECT count(*) FROM blocks b JOIN documents d ON d.id=b.document_id "
+                                         "WHERE b.document_id=? AND b.active=1 AND d.enabled=1"))) {
+            count.addBindValue(document);
+            if (count.exec() && count.next())
+                total = count.value(0).toInt();
+        }
+        count.finish();
+        if (total <= 0)
+            continue;
+        QList<int> offsets;
+        if (total <= wanted) {
+            for (int index = 0; index < total; ++index)
+                offsets.append(index);
+        } else if (wanted == 1) {
+            offsets.append(0);
+        } else {
+            for (int index = 0; index < wanted; ++index) {
+                const int offset = int(qRound(double(index) * double(total - 1) / double(wanted - 1)));
+                if (!offsets.contains(offset))
+                    offsets.append(offset);
+            }
+        }
+        for (const int offset : offsets) {
+            if (blocks.size() >= limit)
+                break;
+            QSqlQuery query(m_db);
+            if (!query.prepare(selectBlocks
+                    + QStringLiteral("WHERE b.document_id=? AND b.active=1 AND d.enabled=1 ORDER BY b.id ASC LIMIT 1 OFFSET ?")))
+                continue;
+            query.addBindValue(document);
+            query.addBindValue(offset);
+            if (query.exec() && query.next())
+                blocks.append(blockFromQuery(query));
+            query.finish();
+        }
     }
     return blocks;
 }

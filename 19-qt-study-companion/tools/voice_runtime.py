@@ -3,10 +3,12 @@ import os
 import queue
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -143,6 +145,103 @@ def speak_with_official_library(text, index_path, volume):
     return False
 
 
+class SpeechSynthesisError(Exception):
+    """A readable GPT-SoVITS failure that can be reported to the user."""
+
+
+def clean_speech_text(text):
+    cleaned = text.replace("\r\n", "\n").replace("\r", "\n")
+    cleaned = re.sub(r"```[A-Za-z0-9_+-]*\n?(.*?)```", lambda match: match.group(1), cleaned, flags=re.S)
+    cleaned = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", cleaned)
+    cleaned = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", cleaned)
+    cleaned = re.sub(r"(?m)^\s{0,3}#{1,6}\s*", "", cleaned)
+    cleaned = re.sub(r"(?m)^\s{0,3}(?:[-*+•]|\d+[.、)])\s+", "", cleaned)
+    cleaned = re.sub(r"\*\*|~~|`+", "", cleaned)
+    return cleaned
+
+
+def _raw_sentences(text):
+    sentences = []
+    buffer = []
+    index = 0
+    closers = set("”’」』）)】》\"'")
+    endings = set("。！？!?；;…\n")
+    while index < len(text):
+        char = text[index]
+        index += 1
+        if char == "\r":
+            continue
+        buffer.append(char)
+        if char in endings:
+            while index < len(text) and text[index] in closers:
+                buffer.append(text[index])
+                index += 1
+            sentences.append("".join(buffer))
+            buffer = []
+    if buffer:
+        sentences.append("".join(buffer))
+    return sentences
+
+
+def _split_long_sentence(sentence, limit):
+    pieces = []
+    remaining = sentence.strip()
+    while len(remaining) > limit:
+        window = remaining[:limit]
+        cut = max(window.rfind(mark) for mark in "，,、：:")
+        if cut < limit // 3:
+            cut = window.rfind(" ")
+        if cut <= 0:
+            cut = limit - 1
+        pieces.append(remaining[:cut + 1].strip())
+        remaining = remaining[cut + 1:].strip()
+    if remaining:
+        pieces.append(remaining)
+    return pieces
+
+
+def split_speech_segments(text, first_limit=24, limit=46):
+    """Split a reply into short speakable chunks so audio can start early."""
+    segments = []
+    for sentence in _raw_sentences(clean_speech_text(text)):
+        early = not segments or (len(segments) == 1 and len(segments[-1]) < first_limit)
+        cap = first_limit if early else limit
+        for part in _split_long_sentence(sentence, cap):
+            piece = part.strip()
+            if not piece or not any(ch.isalnum() or "\u4e00" <= ch <= "\u9fff" for ch in piece):
+                continue
+            if segments:
+                segment_cap = first_limit if len(segments) == 1 else limit
+                if len(segments[-1]) + len(piece) <= segment_cap:
+                    segments[-1] += piece
+                    continue
+            segments.append(piece)
+    return segments
+
+
+def request_gpt_sovits_audio(endpoint, payload, chunk, timeout_seconds):
+    body = dict(payload)
+    body["text"] = chunk
+    request = Request(endpoint, data=json.dumps(body).encode("utf-8"),
+                      headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urlopen(request, timeout=timeout_seconds) as response:
+            audio = response.read()
+    except HTTPError as error:
+        raise SpeechSynthesisError(f"GPT-SoVITS 返回 HTTP {error.code}") from error
+    except URLError as error:
+        if isinstance(error.reason, (TimeoutError, socket.timeout)):
+            raise SpeechSynthesisError("GPT-SoVITS 合成超时") from error
+        raise SpeechSynthesisError("GPT-SoVITS 服务不可用或未响应") from error
+    except (TimeoutError, socket.timeout):
+        raise SpeechSynthesisError("GPT-SoVITS 合成超时") from None
+    except (ConnectionError, OSError):
+        raise SpeechSynthesisError("GPT-SoVITS 服务不可用或未响应") from None
+    if not isinstance(audio, (bytes, bytearray)) or not bytes(audio).startswith(b"RIFF"):
+        raise SpeechSynthesisError("GPT-SoVITS 返回的音频无效")
+    return bytes(audio)
+
+
 def speak_with_gpt_sovits(text, model_path, volume):
     if not model_path or not Path(model_path).is_file():
         return "GPT-SoVITS 音色配置不存在"
@@ -170,6 +269,10 @@ def speak_with_gpt_sovits(text, model_path, volume):
         if not endpoint.lower().startswith(("http://", "https://")):
             return "GPT-SoVITS 服务地址无效"
 
+        segments = split_speech_segments(text)
+        if not segments:
+            emit("status", state="done", message="这段回复没有可朗读的文字。")
+            return ""
         with tempfile.TemporaryDirectory(prefix="study-sovits-") as directory:
             workspace = Path(directory)
             prepared_reference = reference_audio
@@ -204,9 +307,8 @@ def speak_with_gpt_sovits(text, model_path, volume):
             timeout_seconds = model.get("timeout_seconds", 120)
             if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)):
                 timeout_seconds = 120
-            timeout_seconds = max(10, min(300, timeout_seconds))
+            timeout_seconds = max(30, min(300, timeout_seconds))
             payload = {
-                "text": text,
                 "text_lang": model.get("text_language", "zh"),
                 "ref_audio_path": str(prepared_reference.resolve()),
                 "prompt_text": model.get("prompt_text", ""),
@@ -215,19 +317,42 @@ def speak_with_gpt_sovits(text, model_path, volume):
                 "media_type": "wav",
                 "streaming_mode": False,
             }
-            request = Request(endpoint, data=json.dumps(payload).encode("utf-8"),
-                              headers={"Content-Type": "application/json"}, method="POST")
-            with urlopen(request, timeout=timeout_seconds) as response:
-                audio = response.read()
-            temporary = workspace / "speech.wav"
-            temporary.write_bytes(audio)
-            if play_audio(temporary, volume):
+            total = len(segments)
+            played = 0
+            failure = ""
+            with ThreadPoolExecutor(max_workers=1, thread_name_prefix="sovits-tts") as executor:
+                def request_segment(index):
+                    chunk = segments[index]
+                    budget = max(30, min(timeout_seconds, 18 + len(chunk) * 2))
+                    return executor.submit(request_gpt_sovits_audio, endpoint, payload, chunk, budget)
+
+                pending = request_segment(0)
+                for index in range(total):
+                    emit("status", message=f"正在用角色音色合成第 {index + 1}/{total} 段…")
+                    try:
+                        audio = pending.result()
+                    except SpeechSynthesisError as error:
+                        pending.cancel()
+                        failure = str(error)
+                        break
+                    if index + 1 < total:
+                        pending = request_segment(index + 1)
+                    speech_file = workspace / f"speech-{index:03d}.wav"
+                    speech_file.write_bytes(audio)
+                    emit("status", message=f"正在用角色音色朗读（第 {index + 1}/{total} 段）…")
+                    if not play_audio(speech_file, volume):
+                        pending.cancel()
+                        failure = "GPT-SoVITS 返回的音频无法播放"
+                        break
+                    played += 1
+            if not failure and played == total:
                 emit("status", state="done", message="已使用 GPT-SoVITS 角色音色朗读。")
                 return ""
-    except HTTPError as error:
-        return f"GPT-SoVITS 返回 HTTP {error.code}"
-    except (URLError, TimeoutError):
-        return "GPT-SoVITS 服务不可用或未响应"
+            if played == 0:
+                return failure or "GPT-SoVITS 返回的音频无法播放"
+            emit("status", state="error",
+                 message=f"已用角色音色朗读前 {played}/{total} 段，后续合成失败：{failure}。可以点重试。")
+            return ""
     except (KeyError, OSError, TypeError, ValueError):
         return "GPT-SoVITS 音色配置或参考音频不可用"
     return "GPT-SoVITS 返回的音频无法播放"

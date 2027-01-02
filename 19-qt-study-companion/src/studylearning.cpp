@@ -5,6 +5,7 @@
 #include "keywordextractor.h"
 #include "projectdata.h"
 #include "documentimport.h"
+#include "studyquery.h"
 
 #include <QDateTime>
 #include <QCryptographicHash>
@@ -1605,6 +1606,8 @@ void StudyCompanion::startDocumentTask(
         }
         if (result->imported || result->duplicates)
             emit libraryDocumentsChanged();
+        if (!result->documentIds.isEmpty())
+            m_lastLibraryDocumentIds = result->documentIds;
         if (fromChat && character == m_characterId) {
             QString report = result->report.section(QStringLiteral("\n\n"), 0, 0);
             if (report != result->report)
@@ -1824,9 +1827,114 @@ QString StudyCompanion::replyToKnowledgeMiss(const QString &input, const QString
     return answer;
 }
 
-QString StudyCompanion::searchKnowledge(const QString &question, const QList<qint64> &documentIds, bool explicitSearch)
+QList<qint64> StudyCompanion::referencedLibraryDocuments(const QString &input) const
+{
+    const QStringList suffixes = StudyQuery::requestedDocumentSuffixes(input);
+    const QStringList titles = StudyQuery::quotedTitles(input);
+    static const QRegularExpression filename(QStringLiteral(
+        R"([A-Za-z0-9_\-.]+\.(?:html?|pdf|docx?|xlsx?|pptx?|md|txt))"), QRegularExpression::CaseInsensitiveOption);
+    QStringList names;
+    auto matches = filename.globalMatch(input);
+    while (matches.hasNext())
+        names.append(matches.next().captured().toLower());
+    names.removeDuplicates();
+    if (suffixes.isEmpty() && titles.isEmpty() && names.isEmpty())
+        return {};
+    QList<qint64> result;
+    for (const auto &entry : m_knowledge.documents({}, 0, false)) {
+        const auto document = entry.toMap();
+        const QString lowerName = document.value(QStringLiteral("name")).toString().toLower();
+        const bool suffixMatch = suffixes.isEmpty()
+            || std::any_of(suffixes.cbegin(), suffixes.cend(), [&lowerName](const QString &suffix) {
+                   return lowerName.endsWith(suffix);
+               });
+        if (!suffixMatch)
+            continue;
+        const bool titleMatch = titles.isEmpty()
+            || std::any_of(titles.cbegin(), titles.cend(), [&lowerName](const QString &title) {
+                   return lowerName.contains(title.toLower());
+               });
+        if (!titleMatch)
+            continue;
+        const bool nameMatch = names.isEmpty()
+            || std::any_of(names.cbegin(), names.cend(), [&lowerName](const QString &value) {
+                   return lowerName.contains(value);
+               });
+        if (!nameMatch)
+            continue;
+        const qint64 id = document.value(QStringLiteral("id")).toLongLong();
+        if (id > 0 && !result.contains(id))
+            result.append(id);
+    }
+    return result;
+}
+
+QString StudyCompanion::libraryCatalogAnswer(const QString &input)
+{
+    m_lastLibraryDocumentIds.clear();
+    if (!m_knowledge.ready())
+        return tr("本地知识库暂时打不开，这次没法核对资料库。");
+    const QStringList suffixes = StudyQuery::requestedDocumentSuffixes(input);
+    const QStringList titles = StudyQuery::quotedTitles(input);
+    const QString label = StudyQuery::documentFormatLabel(input);
+    QVariantList matched;
+    for (const auto &entry : m_knowledge.documents({}, 0, false)) {
+        const auto document = entry.toMap();
+        const QString lowerName = document.value(QStringLiteral("name")).toString().toLower();
+        if (!suffixes.isEmpty()
+            && !std::any_of(suffixes.cbegin(), suffixes.cend(), [&lowerName](const QString &suffix) {
+                   return lowerName.endsWith(suffix);
+               }))
+            continue;
+        if (!titles.isEmpty()
+            && !std::any_of(titles.cbegin(), titles.cend(), [&lowerName](const QString &title) {
+                   return lowerName.contains(title.toLower());
+               }))
+            continue;
+        matched.append(document);
+    }
+    if (matched.isEmpty()) {
+        return label.isEmpty()
+            ? tr("资料库里还没有已启用的资料。你可以把文件发给我，或打开「知识库 → 资料」导入。")
+            : tr("资料库里还没有已启用的 %1 文档。你可以把文件发给我，或打开「知识库 → 资料」导入。").arg(label);
+    }
+    const bool asksVisibility = input.contains(QStringLiteral("看到")) || input.contains(QStringLiteral("看得到"))
+        || input.contains(QStringLiteral("读得到")) || input.contains(QStringLiteral("读到"));
+    QStringList lines;
+    for (int index = 0; index < matched.size() && index < 8; ++index) {
+        const auto document = matched.at(index).toMap();
+        const int blocks = document.value(QStringLiteral("blocks")).toInt();
+        lines.append(tr("- 《%1》 · %2 · %3")
+            .arg(document.value(QStringLiteral("name")).toString(),
+                 blocks > 0 ? tr("%1 个片段").arg(blocks) : tr("暂无可用片段"),
+                 document.value(QStringLiteral("enabled")).toBool() ? tr("已启用") : tr("已停用")));
+    }
+    QString answer = (asksVisibility ? tr("能看到。") : QString())
+        + tr("资料库里目前有 %1 份%2：\n%3")
+              .arg(matched.size())
+              .arg(label.isEmpty() ? tr("可用资料") : tr("已启用的 %1 文档").arg(label))
+              .arg(lines.join(u'\n'));
+    if (matched.size() > 8)
+        answer += tr("\n…另有 %1 份，可在「知识库 → 资料」查看全部。").arg(matched.size() - 8);
+    if (matched.size() == 1) {
+        const auto only = matched.first().toMap();
+        if (only.value(QStringLiteral("blocks")).toInt() > 0) {
+            m_lastLibraryDocumentIds = {only.value(QStringLiteral("id")).toLongLong()};
+            answer += tr("\n想让我读它，直接说「读一下」，或者告诉我你想了解的部分。");
+        } else {
+            answer += tr("\n这份资料目前没有可用正文片段，可以打开「知识库 → 资料」检查导入状态。");
+        }
+    } else {
+        answer += tr("\n想让我读哪一份，直接说它的文件名，或者把它作为附件发给我。");
+    }
+    return answer;
+}
+
+QString StudyCompanion::searchKnowledge(const QString &question, const QList<qint64> &documentIds, bool explicitSearch,
+                                        bool libraryScope)
 {
     const QString input = question.trimmed().left(4000);
+    const bool overview = !documentIds.isEmpty() && StudyQuery::isDocumentOverviewRequest(input);
     if (input.isEmpty())
         return tr("请输入要查的问题。");
     if (chatBlocked())
@@ -1846,69 +1954,79 @@ QString StudyCompanion::searchKnowledge(const QString &question, const QList<qin
     emit busyChanged();
     const QString character = m_characterId;
     const QString database = QDir(ProjectData::persistentDataDirectory()).filePath(QStringLiteral("knowledge.sqlite3"));
-    const auto completed = [this, model, input, character, query, database, serial, documentIds, explicitSearch](const LocalEmbeddings::Vectors &vectors) {
+    const auto completed = [this, model, input, character, query, database, serial, documentIds, explicitSearch,
+                            overview, libraryScope](const LocalEmbeddings::Vectors &vectors) {
         if (serial != m_knowledgeQuerySerial)
             return;
         m_knowledgeReply.clear();
         struct Result { bool opened = false; QList<KnowledgeBlock> blocks; QVariantMap conflict; };
         const auto result = std::make_shared<Result>();
         const auto vector = vectors.value(0);
-        auto *worker = QThread::create([database, query, model, vector, result, documentIds] {
+        auto *worker = QThread::create([database, query, model, vector, result, documentIds, overview] {
             KnowledgeStore store;
             result->opened = store.open(database, true);
             if (!result->opened || QThread::currentThread()->isInterruptionRequested())
                 return;
             const bool rerank = DocumentAi::available();
-            // A scoped attachment lookup returns excerpts, so exact identifier hits can be useful on their own.
-            const double minimumEvidence = documentIds.isEmpty() ? MinimumKnowledgeEvidence : MinimumAttachmentRelevance;
-            result->blocks = store.search(query, rerank ? 12 : 4, model, vector, documentIds, minimumEvidence);
-            if (rerank && result->blocks.size() > 4) {
-                QJsonArray passages;
-                for (const auto &block : result->blocks)
-                    passages.append(block.heading + u'\n' + block.text.left(3000));
-                const auto scores = DocumentAi::run(QStringLiteral("rerank"), {
-                    {QStringLiteral("question"), query.left(2000)}, {QStringLiteral("passages"), passages}},
-                    65536, 120000).value(QStringLiteral("scores")).toArray();
-                if (scores.size() == result->blocks.size() && std::all_of(scores.cbegin(), scores.cend(),
-                    [](const QJsonValue &value) { return value.isDouble() && value.toDouble() >= 0 && value.toDouble() <= 1; })) {
-                    QList<qsizetype> order;
-                    for (qsizetype i = 0; i < scores.size(); ++i)
-                        order.append(i);
-                    // Keep the lexical/semantic relevance signal and only refine candidate order.
-                    const auto combined = [&](qsizetype i) {
-                        return result->blocks[i].score + 0.24 * scores[i].toDouble();
-                    };
-                    std::stable_sort(order.begin(), order.end(), [&](qsizetype a, qsizetype b) {
-                        return combined(a) > combined(b);
-                    });
-                    QList<KnowledgeBlock> sorted;
-                    for (const auto i : std::as_const(order))
-                        sorted.append(result->blocks[i]);
-                    result->blocks = std::move(sorted);
-                }
-            }
-            if (documentIds.isEmpty()) {
-                if (result->blocks.isEmpty())
-                    return;
-                result->conflict = store.conflicts({result->blocks.front()}).value(0).toMap();
-                if (!result->conflict.isEmpty()) {
-                    auto sources = store.activeBlocks({result->conflict.value(QStringLiteral("oldId")).toLongLong(),
-                                                      result->conflict.value(QStringLiteral("newId")).toLongLong()});
-                    if (sources.size() == 2) {
-                        result->blocks = std::move(sources);
-                        return;
+            const int overviewLimit = 6;
+            if (overview) {
+                // Broad requests such as "读一下" carry no keywords to score, so
+                // sample the beginning, middle and end of the scoped documents.
+                result->blocks = store.documentOverviewBlocks(documentIds, overviewLimit);
+            } else {
+                // A scoped attachment lookup returns excerpts, so exact identifier hits can be useful on their own.
+                const double minimumEvidence = documentIds.isEmpty() ? MinimumKnowledgeEvidence : MinimumAttachmentRelevance;
+                result->blocks = store.search(query, rerank ? 12 : 4, model, vector, documentIds, minimumEvidence);
+                if (rerank && result->blocks.size() > 4) {
+                    QJsonArray passages;
+                    for (const auto &block : result->blocks)
+                        passages.append(block.heading + u'\n' + block.text.left(3000));
+                    const auto scores = DocumentAi::run(QStringLiteral("rerank"), {
+                        {QStringLiteral("question"), query.left(2000)}, {QStringLiteral("passages"), passages}},
+                        65536, 120000).value(QStringLiteral("scores")).toArray();
+                    if (scores.size() == result->blocks.size() && std::all_of(scores.cbegin(), scores.cend(),
+                        [](const QJsonValue &value) { return value.isDouble() && value.toDouble() >= 0 && value.toDouble() <= 1; })) {
+                        QList<qsizetype> order;
+                        for (qsizetype i = 0; i < scores.size(); ++i)
+                            order.append(i);
+                        // Keep the lexical/semantic relevance signal and only refine candidate order.
+                        const auto combined = [&](qsizetype i) {
+                            return result->blocks[i].score + 0.24 * scores[i].toDouble();
+                        };
+                        std::stable_sort(order.begin(), order.end(), [&](qsizetype a, qsizetype b) {
+                            return combined(a) > combined(b);
+                        });
+                        QList<KnowledgeBlock> sorted;
+                        for (const auto i : std::as_const(order))
+                            sorted.append(result->blocks[i]);
+                        result->blocks = std::move(sorted);
                     }
-                    result->conflict.clear();
                 }
-                result->blocks.removeIf([](const KnowledgeBlock &block) { return block.confidence < 0; });
+                if (documentIds.isEmpty()) {
+                    if (result->blocks.isEmpty())
+                        return;
+                    result->conflict = store.conflicts({result->blocks.front()}).value(0).toMap();
+                    if (!result->conflict.isEmpty()) {
+                        auto sources = store.activeBlocks({result->conflict.value(QStringLiteral("oldId")).toLongLong(),
+                                                          result->conflict.value(QStringLiteral("newId")).toLongLong()});
+                        if (sources.size() == 2) {
+                            result->blocks = std::move(sources);
+                            return;
+                        }
+                        result->conflict.clear();
+                    }
+                    result->blocks.removeIf([](const KnowledgeBlock &block) { return block.confidence < 0; });
+                }
             }
-            if (result->blocks.size() > 4)
-                result->blocks.resize(4);
+            const int blockLimit = overview ? overviewLimit : 4;
+            if (result->blocks.size() > blockLimit)
+                result->blocks.resize(blockLimit);
         });
         worker->setParent(this);
         m_knowledgeSearchThread = worker;
         connect(worker, &QThread::finished, this, [this, worker, result, input, model, character, serial, explicitSearch,
-                                                   semantic = !vector.isEmpty(), fromAttachments = !documentIds.isEmpty()] {
+                                                   semantic = !vector.isEmpty(), fromAttachments = !documentIds.isEmpty(),
+                                                   overview, libraryScope] {
             m_knowledgeSearchThread = nullptr;
             worker->deleteLater();
             if (serial == m_knowledgeQuerySerial && character == m_characterId) {
@@ -1921,12 +2039,20 @@ QString StudyCompanion::searchKnowledge(const QString &question, const QList<qin
                         m_lastKnowledgeBlocks = result->blocks;
                         m_knowledge.markUsed(result->blocks);
                         if (result->blocks.isEmpty()) {
-                            answer = tr("本次附件中没有找到足以回答的片段。可以换个具体的问题，或打开资料核对。");
+                            answer = libraryScope
+                                ? tr("这份资料里没有可检索的正文片段。请确认它已完成入库并在「知识库 → 资料」中启用。")
+                                : tr("本次附件中没有找到足以回答的片段。可以换个具体的问题，或打开资料核对。");
                         } else {
                             QStringList passages;
                             for (const auto &block : result->blocks)
                                 passages.append(sourceLabel(block) + u'\n' + block.text);
-                            answer = tr("本次附件中与问题相关的原文片段\n\n%1").arg(passages.join(QStringLiteral("\n\n")));
+                            const QString body = passages.join(QStringLiteral("\n\n"));
+                            if (overview)
+                                answer = libraryScope ? tr("这份资料的主要内容（原文片段）\n\n%1").arg(body)
+                                                      : tr("本次附件里读到的主要内容（原文片段）\n\n%1").arg(body);
+                            else
+                                answer = libraryScope ? tr("资料中与问题相关的原文片段\n\n%1").arg(body)
+                                                      : tr("本次附件中与问题相关的原文片段\n\n%1").arg(body);
                         }
                     } else {
                         answer = knowledgeAnswer(input, result->blocks, result->conflict);
@@ -2559,8 +2685,27 @@ bool StudyCompanion::handleLearningMessage(const QString &input)
         emit knowledgeChanged();
         return true;
     }
+    if (StudyQuery::isLibraryCatalogRequest(input)) {
+        showLocalReply(input, libraryCatalogAnswer(input));
+        return true;
+    }
+    const bool libraryMention = StudyQuery::mentionsLibrary(input);
+    const QList<qint64> referencedDocuments = (libraryMention || input.contains(u'.')
+                                               || !StudyQuery::quotedTitles(input).isEmpty())
+        ? referencedLibraryDocuments(input) : QList<qint64>{};
+    if (!referencedDocuments.isEmpty()) {
+        m_lastLibraryDocumentIds = referencedDocuments;
+        searchKnowledge(input, referencedDocuments, true, true);
+        return true;
+    }
+    if (!m_lastLibraryDocumentIds.isEmpty() && StudyQuery::isDocumentOverviewRequest(input)) {
+        const QList<qint64> documentIds = std::exchange(m_lastLibraryDocumentIds, {});
+        searchKnowledge(input, documentIds, true, true);
+        return true;
+    }
     const bool explicitSearch = input.contains(QStringLiteral("知识库")) || input.contains(QStringLiteral("文档里"))
-        || input.contains(QStringLiteral("你学过")) || input.startsWith(QStringLiteral("查资料"));
+        || input.contains(QStringLiteral("你学过")) || input.startsWith(QStringLiteral("查资料"))
+        || libraryMention || input.contains(QStringLiteral("入库")) || input.contains(QStringLiteral("上传的"));
     if (explicitSearch || (localKnowledgeOnly() && factQuestion.match(input).hasMatch())) {
         searchKnowledge(input, {}, explicitSearch);
         return true;
